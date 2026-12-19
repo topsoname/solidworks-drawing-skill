@@ -1,4 +1,4 @@
 interface:
   display_name: "SOLIDWORKS 自动出图"
   short_description: "从三维零件生成原生工程图，循环改进孔系、尺寸链与布局"
-  default_prompt: "使用 $solidworks-drawing 为本地零件出图。按当前模型逐项处理、读回并自动修正，保留原件，给我结果路径和必须确认的设计项。"
+  default_prompt: "使用 $solidworks-drawing 出图。先读我的本机规则。首次只有规则时，先分析本件并让我确认具体基准和精度，再标注。后续同类件沿用已确认的规则，循环修正后给我结果。"

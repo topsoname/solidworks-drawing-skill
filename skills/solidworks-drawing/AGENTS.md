@@ -102,7 +102,7 @@
 
 以下程序位于 `scripts/engine/`。按本次任务调用相应模块。自动识别产生的候选应与设计依据分开，具体覆盖范围按模块的读回结果判断。
 
-- 新件从 `turret_cli.py` 进入，默认只给本件三维。获准分析配套装配体时，`assembly_review.py` 负责采集实例、配合及接触几何，`turret_interfaces.py`、`turret_functional_faces.py` 和 `turret_fixture.py` 核实装配关系和定位次序。
+- 首件先使用 `inspect` 只读分析。由 `shop_rules.py` 区分可复用规则和本件答案，`shop_actions.py` 将具体决定关联到本件要素。确认后再由 `scripts/run.py` 调用 `turret_cli.py`。获准分析配套装配体时，`assembly_review.py` 负责采集实例、配合及接触几何，`turret_interfaces.py`、`turret_functional_faces.py` 和 `turret_fixture.py` 核实装配关系和定位次序。
 - `turret_scan.py` 在选定配置下采集模型和视图几何，配置或拓扑变化时重新采集。`turret_physical_bores.py` 按入口、进刀方向和实体邻接确定加工层，区分实测值与工艺候选。`turret_scene.py`、`turret_views.py` 规划投影和剖切。`turret_cosmetics.py` 处理装饰螺纹。
 - 工作副本统一经 `drawing_batch.py` 处理。`drawing_copies.py` 按模型及来源图内容识别同件，`association_guard.py`、`auto_associate.py` 处理选取与关联。`drawing_rules.py`、`native_holes.py` 处理工艺及孔系，`smart_dimensions.py` 生成关联尺寸、统一偏差字号并按尺寸选粗糙度位置，`sheet_layout.py` 负责排版。
 - `turret_production.py` 依据本件入口编制计划，创建成功并读回后才计入覆盖。`turret_proof.py` 分视图采集真实挂接关系，每次重建或换目录后重新取得。
@@ -113,7 +113,7 @@
 
 ## 本地运行与状态
 
-以 `scripts/engine/turret_cli.py` 为入口。可用 `--interactive` 选择本地 SLDPRT 并在完成后查看结果目录，或直接传入零件路径，用 `--out` 指定新的输出目录。已配置本地拖放入口时，也可将零件拖到入口启动。仅查询核验记录用 `--cache-only`，无匹配记录时不启动 CAD。
+使用 `start.cmd` 或 `python scripts/run.py`。先按[本机规则](references/local-rules.md)处理首次确认。已确认方案使用 `draw`，用 `--scope` 选取适用范围，用 `--out` 指定新的输出目录。不要从底层引擎绕过首件确认。仅查询核验记录用 `--cache-only`，无匹配记录时不启动 CAD。
 
 复用已核准的同系列工艺前，先核实本件几何、适用范围和设计依据。仅在允许参考异件且有明确来源时传入 `--drawing`。独立出新件不传同号工程图。更新关联尺寸后核对实测孔壁、孔位、模板、字高、符号和图签。超出核准范围时，标明「工艺待审」并保留可继续编辑的初稿。
 
