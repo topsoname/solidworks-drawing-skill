@@ -1,4 +1,4 @@
 interface:
-  display_name: "SOLIDWORKS 工程图助手"
-  short_description: "从三维零件建立原生工程图，按加工特征整理孔系、定位尺寸和检验基准"
-  default_prompt: "请用 $solidworks-drawing 根据我提供的零件和工程图模板生成可编辑的工程图，核对孔和尺寸的关联，并列出还需要确认的工艺要求。"
+  display_name: "SOLIDWORKS 自动出图"
+  short_description: "从三维零件生成原生工程图，循环改进孔系、尺寸链与布局"
+  default_prompt: "使用 $solidworks-drawing 为本地零件出图。按当前模型逐项处理、读回并自动修正，保留原件，给我结果路径和必须确认的设计项。"
