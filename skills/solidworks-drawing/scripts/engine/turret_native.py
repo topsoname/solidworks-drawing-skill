@@ -195,7 +195,8 @@ def populate(api,m,model,views,scan,register,*,profile=None):
         require(doc==m and not doc.GetPathName and not doc.IsOpenedReadOnly,'仅可写入当前未保存的新建工程图')
     ops=dict(api,require_copy=fresh,ff=scan.faces,adj=scan.adj,matchf=scan.matchf,
              dn=dimension,anno4=display)
-    batch=DrawingBatch(b,ops,adjacent=data.A,faces=scan.faces)
+    from native_adapters import connect
+    batch=connect(DrawingBatch(b,ops,adjacent=data.A,faces=scan.faces),scan)
     counts=Counter()
     def attempt(k,group,source,action):
         h=len(b.hist)
