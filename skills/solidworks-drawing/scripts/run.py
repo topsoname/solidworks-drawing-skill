@@ -153,11 +153,24 @@ def parse(argv):
         q.add_argument('document',type=Path)
         if name=='register':q.add_argument('--approved',action='store_true',required=True)
         if name=='assembly':q.add_argument('--instance')
+    q=p.add_parser('inspect',help='只读提取本件几何、孔口和候选基准，不创建工程图')
+    q.add_argument('model',type=Path)
+    q=p.add_parser('rules',help='读取本机规则，保存已确认的规则或本件决定')
+    q.add_argument('--scope')
+    q.add_argument('--model',type=Path)
+    q.add_argument('--config')
+    q.add_argument('--input',type=Path)
+    mode=q.add_mutually_exclusive_group()
+    mode.add_argument('--approved',action='store_true')
+    mode.add_argument('--derived',action='store_true')
     q=p.add_parser('draw',aliases=['loop'],help='自动规划、出图、自查、修复和原生复核')
     q.add_argument('model',type=Path,nargs='+')
     q.add_argument('--out',type=Path)
     q.add_argument('--drawing',type=Path,help='仅明确许可的已登记同族件')
     q.add_argument('--cache-only',action='store_true')
+    q.add_argument('--assembly',type=Path)
+    q.add_argument('--instance')
+    q.add_argument('--scope')
     p.add_parser('status',help='显示本地调度状态')
     p.add_parser('stop',help='停止本地空闲调度器')
     return parser.parse_args(argv)
@@ -169,9 +182,28 @@ def execute(argv=None):
     if interactive:
         if doctor(interactive=True):return 1
         models=argv or [str(pick('选择要出工程图的三维零件','SLDPRT'))]
-        argv=['draw',*models]
+        assemblies=[p for p in models if str(p).lower().endswith('.sldasm')]
+        parts=[p for p in models if p not in assemblies]
+        ensure(len(assemblies)<=1 and parts,'请选择零件及可选的一个装配体')
+        argv=['draw',*map(str,parts)]
+        if assemblies:argv+=['--assembly',str(assemblies[0])]
     args=parse(argv)
     cmd=args.action
+    if cmd=='rules':
+        from shop_rules import status,save
+        if args.input:
+            ensure(args.model and args.scope,'写入本地规则需要范围与零件')
+            payload=json.loads(args.input.read_text('utf-8-sig'))
+            state=save(args.scope,args.model,payload,approved=args.approved,derived=args.derived)
+        else:
+            state=status(args.scope,args.model,args.config)
+        print(json.dumps(state,indent=2,ensure_ascii=False))
+        return 0
+    if cmd=='inspect':
+        from desktop_tasks import run_task
+        path,report=run_task('inspect',part=str(args.model.resolve(strict=True)))
+        print('仅分析，未创建或改动标注。',report['config'],path)
+        return 0
     if cmd=='setup':
         config=setup({k:v for k,v in vars(args).items() if k!='action'})
         print(config.CONFIG)
@@ -195,17 +227,47 @@ def execute(argv=None):
     if cmd in ('draw','loop'):
         from turret_cli import run
         from contextlib import nullcontext
-        from desktop_tasks import owned_session
+        from desktop_tasks import owned_session,run_task
+        from shop_rules import status as rule_state,save as record_case,FIELDS
         if not interactive and not args.cache_only and doctor():return 2
         if args.drawing and len(args.model)>1:
             raise ValueError('一次只对一个目标应用已登记工艺')
-        scope=owned_session() if len(args.model)>1 and not args.cache_only else nullcontext(None)
+        if args.instance and not args.assembly:raise ValueError('请指定装配文件')
+        if args.assembly and args.cache_only:raise ValueError('装配分析需要读取本次装配，不能只查缓存')
+        scope=owned_session() if (len(args.model)>1 or args.assembly or interactive) and not args.cache_only else nullcontext(None)
         status=[]
         with scope as owner:
             for model in args.model:
                 out=args.out/model.stem if args.out and len(args.model)>1 else args.out
                 print('正在处理',model.name,flush=True)
-                job=run(model,out=out,session=owner,cache_only=args.cache_only,drawing=args.drawing)
+                instance=args.scope
+                state=rule_state(instance,model)
+                if state['state']!='resolved' and not args.cache_only and not args.drawing:
+                    if not interactive:
+                        print('请先通过 Skill 确认本件装夹基准和精度。只读准备命令为 inspect，读取规则用 rules。')
+                        print(json.dumps(dict(scope=instance,state=state['state'],available=state['available']),ensure_ascii=False))
+                        return 5
+                    print('首件请先确认基准和精度。已有判定规则时，由 Skill 先读模型、推导本件答案。')
+                    choice=input('直接给本件明确答案请输入 1。交给 Skill 推导请按回车。 ').strip()
+                    path,brief=run_task('inspect',owner=owner,part=str(model.resolve(strict=True)))
+                    if choice!='1':
+                        print('只读分析结果',path)
+                        print('请让 Skill 按规则推导，确认结果后再标注。')
+                        input('按回车关闭。')
+                        return 5
+                    answer={}
+                    for k,label in zip(FIELDS,('实际基准与顺序','配合与精度等级','形位公差与基准引用','孔组位置度','粗糙度 Ra')):
+                        val=input(label+'（含单位，确无要求可写不适用） ').strip()
+                        if not val:return 5
+                        answer[k]=val
+                    instance=instance or '单件'
+                    record_case(instance,model,dict(config=brief['config'],answer=answer),approved=True)
+                evidence=None
+                if args.assembly:
+                    evidence,_=run_task('assembly',owner=owner,part=str(model.resolve(strict=True)),
+                        document=str(args.assembly.resolve(strict=True)),instance=args.instance)
+                job=run(model,out=out,session=owner,cache_only=args.cache_only,drawing=args.drawing,
+                        scope=instance,assembly_report=evidence)
                 status.append(result(job))
                 if interactive and job:os.startfile(str(job['drawing'].parent))
         return max(status)

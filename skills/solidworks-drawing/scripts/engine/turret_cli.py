@@ -51,13 +51,14 @@ def _dependencies(include_recipe=False):
     return dependencies(include_recipe)
 
 
-def _candidate(model, drawing, output, started):
+def _candidate(model, drawing, output, started, inputs=None):
     templates, policy = _dependencies(drawing is not None)
     parent = ROOT / '刀塔箱出图'
     for index in count(1):
         # 每个保留的旧版本使用独立登记，命中仍须重新核对原生对、凭证和包。
         config = dict(version=1, target=str(output or parent), explicit=output is not None,
                       slot=index, program='turret_job', host='SOLIDWORKS')
+        if inputs:config['inputs']=identity(inputs)
         cache = TurretCache(RUNS / 'index', model, drawing=drawing, templates=templates,
                             policy=policy, settings=config)
         target = (parent / f'{model.stem}_{cache.key[:10]}' if output is None else
@@ -67,6 +68,7 @@ def _candidate(model, drawing, output, started):
                        drawing=str(drawing) if drawing is not None else None,
                        output=str(target), cache=str(RUNS / 'proofs'), started=started,
                        policy=identity(['turret_job', cache.key]), result=str(result))
+        if inputs:request['inputs']=inputs
         hit = cache.lookup()
         if hit is not None:
             try:
@@ -240,7 +242,7 @@ def _launch(cache, request, timing, session=None):
                            '独立桌面尚未释放，没有强制关闭')
 
 
-def run(model, *, drawing=None, out=None, cache_only=False, session=None):
+def run(model, *, drawing=None, out=None, cache_only=False, session=None, assembly_report=None, scope=None):
     started, begin = time.time(), time.perf_counter()
     model = _input(model, '.sldprt')
     drawing = _input(drawing, '.slddrw') if drawing is not None else None
@@ -248,7 +250,20 @@ def run(model, *, drawing=None, out=None, cache_only=False, session=None):
     ensure(output is None or (output.name and output.resolve() == output), '输出不能是盘根或重定向目录')
     timing = dict(started=started, cold_start_seconds=0., draw_seconds=0., verify_seconds=0.,
               shutdown_seconds=0., target_seconds=TARGET_SECONDS)
-    cache, request, job = _candidate(model, drawing, output, started)
+    from shop_rules import status, BOOK
+    inputs={}
+    if (BOOK.is_file() or scope) and drawing is None:
+        state=status(scope,model)
+        if scope:
+            ensure(state['state']=='resolved','尚未按本件作出基准和精度决定。先用 inspect 和 rules 完成首件确认或同类推导')
+        if state['case']:inputs['case']=state['case']
+    if assembly_report:
+        report=Path(assembly_report).resolve(strict=True)
+        inputs['assembly']=[str(report),digest(report)]
+    if inputs:
+        ensure(drawing is None,'用户确认的本件方案不与同族旧图混用')
+        inputs['model']=digest(model)
+    cache, request, job = _candidate(model, drawing, output, started,inputs)
     if job is None:
         if cache_only:
             return None

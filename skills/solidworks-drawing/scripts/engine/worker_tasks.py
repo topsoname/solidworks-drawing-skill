@@ -21,6 +21,11 @@ def perform(name,req,api):
     if action=="sample":
         from sample_part import generate
         report.update(generate(req['output'],api))
+    elif action=="inspect":
+        from shop_rules import brief
+        part=Path(req['part']).resolve(strict=True)
+        ensure(part.suffix.lower()=='.sldprt','请选择原生零件')
+        report.update(brief(api,part))
     elif action in ("assembly","audit","register"):
         part=Path(req['part']).resolve(strict=True)
         docpath=Path(req['document']).resolve(strict=True)
@@ -37,7 +42,8 @@ def perform(name,req,api):
                 if action=='assembly':
                     from assembly_review import capture_assembly,analyze_assembly
                     data=capture_assembly(doc,part,instance=req.get("instance"))
-                    report.update(evidence=data,analysis=analyze_assembly(data),model_digest=before[0])
+                    report.update(evidence=data,analysis=analyze_assembly(data),model_digest=before[0],
+                                  assembly_digest=before[1],assembly_path=str(docpath))
                 else:
                     from drawing_review import review_drawing
                     report.update(review_drawing(doc,part),model_digest=before[0])

@@ -174,9 +174,14 @@ def populate(api,m,model,views,scan,register,*,profile=None):
         if repair:register('恢复装饰螺纹',arcs=sum(len(r['series']) for r in repair['repairs']))
     profile['inventory']=inventory
     from turret_fixture import from_geometry
-    fixture=from_geometry(vars(scan),filename=Path(model).name,
+    from shop_rules import attach
+    attach(profile,scan,profile.get('case'))
+    candidate=from_geometry(vars(scan),filename=Path(model).name,
                           mates=profile.get('mates'),components=profile.get('components'),
                           primary_face=profile.get('primary_face'))
+    fixture=profile.get('shop_fixture') or candidate
+    if profile.get('shop_fixture') and not fixture['complete']:
+        fixture['candidate_only']=candidate.get('faces',{})
     profile['fixture']=fixture
     register('检具定位',faces=fixture['faces'],order=fixture['order'],complete=fixture['complete'])
     work=plan(data.G,data.A,scan.faces,scan.wizards,data.views,bores=scan.bores,
@@ -189,6 +194,7 @@ def populate(api,m,model,views,scan,register,*,profile=None):
     register('识别',**work['statistics'])
     issues=list(profile.get('view_issues',()))+list(work['review'])
     if not fixture['complete']:issues.append(fixture['reason'])
+    issues.extend(['装配',item] for item in profile.get('assembly_review',[]))
     b=SimpleNamespace(m=m,V=views,E=data.E,G=data.G,ob={},call=api['call'],move=api['move'],
                       vector=api['vector'],latest=None,hist=[])
     def fresh(doc):
@@ -324,6 +330,9 @@ def populate(api,m,model,views,scan,register,*,profile=None):
                                        span=spec['span'],pitch=plan_row['dimension']))
                 attempt(k,'angle',spec['edges'],put_angle)
     register('原生中心标注',sets=len(centers),pitch=len(circles),angular=len(angles))
+    if profile.get('actions'):
+        from shop_actions import apply
+        counts.update(apply(batch,data,scan,profile['actions'],completed))
     remaining=production.results(inventory,completed,circles,stepped)
     for key in ('absent','duplicates','rings_left','rings_extra'):
         if remaining[key]:issues.append(['实体差集',key,remaining[key]])
@@ -374,7 +383,7 @@ def populate(api,m,model,views,scan,register,*,profile=None):
                 repair=repair,stepped=stepped,cuts=cuts,moved=moved,
                 dimension_joints=[(chain_views[k],a,b) for k,a,b in layout['joints']],
                 location_links=layout['location_links'],endpoints=layout['endpoints'],
-                detail_plans=layout['detail_plans'],loop=layout['loop'],
+                detail_plans=layout['detail_plans'],loop=layout['loop'],decisions=profile.get('answer'),
                 groups=[(z['binding'],z['members'],z['role'])for z in completed if z['role']!='reverse'],
                 back=[(z['binding'],z['members'])for z in completed if z['role']=='reverse'],
                 rebound=[(z['binding'],z['rebound_from'],z['edge'])for z in completed if 'rebound_from'in z],

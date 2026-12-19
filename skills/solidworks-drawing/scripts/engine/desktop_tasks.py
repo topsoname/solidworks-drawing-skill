@@ -24,7 +24,7 @@ def owned_session():
 
 
 def run_task(action, *, owner=None, **request):
-    ensure(action in ("sample","audit","assembly","register"),"无此任务")
+    ensure(action in ("sample","audit","assembly","register","inspect"),"无此任务")
     if owner is None:
         with owned_session() as session:
             return run_task(action,owner=session,**request)

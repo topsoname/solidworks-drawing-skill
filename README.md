@@ -2,7 +2,7 @@
 
 **[下载完整程序](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip)**　·　[制图引擎源码](skills/solidworks-drawing/scripts/engine)　·　[作者 B 站](https://space.bilibili.com/1786140213)
 
-解压后，把一个或多个 `.SLDPRT` 拖到 **`start.cmd`** 上。也可以直接双击它选择零件。完成后会打开结果目录。原件保留，输出可编辑的 `.SLDDRW`、配套零件和压缩包。
+解压后，把一个或多个 `.SLDPRT` 拖到 **`start.cmd`** 上。也可以直接双击它选择零件。首件先确认检验基准和精度。可以直接给本件答案，也可让 Skill 根据你的规则推导后交你确认。同类规则保存在本地。完成后会打开结果目录。原件保留，输出可编辑的 `.SLDDRW`、配套零件和压缩包。
 
 - 使用已安装并可正常运行的 Windows x64 SOLIDWORKS。按 **SOLIDWORKS 2021** 开发，其他版本可调整路径、模板和接口。默认使用 A0 横向第一角投影。
 - 首次启动在当前账户下准备 [Python](https://www.python.org/downloads/release/python-31210/)、[NumPy](https://pypi.org/project/numpy/2.2.6/) 和 [pywin32](https://pypi.org/project/pywin32/311/)。文件保存在 `%LOCALAPPDATA%\SolidworksDrawing`。已有 Python 3.10+ 的用户也可运行 `python -m pip install -r requirements.txt`，再运行 `python run.py`。
@@ -12,7 +12,9 @@
 |---|---|
 | 先看循环如何调整尺寸链，无需 CAD | `start.cmd demo` |
 | 用程序从零生成虚构零件并实际出图 | `start.cmd reproduce` |
-| 处理新件，指定输出位置 | `start.cmd draw "零件.SLDPRT" --out "输出文件夹"` |
+| 标注前只读识别本件结构 | `start.cmd inspect "零件.SLDPRT"` |
+| 查看本机确认的规则 | `start.cmd rules` |
+| 按已确认的本件方案出图 | `start.cmd draw "零件.SLDPRT" --out "输出文件夹"` |
 | 只读分析装配关系 | `start.cmd assembly "零件.SLDPRT" "装配.SLDASM"` |
 | 复核已有图 | `start.cmd audit "零件.SLDPRT" "工程图.SLDDRW"` |
 

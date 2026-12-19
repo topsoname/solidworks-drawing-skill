@@ -169,6 +169,19 @@ def submit_native(request):
                 drawing=outdir/(target.stem+'_刀塔箱_工艺待审.SLDDRW')
                 event('新建')
                 profile=dict(source=original,inventory=turret_production.feature_work(model))
+                inputs=request.get('inputs',{})
+                ensure(not inputs or inputs.get('model')==source_hash,'本件模型已经变更')
+                if inputs.get('assembly'):
+                    report,stamp=inputs['assembly']
+                    ensure(digest(report)==stamp,'装配证据已更新')
+                    source=load(report)
+                    evidence=source['evidence']
+                    ensure(source['action']=='assembly' and source['model_digest']==source_hash and
+                           source['assembly_digest']==digest(source['assembly_path']) and
+                           evidence['part']['config']==model.config,'装配文件、零件或配置不一致')
+                    profile.update(mates=evidence['mates'],components=evidence['components'],
+                                   assembly_review=source.get('analysis',{}).get('review',[]))
+                if inputs.get('case'):profile['case']=inputs['case']
                 doc,selected=prepare(globals(),part,model,created,profile)
                 # 视图裁剪、转正和最终定位后，即便 NeedsRebuild2 为零也不能复用之前的投影。
                 # 这是读几何的前提，与后续一批标注只提交一次分开。
