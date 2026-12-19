@@ -1,0 +1,17 @@
+# Only publish the skill and its hand-written regression checks.
+# Local parts, templates, images, datasets, logs and secrets stay untracked.
+*
+!/.gitignore
+!/README.md
+!/skills/
+!/skills/solidworks-drawing/
+!/skills/solidworks-drawing/SKILL.md
+!/skills/solidworks-drawing/agents/
+!/skills/solidworks-drawing/agents/openai.yaml
+!/skills/solidworks-drawing/references/
+!/skills/solidworks-drawing/references/drawing-review.md
+!/skills/solidworks-drawing/scripts/
+!/skills/solidworks-drawing/scripts/sw_drawing.py
+!/skills/solidworks-drawing/scripts/review_plan.py
+!/tests/
+!/tests/test_public_skill.py
