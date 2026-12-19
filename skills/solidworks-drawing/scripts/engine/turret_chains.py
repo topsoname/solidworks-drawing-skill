@@ -5,6 +5,7 @@ edges 是当前视图可选的真实模型边，圆按中心量取，不使用�
 """
 from collections import defaultdict
 from math import dist, isfinite
+from drawing_rules import eligible_face
 
 TOL = .001
 
@@ -60,7 +61,7 @@ def _axes(patterns, edges, adjacent, faces):
 
 
 def _supports(view, ix, faces):
-    """平面只用其法向投影的正交轮廓边。平行视图的假边和内毛坯全排除。"""
+    """只取法向投影的正交轮廓边，按确认的适用范围筛选起算面。"""
     axis = view['directions'][ix]
     mat, scale = view['mat'], view['scale']
     for i, g in view['edges'].items():
@@ -81,7 +82,7 @@ def _supports(view, ix, faces):
         if len(ids) != 1:
             continue
         f = faces[ids[0]]
-        yield dict(edge=i, x=a, lo=lo, hi=hi, white=f.get('fc') == [255]*3,
+        yield dict(edge=i, x=a, lo=lo, hi=hi, eligible=eligible_face(f,'location'),
                    role='datum', model=coord)
 
 
@@ -112,13 +113,13 @@ def _lines_for_view(view, ix, faces, datum):
     tol = TOL*view['scale']
     ends = [[p for p in support if abs(p['x']-v) <= tol] for v in (lo, hi)]
     if datum is None:
-        # 默认仅取有加工证据且位于最大外形处的平面作为尺寸起算线。
+        # 仅取符合本件条件且位于最大外形处的平面作为尺寸起算线。
         # 这是尺寸定位依据，不是形位公差基准，也不据此生成基准代号。
-        refs = [p for end in ends for p in end if p['white']]
+        refs = [p for end in ends for p in end if p['eligible']]
     else:
-        refs = [p for p in support if p['white'] and p['edge'] == datum]
+        refs = [p for p in support if p['eligible'] and p['edge'] == datum]
         if not refs:
-            raise ValueError('登记的起算边不属于本视图正交加工面')
+            raise ValueError('登记的起算边不符合本件条件或不是本视图正交投影')
     return refs, ends
 
 

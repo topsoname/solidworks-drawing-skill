@@ -8,7 +8,7 @@ from collections import defaultdict
 from math import atan2, degrees, dist, hypot, isfinite, pi
 from statistics import median
 
-from drawing_rules import bore_exit
+from drawing_rules import bore_exit, eligible_face
 
 PLANE, CYLINDER, CONE = 4001, 4002, 4003
 TOL = .001   # 模型毫米，仅用于容纳投影记录的小数截断
@@ -264,7 +264,7 @@ def _mouth(view, layers, ff, wi, steps, bores, approved):
     origin = top['model']
     step = steps.get(top['face'])
     if step and (abs(origin[step['axis']]-step['start']) > TOL or
-                 ff[top['plane']].get('fc') != [255]*3):
+                 not eligible_face(ff[top['plane']],'holes')):
         step = None
     axis = _axis(ff[top['face']])
     if top['surface'] == CONE:

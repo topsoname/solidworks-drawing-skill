@@ -176,6 +176,29 @@ def parse(argv):
     return parser.parse_args(argv)
 
 
+def direct_answer(previous):
+    """Only collect this part's explicit answers. Leave inference to the Skill."""
+    from shop_rules import FIELDS,MACHINING
+    answer=dict(previous)
+    if type(answer.get('machining_link')) is not bool:
+        choice=input('标注是否随加工内容变化？请输入 是 或 否，暂不确定请按回车。 ').strip().lower()
+        if choice not in ('是','否','y','n'):return
+        answer['machining_link']=choice in ('是','y')
+    questions=[]
+    if answer['machining_link']:
+        questions.extend(zip(MACHINING,('本件的哪些标注随加工内容变化，具体如何变化',
+                                      '本件的加工内容、加工面和未加工范围，以及识别依据',
+                                      '本件的重要加工面和判定依据')))
+    questions.extend(zip(FIELDS,('实际基准与顺序','配合与精度等级','形位公差与基准引用','孔组位置度','粗糙度 Ra')))
+    for key,label in questions:
+        if answer.get(key):continue
+        suffix=' ' if key in MACHINING else '（含单位，确无要求可写不适用） '
+        value=input(label+suffix).strip()
+        if not value:return
+        answer[key]=value
+    return answer
+
+
 def execute(argv=None):
     argv=list(sys.argv[1:] if argv is None else argv)
     interactive=not argv or argv[0].lower().endswith('.sldprt')
@@ -228,7 +251,7 @@ def execute(argv=None):
         from turret_cli import run
         from contextlib import nullcontext
         from desktop_tasks import owned_session,run_task
-        from shop_rules import status as rule_state,save as record_case,FIELDS
+        from shop_rules import status as rule_state,save as record_case
         if not interactive and not args.cache_only and doctor():return 2
         if args.drawing and len(args.model)>1:
             raise ValueError('一次只对一个目标应用已登记工艺')
@@ -244,10 +267,10 @@ def execute(argv=None):
                 state=rule_state(instance,model)
                 if state['state']!='resolved' and not args.cache_only and not args.drawing:
                     if not interactive:
-                        print('请先通过 Skill 确认本件装夹基准和精度。只读准备命令为 inspect，读取规则用 rules。')
-                        print(json.dumps(dict(scope=instance,state=state['state'],available=state['available']),ensure_ascii=False))
+                        print('请先通过 Skill 确认本件加工与标注的关系、装夹基准和精度。只读准备命令为 inspect，读取规则用 rules。')
+                        print(json.dumps(dict(scope=state['scope'],state=state['state'],available=state['available'],missing=state['answer_missing']),ensure_ascii=False))
                         return 5
-                    print('首件请先确认基准和精度。已有判定规则时，由 Skill 先读模型、推导本件答案。')
+                    print('请先确认加工与标注的关系、基准和精度。仅有规则时，由 Skill 读模型并推导本件答案。')
                     choice=input('直接给本件明确答案请输入 1。交给 Skill 推导请按回车。 ').strip()
                     path,brief=run_task('inspect',owner=owner,part=str(model.resolve(strict=True)))
                     if choice!='1':
@@ -255,13 +278,15 @@ def execute(argv=None):
                         print('请让 Skill 按规则推导，确认结果后再标注。')
                         input('按回车关闭。')
                         return 5
-                    answer={}
-                    for k,label in zip(FIELDS,('实际基准与顺序','配合与精度等级','形位公差与基准引用','孔组位置度','粗糙度 Ra')):
-                        val=input(label+'（含单位，确无要求可写不适用） ').strip()
-                        if not val:return 5
-                        answer[k]=val
-                    instance=instance or '单件'
-                    record_case(instance,model,dict(config=brief['config'],answer=answer),approved=True)
+                    current=rule_state(instance,model,brief['config'])
+                    pending=current['pending']
+                    answer=direct_answer(pending.get('answer',{}))
+                    if not answer:
+                        print('已停在只读分析。请让 Skill 根据本件资料拟出方案并向你确认。',path)
+                        return 5
+                    instance=current['scope'] or '单件'
+                    record_case(instance,model,dict(config=brief['config'],answer=answer,
+                                targets=pending.get('targets',{})),approved=True)
                 evidence=None
                 if args.assembly:
                     evidence,_=run_task('assembly',owner=owner,part=str(model.resolve(strict=True)),

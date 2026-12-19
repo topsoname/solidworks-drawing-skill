@@ -10,6 +10,15 @@ def check(ok, msg):
         raise ValueError(msg)
 
 
+def eligible_face(face, purpose):
+    """A confirmed job uses only its own classification for affected operations."""
+    if 'shop_uses' not in face:
+        return face.get('fc')==[255]*3
+    if purpose not in face['shop_uses']:
+        return True
+    return face.get('shop_machined',False)
+
+
 def projection_faces(edges, adjacent, faces, transform, axis):
     """可量取坐标的正投影加工面；同一面的多个可见边保留为候选。"""
     out=defaultdict(list)
@@ -19,7 +28,7 @@ def projection_faces(edges, adjacent, faces, transform, axis):
         if g[1]!='l' or abs(g[2+n]-g[4+n])>.001 or dist(g[2:4],g[4:6])<.2:
             continue
         for f in adjacent.get(i,()):
-            if f<0 or faces[f]['code'][0]!=4001 or faces[f]['fc']!=[255]*3:
+            if f<0 or faces[f]['code'][0]!=4001 or not eligible_face(faces[f],'finish'):
                 continue
             if abs(sum(a*b for a,b in zip(basis,faces[f]['props'])))<.999999:
                 continue

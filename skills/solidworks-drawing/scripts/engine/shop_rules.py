@@ -10,6 +10,8 @@ from turret_delivery import ROOT
 
 BOOK=ROOT/'rules.json'
 FIELDS=('datum','fit','geometry','position','roughness')
+MACHINING=('machining_effect','machining_basis','important_basis')
+FACE_SETS=('machined','important','stock')
 
 
 def load():
@@ -21,7 +23,11 @@ def load():
 
 
 def missing(block):
-    return [k for k in FIELDS if not isinstance(block.get(k),str) or not block[k].strip()]
+    """Ask about the link first. Only a positive decision opens the other questions."""
+    link=block.get('machining_link')
+    keys=(MACHINING if link is True else ())+FIELDS
+    todo=[] if type(link) is bool else ['machining_link']
+    return todo+[k for k in keys if not isinstance(block.get(k),str) or not block[k].strip()]
 
 
 def status(scope=None,model=None,config=None):
@@ -43,19 +49,48 @@ def status(scope=None,model=None,config=None):
         state='derive_from_rules'
     else:
         state='ask_first'
+    # A pre-upgrade answer remains available for completion, never for silent reuse.
     return dict(state=state,scope=scope,available=sorted(book['scopes']),rules=profile.get('rules',{}),
-                missing=missing(profile.get('rules',{})),rule_key=token,case=saved)
+                missing=missing(profile.get('rules',{})),rule_key=token,
+                case=saved if state=='resolved' else {},
+                pending=saved if state!='resolved' else {},
+                answer_missing=missing(saved.get('answer',{})))
 
 
 def _merge(base,patch):
     result=dict(base)
     for key,value in patch.items():
-        ensure(key in FIELDS+('scope_note','exceptions'),'不支持的规则字段 '+key)
+        ensure(key in FIELDS+MACHINING+('machining_link','scope_note','exceptions'),'不支持的规则字段 '+key)
         if value is None:result.pop(key,None)
+        elif key=='machining_link':
+            ensure(type(value) is bool,'请明确标注是否随加工内容变化')
+            result[key]=value
         else:
             ensure(isinstance(value,str) and value.strip(),'规则应有明确内容或用 null 删除')
             result[key]=value.strip()
+    if result.get('machining_link') is not True:
+        ensure(not any(patch.get(k) for k in MACHINING),'先确认标注与加工有关，才记录加工识别规则')
+        for key in MACHINING:result.pop(key,None)
     return result
+
+
+def _face_sets(targets,answer):
+    """Only use confirmed local keys. A face outside the lists is unclassified."""
+    groups={}
+    for k in FACE_SETS:
+        values=targets.get(k,[])
+        ensure(isinstance(values,list) and all(isinstance(v,str) and v.strip() for v in values),
+               '加工分类应使用本件面键列表')
+        groups[k]=set(values)
+    ensure(answer.get('machining_link') is True or not any(groups.values()),
+           '与加工无关时请移除本件加工分类')
+    ensure(groups['important'] <= groups['machined'],'重要加工面应属于本件加工面')
+    ensure(groups['stock'].isdisjoint(groups['machined']),'同一面被同时列为毛坯和加工面')
+    uses=targets.get('machining_uses',[])
+    ensure(isinstance(uses,list) and all(k in ('location','holes','finish') for k in uses),
+           '加工分类的作用范围无效')
+    ensure(not uses or answer.get('machining_link') is True,'与加工无关时请移除作用范围')
+    return groups
 
 
 def save(scope,model,packet,*,approved=False,derived=False):
@@ -69,21 +104,25 @@ def save(scope,model,packet,*,approved=False,derived=False):
     book=load()
     profile=book['scopes'].get(scope,{})
     answer=packet.get('answer',{})
+    ensure(isinstance(answer,dict),'本件答案应为按项目填写的对象')
     ensure(not missing(answer),'本件答案缺少 '+', '.join(missing(answer)))
-    _merge({},answer)
+    answer=_merge({},answer)
     ensure(isinstance(packet.get('config'),str) and packet['config'].strip(),'请指定实际配置')
     if derived:
         ensure(not packet.get('rules') and profile.get('usable') and
                packet.get('rule_key')==identity(profile) and not missing(profile.get('rules',{})),
                '规则未确认、已修改或尚未覆盖全部项目')
+        ensure(answer['machining_link']==profile['rules']['machining_link'],
+               '本件加工关联与所选范围不一致，需单独确认')
     if 'rules' in packet:
         ensure(approved and isinstance(packet['rules'],dict),'仅用户认可后可修改适用规则')
         rules=_merge(profile.get('rules',{}),packet['rules'])
         profile=dict(rules=rules,usable=not missing(rules))
         book['scopes'][scope]=profile
     targets=packet.get('targets',{})
-    ensure(isinstance(targets,dict) and set(targets)<={'order','faces','ra','actions'},
-           '只允许本件实体、顺序、粗糙度和原生标注操作')
+    ensure(isinstance(targets,dict) and set(targets)<=(set(FACE_SETS)|{'order','faces','ra','actions','machining_uses'}),
+           '只允许本件实体、加工分类、顺序、粗糙度和原生标注操作')
+    _face_sets(targets,answer)
     book['parts'][digest(model)]=dict(scope=scope,config=packet['config'],answer=answer,
         targets=targets,rule_key=identity(profile),source='confirmed' if approved else 'derived')
     ROOT.mkdir(parents=True,exist_ok=True)
@@ -114,6 +153,15 @@ def attach(profile,scan,case):
         ensure(len(matches)==1,'本件目标面已改变或不唯一，请重新定位')
         return matches[0]
     targets=case.get('targets',{})
+    groups=_face_sets(targets,case['answer'])
+    ids={k:{resolve(token) for token in tokens} for k,tokens in groups.items()}
+    uses=tuple(targets.get('machining_uses',()))
+    for face in scan.faces:
+        j=face['j']
+        face['shop_uses']=uses
+        face['shop_machined']=j in ids['machined']
+        face['shop_important']=j in ids['important']
+        face['shop_stock']=j in ids['stock']
     if 'ra' in targets:
         profile['ra']={resolve(k):str(v) for k,v in targets['ra'].items()}
     # A user's fixture replaces the example even when its labels differ.

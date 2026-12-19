@@ -368,11 +368,20 @@ def analyze_surfaces(geometry, adjacency, faces, views, annotations, supports, *
     groups = groups or {}
     fs = {f["j"]: f for f in (faces.values() if isinstance(faces, dict) else faces)}
     colors = set(map(tuple, light_rgb))
-    light = {i for i, f in fs.items() if tuple(f.get("fc") or f.get("ftc") or ()) in colors}
+    # The legacy palette is only for inputs with no local case. No automatic
+    # class or finish value follows from the colour of a user's part.
+    scoped = any('shop_uses' in f for f in fs.values())
+    if scoped:
+        light = {i for i,f in fs.items() if 'finish' in f.get('shop_uses',()) and f.get('shop_machined')}
+    else:
+        light = {i for i, f in fs.items() if tuple(f.get("fc") or f.get("ftc") or ()) in colors}
+    priority = {i for i in light if fs[i].get('shop_important')}
     drilled = {i for w in wizards for i in w.get("codes", ()) if i in fs}
     valid = {i for i, grade in requirements.items()
              if _RA.fullmatch(grade) and 0 < float(grade) < float("inf")}
     machined = light | drilled | (fs.keys() & valid)
+    if scoped:
+        machined -= {i for i,f in fs.items() if 'finish' in f.get('shop_uses',()) and f.get('shop_stock')}
     geo = {k: ({int(i): g for i, g in rows.items()} if isinstance(rows, dict)
                else {g[0]: g for g in rows}) for k, rows in geometry.items() if k in views}
     adj = {k: {int(i): tuple(pair) for i, pair in adjacency.get(k, {}).items()}
@@ -477,7 +486,8 @@ def analyze_surfaces(geometry, adjacency, faces, views, annotations, supports, *
                                 or (row[3-n]-mark_t)*(edge[3-n]-mark_t) >= 0):
                             continue
                         f = identify(k, j)
-                        if (f in light and f not in ids and fs[f].get("ft") == fs[root]["ft"]
+                        if (f in light and f not in ids and (f in priority)==(root in priority)
+                                and fs[f].get("ft") == fs[root]["ft"]
                                 and _coplanar(fs[f], fs[root])):
                             ids.append(f)
                     ids.sort()
@@ -616,19 +626,23 @@ def analyze_surfaces(geometry, adjacency, faces, views, annotations, supports, *
     def same_series(f, other):
         if (other not in valid or not fs[f].get("ft") or
                 fs[f]["ft"] != fs[other].get("ft") or
-                fs[f].get("fc") != fs[other].get("fc") or
+                (not scoped and fs[f].get("fc") != fs[other].get("fc")) or
+                (scoped and (f in priority) != (other in priority)) or
+                (scoped and (f in light) != (other in light)) or
+                (scoped and 'finish' in fs[f].get("shop_uses",()) and
+                 fs[f].get("shop_stock") != fs[other].get("shop_stock")) or
                 not _coplanar(fs[f], fs[other]) or requirements[f] != requirements[other]):
             return False
         return bool({r[1] for r in visible[f]} & {r[1] for r in visible[other]})
 
-    for f in sorted(missing):
+    for f in sorted(missing, key=lambda i:(i not in priority,i)):
         if f not in fs or f not in valid:
             review.append(dict(face=f, reason="missing_face" if f not in fs else "invalid_grade"))
             continue
         if not visible[f]:
             review.append(dict(face=f, reason="no_verified_edge"))
             continue
-        # 同工序同面色、同方向共面且在本件可见于同一投影。工艺不同不合并。
+        # 同工序、同分类、同方向共面且在本件可见于同一投影。工艺不同不合并。
         # 原生符号只能直接附着一条代表边。复跑时用同一判据还原该符号已覆盖的面。
         covered = [ids for src, _, root, ids, val, _ in symbols
                    if src not in groups and val == requirements[f] and same_series(f, root)]
@@ -685,7 +699,7 @@ def analyze_surfaces(geometry, adjacency, faces, views, annotations, supports, *
         else:
             review.append(dict(faces=ids, reason="no_clear_site"))
     existing = {d["face"] for d in datums}
-    important = {f for f in machined-drilled if f in controls or
+    important = priority if scoped else {f for f in machined-drilled if f in controls or
                  any(d["precision"] for d in measures.get(f, ()))}
     candidates = [dict(face=f, area=fs[f]["code"][1], controls=controls.get(f, []),
                        dimensions=[(d["view"], d["dimension"]) for d in measures[f]])

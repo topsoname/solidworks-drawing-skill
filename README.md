@@ -2,7 +2,7 @@
 
 **[下载完整程序](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip)**　·　[制图引擎源码](skills/solidworks-drawing/scripts/engine)　·　[作者 B 站](https://space.bilibili.com/1786140213)
 
-解压后，把一个或多个 `.SLDPRT` 拖到 **`start.cmd`** 上。也可以直接双击它选择零件。首件先确认检验基准和精度。可以直接给本件答案，也可让 Skill 根据你的规则推导后交你确认。同类规则保存在本地。完成后会打开结果目录。原件保留，输出可编辑的 `.SLDDRW`、配套零件和压缩包。
+解压后，把一个或多个 `.SLDPRT` 拖到 **`start.cmd`** 上。也可以直接双击它选择零件。首件先确认标注是否随加工内容变化、检验基准和精度。有关时再确认影响范围、加工内容和重要加工面的识别方法。可以直接给本件答案，也可让 Skill 根据你的规则推导后交你确认。同类规则保存在本地。完成后会打开结果目录。原件保留，输出可编辑的 `.SLDDRW`、配套零件和压缩包。
 
 - 使用已安装并可正常运行的 Windows x64 SOLIDWORKS。按 **SOLIDWORKS 2021** 开发，其他版本可调整路径、模板和接口。默认使用 A0 横向第一角投影。
 - 首次启动在当前账户下准备 [Python](https://www.python.org/downloads/release/python-31210/)、[NumPy](https://pypi.org/project/numpy/2.2.6/) 和 [pywin32](https://pypi.org/project/pywin32/311/)。文件保存在 `%LOCALAPPDATA%\SolidworksDrawing`。已有 Python 3.10+ 的用户也可运行 `python -m pip install -r requirements.txt`，再运行 `python run.py`。

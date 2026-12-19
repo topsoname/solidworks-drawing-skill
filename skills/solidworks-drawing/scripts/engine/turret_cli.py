@@ -254,8 +254,8 @@ def run(model, *, drawing=None, out=None, cache_only=False, session=None, assemb
     inputs={}
     if (BOOK.is_file() or scope) and drawing is None:
         state=status(scope,model)
-        if scope:
-            ensure(state['state']=='resolved','尚未按本件作出基准和精度决定。先用 inspect 和 rules 完成首件确认或同类推导')
+        if (scope or state['pending']) and not cache_only:
+            ensure(state['state']=='resolved','尚未确认加工与标注的关系、基准或精度。先用 inspect 和 rules 补全本件决定')
         if state['case']:inputs['case']=state['case']
     if assembly_report:
         report=Path(assembly_report).resolve(strict=True)
