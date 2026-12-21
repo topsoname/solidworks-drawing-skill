@@ -88,6 +88,9 @@ def readback(proof, key, matrix, journals):
         result.append(dict(path, view=key, origin_xy=xy, to_xy=uv,
                            paper_axis='XY'[component], paper_delta_mm=round(delta, 6)))
     report = dict(axial_paths=result)
+    if 'grip' in proof['fixture']:
+        from process_grip import on_paper
+        report['grip'] = on_paper(proof, key, stations, component, sign, scale)
     movements = []
     observed = proof['geometry']['actual']
     require(len(observed) == len(proof['changes']), '轴向实测记录数量不符')

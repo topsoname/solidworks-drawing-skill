@@ -198,6 +198,9 @@ def verify(row, before, after, same_frame):
         result[key] = row[key]
     from process_axial import measure
     result['axial_paths'] = measure(row, new)
+    if 'grip' in row['fixture']:
+        from process_grip import measured
+        result['grip'] = measured(row['fixture']['grip'], row['changes'], old, new)
     result['profile_edges'] = [
         dict(_rim(k, face, new[k], '-+'[j]+new[k]['axis'], j), feature=k)
         for k, obj in row['outgoing'].items() if obj['kind'] == 'journal'

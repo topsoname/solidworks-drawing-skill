@@ -37,6 +37,7 @@
 | 混淆半角与全锥角，或把探头直径直接加到轨迹直径上 | 沿锥轴区分球顶、球心与切点。两球先后落座和两截面测球中心轨迹分别反算，核实两端圆边与侧视的两条原生锥面母线 | [内锥量球解析](https://www.qualifygate.com/gate-previous-years-papers/pi/quality-and-reliability/metrology-and-inspection/6/) · [探头补偿解析](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/metrology-and-inspection/8/) · [SOLIDWORKS 2021 视图边](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.interop.sldworks~SolidWorks.interop.sldworks.IView~GetPolylines7.html) |
 | 同名端面被重切，仍沿用旧面坐标，或把按去量磨削当作直接控制磨后尺寸 | 标明各组成环所属的工序与起算面状态，按端面材料侧求去量。由前序基准反算成品跨度，共用量带符号合并。以独立的前后模型坐标复查结果 | 张永军[轴套尺寸联系图与平均余量推导](https://www.chinatool.net/hyzz/pdf/1211163129.pdf#page=2) |
 | 车端面后仍沿用旧孔长，或只看外径就认为剩余壁厚足够 | 对来料通孔复查内外圆、端面圆环与各段最薄壁厚。端视圆边与纵向轮廓共用真实孔壁，复开时检查隐线是否仍在 | [轴套尺寸链算例](https://www.chinatool.net/hyzz/pdf/1211163129.pdf#page=2) · [SOLIDWORKS 视图显示模式](https://help.solidworks.com/2021/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~SetDisplayMode4.html) · [可见实体接口](https://help.solidworks.com/2021/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~GetVisibleEntities2.html) |
+| 翻面后只按成品外圆长度估算夹持，或把部分车掉的轴段当成原长 | 先核对来料的夹持段，再按工步更新远端，按直段、接触带和两端预留量逐步校核。装夹起点不能借用后续才出现的肩面 | [世赛数控车样题工序图一至三](https://www.msvtc.edu.cn/__local/6/7C/1E/0806E918654F223E8340EAFADFF_6933C2C8_860B8C.pdf?e=.pdf#page=163) |
 
 ## 如何复核改动
 

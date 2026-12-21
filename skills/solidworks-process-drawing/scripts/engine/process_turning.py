@@ -165,12 +165,15 @@ class Bar:
     def operation(self, op, ordinal):
         from process_route import _references
         fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'),
-               ('distances', 'setup_view', 'shaft_view', 'highlight'))
+               ('distances', 'setup_view', 'shaft_view', 'highlight', 'grip'))
         before = self.describe()
         locate = _references(op['locate'], before, '装夹定位')
         clamp = _references(op['clamp'], before, '夹紧接触')
         require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
         controls, changes, fixture, display = {}, [], {}, {}
+        if 'grip' in op:
+            from process_grip import begin, advance
+            fixture['grip'] = begin(op['grip'], clamp, before)
         if 'setup_view' in op:
             require(isinstance(op['setup_view'], dict), '需指定装夹方向')
             frames(op['setup_view'])
@@ -197,6 +200,8 @@ class Bar:
                     require(target not in locate+clamp, f'{target} 与本次装夹面重叠')
                     require(target not in controls, f'{target} 同一工序重复加工需另核分步状态')
                     controls[target] = [method]
+                if 'grip' in fixture:
+                    advance(fixture['grip'], state, index, targets)
                 changes.append(dict(method=method, feature=name, result=state[name], **change))
             except ValueError as exc:
                 raise ValueError(f'工步 {index} · {exc}') from exc
