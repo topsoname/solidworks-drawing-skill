@@ -85,7 +85,8 @@ def execute(argv=None):
                                      allow_abbrev=False)
     actions = parser.add_subparsers(dest="action")
     for name, desc in (('review', '根据来料和有序工步核对每道工序'),
-                       ('chain', '计算一维封闭环或反算工序尺寸')):
+                       ('chain', '计算一维封闭环或反算工序尺寸'),
+                       ('fit', '核对单环修配或按实测间隙选择垫片')):
         p = actions.add_parser(name, help=desc)
         p.add_argument('input', type=Path, metavar="FILE.json")
     p = actions.add_parser('compare', help="比较两份已对齐的工序模型读回报告")
@@ -122,6 +123,9 @@ def execute(argv=None):
     if cmd == 'chain':
         from process_chain import chain
         return emit(chain(load(args.input, exact=True)))
+    if cmd == 'fit':
+        from process_fitting import fit
+        return emit(fit(load(args.input, exact=True)))
     if cmd == 'compare':
         from process_compare import compare
         return emit(compare(load(args.before), load(args.after), same_frame=args.same_frame))

@@ -14,6 +14,7 @@
 | 直径差误作单边去料量 | 区分外圆和内孔的增减方向。对键槽按槽底至对侧孔壁反算，计入最大径向偏移，逐项回代两端点 | [尺寸链计算方法，例 4-3、4-4](https://www.swcreo.com/wp-content/uploads/2025/03/%E5%B0%BA%E5%AF%B8%E9%93%BE%E8%AE%A1%E7%AE%97%E6%96%B9%E6%B3%95.pdf#page=26) |
 | 反复改径或调换端面造成余量计算错误 | 按原插槽时的孔径反算槽尺寸，轴心变化按指定方向的极值计入。翻面后沿实际车、磨顺序逐次检查端面余量 | [图 2-23 至 2-27 的内圆磨削和端面余量](https://yingxiao2.s3.cn-north-1.amazonaws.com.cn/2020/pdf13/1581571430638.pdf#page=51) · [例 3-3、3-4 的键槽与渗层](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111412038.pdf#page=28) |
 | 插槽、钻孔、去毛刺误合并到成品图上 | 对照路线分出本序、留给后续的要素和检验起点。工步划分还取决于本件设备和装夹 | [机械制造技术基础三套试题与参考解答](https://elearning.gdpepe.edu.cn/suite/portal/blob?key=18434687) |
+| 去料方向与垫片分级 | 先判明修去材料时封闭环的增减，保留最低刮研余量。选择垫片时核对未装片空位的连续覆盖。有讲义将非整数级数取小，所列分级之间存在空档 | [例 3-7 至 3-9](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111412038.pdf#page=40) · [溜板、床身和调整环的例题](https://fztr.file.gkfz.net/pdf/5a55103faddde778af77f1907c9aee70.pdf#page=5) |
 | 题库选项或走刀量被抄作图面数值 | 最近选项不能核准底孔直径。钻尖切入、越程与图上有效深度分开 | [钻孔与铰孔原解析](https://testbook.com/objective-questions/mcq-on-drilling-and-reaming--5eea6a0c39140f30f369e119) · [含钻尖与越程的计算题](https://testbook.com/question-answer/in-a-single-pass-drilling-operation-a-through-hol--565c4d4a995a2d0c5d4bf716) |
 
 ## 如何复核改动

@@ -48,8 +48,8 @@ class EntryPointTests(unittest.TestCase):
 
     def test_documented_inputs_execute_without_cad(self):
         document = (SKILL/'references'/'operation-input.md').read_text('utf8')
-        route, chain = re.findall(r'```json\n(.*?)```', document, re.S)
-        for name, value in [('review', route), ('chain', chain)]:
+        route, chain, repair, shims = re.findall(r'```json\n(.*?)```', document, re.S)
+        for name, value in [('review', route), ('chain', chain), ('fit', repair), ('fit', shims)]:
             f = self.work/'工序 01.json'
             f.write_text(value, encoding='utf-8-sig')
             out = self.run_cli(name, str(f))
@@ -58,8 +58,13 @@ class EntryPointTests(unittest.TestCase):
             if name == 'review':
                 self.assertEqual(result['status'], 'review_only')
                 self.assertEqual(result['operations'][-1]['changes'][0]['radial_stock'], ['0.08', '0.18'])
-            else:
+            elif name == 'chain':
                 self.assertEqual(result['permitted'], ['27.9', '28.03'])
+            elif result['method'] == 'repair':
+                self.assertEqual(result['max_required_removal'], '0.24')
+            else:
+                self.assertEqual(result['covered'], [['7', '7.24']])
+                self.assertEqual(result['count'], 4)
         self.assertFalse(self.home.exists())
 
     def test_duplicate_keys_and_non_finite_data_fail_closed(self):

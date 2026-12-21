@@ -103,13 +103,42 @@
 
 `terms` 中每一项是量名和有符号系数。同一个量复用同名，合并系数后计算。独立误差用不同名称。给全所有 `ranges` 时正算封闭环，可加 `target` 检查是否落在许可范围。只缺一个组成环时用 `solve` 反求满足整个目标的允许区间。结果以精确十进制文本或分数显示，不能直接四舍五入放宽上下限。该例可用区间为 27.90 至 28.03 mm。反算时可给正值 `increment` 指定数值步距。`permitted` 保留数学允许区间，`on_grid` 给出按步距向内收紧的区间，`closed` 用收紧后的值回代。区间内不存在满足步距的数值时返回不可行。仅剩一个数值也不证明设备有达到零公差的能力。统计法、非线性及角度链另行评审。
 
+## 逐件修配或选择垫片
+
+`fit` 只适用于已明确采用逐件修配、按实测空位选择垫片的装配工艺。按 `chain` 的写法提供 `terms`、`target` 和除调整件之外的 `ranges`。`link` 指定唯一调整件。其他环按相互独立的极限计算。以下为虚构示例。
+
+```json
+{
+  "method":"repair", "link":"pad",
+  "terms":[["pad",1],["ref",-1]],
+  "ranges":{"ref":[80,80.12]}, "target":[0.02,0.05],
+  "width":0.09, "min_removal":0.06, "max_removal":0.24
+}
+```
+
+`repair` 只支持去料使该环长度减小。合并后的系数为 +1 时封闭环减小，为 −1 时封闭环增大。给出最低去料量 `min_removal`，并在修前公差总宽 `width` 与现有修前区间 `stock` 中选一项。前者反算能满足要求的最低备料区间，后者核对现有备料。若指定 `max_removal`，还会核对可用去料量。示例的修前区间为 80.20 至 80.29 mm，逐件测量后至少去掉 0.06 mm，最不利组合需要 0.24 mm。`after` 以每件只去除必要材料为前提。仍须核实剩余壁厚、接触质量、刮研条件与测量能力。
+
+```json
+{
+  "method":"shims", "link":"ring",
+  "terms":[["seat",1],["gear",-1],["ring",-1]],
+  "ranges":{"seat":[60,60.14],"gear":[52.9,53]},
+  "target":[0.04,0.14], "width":0.03
+}
+```
+
+`shims` 只支持厚度增加使间隙减小的单片垫片。按片厚总公差 `width` 推算等公差分组，或以 `groups` 直接提供各组的片厚区间并校核。每组的 `accepts` 是选该组内任一片都能合格的空位范围。先求这些范围的并集，再与装配前的空位区间比较。不能漏掉中间空档。示例有 0.24 mm 的空位变动，每组覆盖 0.07 mm，至少分四组。超过 1,000 组时只显示首尾区间、级差和数量。实际选择要核实测量不确定度、经济性、采购分级和可供数量。
+
+这些结果只作工艺评审。不能用逐件修配可达替代完全互换的校核，不能将最大修配量当成每件统一切深。两个示例均假定实测量准确、去料可连续调整。生产时需对测量误差和工序能力另留预算。
+
 ## 命令与边界
 
-在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`compare`、`stage` 无需启动 CAD。
+在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`fit`、`compare`、`stage` 无需启动 CAD。
 
 ```text
 python process.py review route.json
 python process.py chain chain.json
+python process.py fit fit.json
 python process.py inspect OP20.SLDPRT
 python process.py inspect OP30.SLDPRT
 python process.py compare before.json after.json --same-frame

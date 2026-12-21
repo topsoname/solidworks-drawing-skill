@@ -72,9 +72,7 @@ def spread(coefficients, ranges):
     return lo, hi
 
 
-def chain(data):
-    """Evaluate the closing link or solve one component to guarantee the whole target."""
-    fields(data, ('terms', 'ranges'), ('target', 'solve', 'increment'))
+def links(data):
     require(isinstance(data['terms'], list) and data['terms'], '尺寸链为空')
     require(isinstance(data['ranges'], dict), '缺少已知环的上下限')
     coefficients = {}
@@ -85,6 +83,13 @@ def chain(data):
         # A shared measurement is one unknown, even if used on both sides of a step.
         coefficients[name] = coefficients.get(name, 0) + k
     ranges = {identifier(n): bounds(v) for n, v in data['ranges'].items()}
+    return coefficients, ranges
+
+
+def chain(data):
+    """Evaluate the closing link or solve one component to guarantee the whole target."""
+    fields(data, ('terms', 'ranges'), ('target', 'solve', 'increment'))
+    coefficients, ranges = links(data)
     unknown = identifier(data['solve']) if 'solve' in data else None
     result = dict(coefficients={n: fmt(v) for n, v in coefficients.items()})
     increment = None
