@@ -185,6 +185,7 @@ def brief(api,part):
     from process_ring_trace import traces
     from process_sheet_native import native
     from process_blank_scan import contours
+    from process_facets import facets
     from turret_production import feature_work
     from turret_fixture import from_geometry
     before=digest(part)
@@ -198,7 +199,7 @@ def brief(api,part):
                     holes=ph['holes'],inventory=ledger['summary'],issues=issues,
                     example_fixture_candidate=hint,rule_state=status(model=part,config=scan.config),
                     **rims(doc,scan,api),**external_rims(doc,scan,api),**traces(doc,scan,api),
-                    **native(api,doc),**contours(doc,scan,api))
+                    **native(api,doc),**contours(doc,scan,api),**facets(doc,scan,api))
     finally:
         api.sw.CloseDoc(doc.GetTitle)
         ensure(before==digest(part),'分析期间源文件发生变化')

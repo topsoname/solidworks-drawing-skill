@@ -562,6 +562,19 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
 
 明确装夹后，只需看一侧的进刀口时优先使用该侧投影，双面有要求时分别保留。对只有两端面、同轴直通孔、单一外圆、至多一个直通键槽的直套，若主视图沿径向且本序只需一个轴向端视图，可用这两张视图表达。复杂结构另行评审。当前不会改变模型的保存朝向或自动写入任何生产标注。
 
+### 只读核对斜面和遮挡
+
+全平面、单实体直边件用当前 `inspect` 提取 `planar_edges`。每条边保存两个三维端点、实际长度和两侧面的几何特征。供这项检查使用的实体须连通，每个面只有一个闭合边界。旧报告缺少边、面有内环、弯曲面、非直边、同一几何对应多个面、轮廓面积或法向不符时停止本项核对。其他工序沿用各自的实测方法。
+
+```bat
+process.cmd project part.json --front=-Y --up=+Z
+process.cmd project before.json after.json --front=-Y --up=+Z --same-frame
+```
+
+单件的 `views` 列出六向投影。在各视图的 `basis` 上，以模型原点为零点，沿图面向右和向上的方向量取 `line_mm`，`edge_mm` 始终记录模型坐标中的整条来源边。投影在交叉和重叠处拆段，深度较近的边优先，按各段与遮挡面的前后关系记录 `visible` 或 `hidden`。截点不能表示为有限小数时保留分数。拆段数不能用于推算实体边数或软件的线条数。
+
+比较两件前必须核实原点、方向和单位相同。看图能区分的方向列入 `distinguishing_views`。`changes` 分别给出增加、消失、实虚线变化和仅来源边改变的区间。最后一种不会单独改变图面外观，这类视图列入 `only_source_changed`，不能沿用原边的关联。若 `same_lines` 为真，仍可能存在实虚线变化。结果仅供审查视向，不识别加工方法、推定尺寸、改变标注或代替 `stage` 及原生视图复开检查。
+
 ## 本序加工边
 
 工序可选 `"highlight":"red_thick"`。只在当前待审工作图的指定投影内改变本序原生边和轮廓的线色、线宽。未指定时沿用原显示。该选项仅适合已有工艺依据的显示方案和试件验证。用户未确认颜色时保持默认。
@@ -808,7 +821,7 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
 
 ## 命令与边界
 
-在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`recheck`、`parting`、`fit`、`compare`、`stage`、`sequence` 无需启动 CAD。
+在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`recheck`、`parting`、`fit`、`project`、`compare`、`stage`、`sequence` 无需启动 CAD。
 
 ```text
 python process.py review route.json

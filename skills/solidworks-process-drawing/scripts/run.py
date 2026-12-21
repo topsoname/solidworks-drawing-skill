@@ -99,6 +99,12 @@ def execute(argv=None):
                    help='同一装夹内按工步顺序重复给出工序号与中间读回')
     p.add_argument('--same-frame', action='store_true', required=True,
                    help='已核实全部模型的坐标系、方向和单位一致')
+    p = actions.add_parser('project', help='只读核对全平面实体六向投影的遮挡和三维来源')
+    p.add_argument('scan', type=Path, metavar='SCAN.json')
+    p.add_argument('other', type=Path, nargs='?', metavar='OTHER.json')
+    p.add_argument('--front', required=True, help='主视观察端，如 --front=-Y')
+    p.add_argument('--up', required=True, help='图面朝上方向，如 --up=+Z')
+    p.add_argument('--same-frame', action='store_true', help='两份读回的原点、方向与单位已核对一致')
     p = actions.add_parser('compare', help="比较两份已对齐的工序模型读回报告")
     p.add_argument('before', type=Path)
     p.add_argument('after', type=Path)
@@ -154,6 +160,13 @@ def execute(argv=None):
             checkpoints.setdefault(op, []).append(load(Path(path)))
         return emit(sequence(load(args.route, exact=True), [load(p) for p in args.reports],
                              same_frame=args.same_frame, intermediate=checkpoints))
+    if cmd == 'project':
+        from process_visibility import project
+        other = load(args.other) if args.other is not None else None
+        if args.other is not None and not isinstance(other, dict):
+            raise ValueError('第二份读回无效')
+        return emit(project(load(args.scan), dict(front=args.front, up=args.up),
+                            other, same_frame=args.same_frame))
     if cmd == 'compare':
         from process_compare import compare
         return emit(compare(load(args.before), load(args.after), same_frame=args.same_frame))

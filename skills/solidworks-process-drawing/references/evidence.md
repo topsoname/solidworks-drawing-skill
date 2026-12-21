@@ -4,6 +4,7 @@
 
 | 审图时容易漏看的地方 | 核对方法 | 原资料 |
 |---|---|---|
+| 同一位置的投影可能只是线型不同，也可能已换成另一条三维边 | 分轴追查立体交线，对照遮挡区域内外的线型，再核实原生投影段两端和关联。相同数量的显示段不足以证明两个投影相同 | [双解题图第 34 题](https://tck.com.tw/sites/exam/109_4g/012/109-4y-01-2.pdf#page=6) · [既有解答](https://tck.com.tw/sites/exam/109_4g/012/tck-109-4y-01-2.pdf#page=9) · [SOLIDWORKS 原生线型和边](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.interop.sldworks~SolidWorks.interop.sldworks.IView~GetPolylines7.html) |
 | 放样斜面的近似包围盒使投影偏心或比例过小 | 从实体六向极点求排版中心，按整组视图和图间空位试排，重新打开后再读回各视图实际变换和范围 | [SOLIDWORKS 2021 实体接口](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBody2_members.html) · [极点法示例](https://www.codestack.net/solidworks-api/geometry/precise-bounding-box/) · [GB/T 14690—1993 状态](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7889FD3A7E05397BE0A0AB82A) · [比例使用示例](https://www.tup.tsinghua.edu.cn/upload/books/yz/070146-01.pdf#page=6) |
 | 用孔心距代替孔口净距，或把已切掉的圆弧当成实体边 | 对照同外形不同孔径的工艺案例，从实际轮廓量最短余料，再单独核算两孔之间的余料。适用标准、材料和冲裁顺序须先确定 | [工艺分析图 3-46 至 3-48](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111555803.pdf#page=59) · [GB/T 30570—2014 状态及名称](https://std.samr.gov.cn/gb/search/gbDetailed?id=bvUX8TzqNCY%3D&mode=p) |
 | 只换配合字母，漏了极限偏差在换基准制时的修正 | 分别由两组孔轴上下限复核有符号差，保留公差带宽度和偏差方向。教材例题只检验计算，查表须另对版本 | [例 2-7 和 2-8](https://www.tup.tsinghua.edu.cn/upload/books/yz/067730-01.pdf#page=16) · [例 2-10](https://www.tup.tsinghua.edu.cn/upload/books/yz/067730-01.pdf#page=30) |
