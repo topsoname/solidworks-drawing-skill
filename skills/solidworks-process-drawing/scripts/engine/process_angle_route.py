@@ -1,7 +1,7 @@
-"""Plan machining on a cut-to-length sharp angle. Local wall thickness governs through work."""
+"""Plan machining on a cut-to-length angle. Local wall thickness governs through work."""
 from copy import deepcopy
 
-from process_chain import bounds, fields, identifier, pair, require
+from process_chain import bounds, fields, fmt, identifier, pair, require
 from process_compare import AXES
 from process_projection import DIRECTIONS, frames, _negative
 
@@ -16,7 +16,7 @@ def initial(stock):
     require(len(stock) == 1, '只支持单根已下料的直角型材')
     key, = stock
     spec = stock[identifier(key)]
-    fields(spec, ('kind', 'width', 'sides', 'legs'))
+    fields(spec, ('kind', 'width', 'sides', 'legs'), ('root_radius',))
     width = bounds(spec['width'], True)
     sides = spec['sides']
     require(isinstance(sides, list) and len(sides) == 2, '按坐标从小到大给出两个下料端面')
@@ -33,12 +33,16 @@ def initial(stock):
         legs[normal[1]] = dict(leg, thickness=pair(bounds(leg['thickness'], True)),
                                length=pair(bounds(leg['length'], True)))
     require(len(set(labels)) == 8 and key not in labels, '端面与型材名称需互不相同')
+    root = bounds(spec['root_radius'], True) if 'root_radius' in spec else (0, 0)
     for z, leg in legs.items():
         other, = legs.keys()-{z}
-        require(bounds(leg['length'])[0] > bounds(legs[other]['thickness'])[1],
-                '另一翼厚度已占满本翼长度')
+        require(bounds(leg['length'])[0] > bounds(legs[other]['thickness'])[1]+root[1],
+                '另一翼厚度和内根已占满本翼长度')
     x, = set(AXES)-legs.keys()
-    return {key: dict(kind='angle', width=pair(width), width_axis=x, sides=sides[:], legs=legs)}
+    description = dict(kind='angle', width=pair(width), width_axis=x, sides=sides[:], legs=legs)
+    if root[0]:
+        description['root_radius'] = pair(root)
+    return {key: description}
 
 
 def _position(item, references):
@@ -68,6 +72,7 @@ def _cut(stock, step):
     width = bounds(stock['width'])
     length, foot = bounds(leg['length']), bounds(other['thickness'])
     available = _minus(length, foot)
+    fillet = bounds(stock.get('root_radius', [0, 0]))
     result = dict(kind='angle_cut', form=kind, axis=z, entry=entry, normal=direction,
                   thickness=leg['thickness'][:])
     if kind == 'bore':
@@ -82,13 +87,17 @@ def _cut(stock, step):
             root, tip = d, _minus(available, d)
         else:
             root, tip = _minus(d, foot), _minus(length, d)
-        require(min(root[0], tip[0]) > radius, '孔口可能切入内根或自由端')
+        require(root[0] > radius+fillet[1] and tip[0] > radius, '孔口可能切入内根或自由端')
+        clearance = root[0]-fillet[1]-radius
         result.update(root_distance=pair(root), tip_distance=pair(tip))
     else:
         radii = bounds(step['radius'], True)
         radius = radii[1]
-        require(width[0] > 2*radius and available[0] > radius, '外圆角或半圆缺口超出翼板可加工区')
+        clearance = available[0]-radius-fillet[1]
+        require(width[0] > 2*radius and clearance > 0, '外圆角或半圆缺口超出翼板可加工区')
         result.update(radius=pair(radii), tip=leg['tip'])
+    if fillet[1]:
+        result['min_root_clearance_mm'] = fmt(clearance)
     if kind != 'corners':
         start, d, result['across'] = _position(step['across'], stock['sides'])
         distances = [d, _minus(width, d)]

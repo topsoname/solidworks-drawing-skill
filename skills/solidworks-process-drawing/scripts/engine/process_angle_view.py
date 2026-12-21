@@ -47,6 +47,18 @@ def bind(proof, row, shape, patches):
         line(side, surface_name, z+'.'+surface_name, x+'.side'+str(side_index))
 
     item = dict(proof['outgoing'][name])
+    if 'root_radius' in shape:
+        # Require the actual root arc on the end profile. The projected sharp
+        # intersection of the two flats does not belong to the solid.
+        root = patches['root']['props'][:3]
+        root[AXES.index(x)] = proof['geometry']['after']['envelope'][x][side_index]
+        p, q = root[:], root[:]
+        p[AXES.index(z)] = leg['inner']
+        q[AXES.index(y)] = shape['legs'][y]['inner']
+        line(side, 'other_inner', y+'.inner', x+'.side'+str(side_index))
+        edge(side, 'root', x+'.side'+str(side_index), 'root', center=root,
+             diameter=2*shape['root_radius'], sweep=90., endpoints=[p, q], keep_center=True)
+        item['inner_view'] = surface == 'inner'
     key = z+'.'+item['kind']
     if 'across' in item:
         item['reference_side'] = blank['sides'].index(item['across']['from'])
@@ -55,7 +67,8 @@ def bind(proof, row, shape, patches):
         item['reference_end'] = 'tip0' if start == blank['legs'][z]['tip'] else 'base'
         if item['reference_end'] == 'base':
             base = 'inner' if start == blank['legs'][y]['inner'] else 'outer'
-            opposite = y+'.tip0' if surface == 'inner' else z+'.'+base
+            use_tip = surface == 'inner' or (base == 'inner' and 'root_radius' in shape)
+            opposite = y+'.tip0' if use_tip else z+'.'+base
             line(plan, 'base', y+'.'+base, opposite)
     radius = item['radius']
     for i in range(2 if item['kind'] == 'corners' else 1):
@@ -98,7 +111,14 @@ def measure(item, targets, seen, profile, scale):
         return values[0]
 
     if profile:
-        return dict(thickness=spacing('inner', 'outer', item['thickness']), edges_mm=seen)
+        report = dict(thickness=spacing('inner', 'outer', item['thickness']), edges_mm=seen)
+        if 'root_radius' in item:
+            center, p, q = seen['root']
+            for line, contact in [('inner', p), ('other_inner', q)]:
+                check(min(dist(endpoint, contact) for endpoint in seen[line]), 0)
+                check(dist(contact, center), item['root_radius'])
+                report['root_radius'] = check(_distance(seen[line], center), item['root_radius'])
+        return report
     report = dict(width=spacing('side0', 'side1', item['width']), edges_mm=seen)
     c = seen['cut0'][0]
     if 'across' in item:
@@ -107,6 +127,13 @@ def measure(item, targets, seen, profile, scale):
     if 'along' in item:
         report['along'] = check(_distance(seen[item['reference_end']], c), item['along']['size'])
     kind = item['kind']
+    if item.get('inner_view'):
+        # At either cut end the straight side starts at the root tangent.
+        ends = [max(_distance(seen['tip0'], q) for q in seen['side'+str(i)]) for i in (0, 1)]
+        offset = _distance(seen['tip0'], c) if kind == 'bore' else 0
+        for limit in ends:
+            report['root_clearance_mm'] = check(limit-offset-item['radius']*scale,
+                                                item['root_clearance_mm'])
     if kind == 'bore':
         report['diameter'] = check(2*dist(*seen['cut0']), item['diameter'])
     else:

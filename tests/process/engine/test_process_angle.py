@@ -81,6 +81,31 @@ def oriented(report, axes, signs):
     return report
 
 
+def rounded(n, radius=3):
+    part = sample(n)
+    faces = part['faces']
+    for f in faces:
+        if f['props'] == [0, 0, 1] and f['code'][2][2] == 8:
+            f['code'][2][1] += radius
+            f['code'][1] -= radius*80
+        if f['props'] == [0, 1, 0] and f['code'][2][1] == 9:
+            f['code'][2][2] += radius
+            f['code'][1] -= radius*80
+        if f['code'][0] == 4001 and abs(f['props'][0]) == 1:
+            f['code'][1] += (1-pi/4)*radius**2
+    y, z = 9+radius, 8+radius
+    faces.append(dict(code=[4002, 40*pi*radius, [-40, 9, 8, 40, y, z]],
+                      props=[-40, y, z, -1, 0, 0, radius], rev=True))
+    part['model_digest'] = sha256(repr(faces).encode()).hexdigest()
+    return part
+
+
+def with_root():
+    d = route()
+    d['stock']['angle']['root_radius'] = [2.95, 3.05]
+    return d
+
+
 class AngleTests(TestCase):
     def test_stock_is_not_an_open_channel_and_notch_is_not_a_second_bore(self):
         d, parts = route(), [sample(i) for i in range(4)]
@@ -310,3 +335,99 @@ class AngleTests(TestCase):
         third['steps'][0]['across']['size'] = [34, 34.1]
         third['steps'][0]['radius'] = [14.1, 14.2]
         self.assertIn('与半圆缺口相交', review(d)['reason'])
+
+    def test_root_verified_on_all_axes_from_faces_not_the_box(self):
+        for axes, signs in product(permutations(range(3)), product((-1, 1), repeat=3)):
+            d = with_root()
+            stock = d['stock']['angle']
+            if signs[axes.index(0)] < 0:
+                stock['sides'].reverse()
+            for leg in stock['legs']:
+                i = axes.index(AXES.index(leg['normal'][1]))
+                leg['normal'] = ('+' if signs[i] > 0 else '-')+AXES[i]
+            stages = [oriented(rounded(i), axes, signs) for i in range(4)]
+            seq = sequence(d, stages, same_frame=True)
+            self.assertEqual(seq['status'], 'review_only', (axes, signs, seq.get('reason')))
+            cuts = [row['actual'][0] for row in seq['operations']]
+            self.assertEqual([cut['root_clearance_mm'] for cut in cuts], ['15', '34', '28'])
+            self.assertAlmostEqual(cuts[1]['side_area_mm2'], 8*46+9*40+9*(1-pi/4), places=5)
+            self.assertEqual(cuts[0]['thickness'], '8')
+
+    def test_root_tangent_must_be_clear_even_at_worst_material_limits(self):
+        d = with_root()
+        first = d['operations'][0]
+        self.assertEqual(review(d)['operations'][0]['changes'][0]['result']['min_root_clearance_mm'], '14.9')
+        for start, distance, direction in [('floor', 18.08, 1), ('shelf', 9.06, 1), ('top', 34.9, -1)]:
+            first['inspect_from'] = ['a', start]
+            along = first['steps'][0]['along'] = {'from': start, 'size': [distance]*2}
+            self.assertIn('切入内根', review(d)['reason'])
+            along['size'] = [round(distance+.001*direction, 3)]*2
+            result = review(d)
+            self.assertEqual(result['status'], 'review_only', (start, result.get('reason')))
+            self.assertEqual(result['operations'][0]['changes'][0]['result']['min_root_clearance_mm'], '0.001')
+        for value in (0, [0, 0], [-1, 1], [2, 1], [1, 42], [True, 3]):
+            trial = with_root()
+            trial['stock']['angle']['root_radius'] = value
+            with self.assertRaises(ValueError, msg=value):
+                review(trial)
+
+    def test_no_unverified_or_recut_root_even_inside_the_specification(self):
+        for d, a, b in [(route(), rounded(0), rounded(1)), (with_root(), sample(0), sample(1)),
+                        (with_root(), rounded(0, 3.1), rounded(1, 3.1)),
+                        (with_root(), rounded(0), rounded(1, 3.01))]:
+            answer = stage(d, '1', a, b, same_frame=True)
+            self.assertEqual(answer['status'], 'hold')
+            self.assertIn('内根', answer['reason'])
+        for prev, new in [(sample(0), rounded(1)), (rounded(0), sample(1)), (rounded(0), rounded(1, 3.01))]:
+            result = compare(prev, new, same_frame=True)
+            self.assertEqual(result['status'], 'hold')
+            self.assertIn('内根', result['issues'][0])
+
+    def test_broken_arc_flat_or_unexpected_reverse_face_is_never_a_plain_hole(self):
+        for error in ('area', 'center', 'box', 'convex', 'duplicate', 'flat', 'end', 'inverted'):
+            current = rounded(1)
+            faces = current['faces']
+            arc = faces[-1]
+            if error == 'area':
+                arc['code'][1] -= 1
+            elif error == 'center':
+                arc['props'][1] -= .1
+            elif error == 'box':
+                arc['code'][2][3] -= .01
+            elif error == 'convex':
+                arc['rev'] = False
+            elif error == 'duplicate':
+                faces.append(deepcopy(arc))
+            elif error == 'flat':
+                faces[1]['code'][2][1] = 9
+            elif error == 'end':
+                faces[5]['code'][1] -= 1
+            else:
+                faces.append(plane([0, 0, -1], [0, 9, 8, 2, 10, 8], 2))
+            result = compare(rounded(0), current, same_frame=True)
+            self.assertEqual(result['status'], 'hold', error)
+            self.assertFalse(result['cylinders']['added'])
+            if error == 'inverted':
+                self.assertIn('反向面', result['issues'][0])
+            self.assertEqual(stage(with_root(), '1', rounded(0), current, same_frame=True)['status'], 'hold')
+
+    def test_projection_reads_both_tangencies_and_the_clear_flat(self):
+        from process_angle_view import measure
+        proof = stage(with_root(), '1', rounded(0), rounded(1), same_frame=True)
+        d = proof['angle_views']
+        front = dict(side0=[[0, 24], [0, 106]], side1=[[160, 24], [160, 106]],
+                     tip0=[[0, 106], [160, 106]], base=[[0, 0], [160, 0]], cut0=[[92, 66], [104, 66]])
+        side = dict(outer=[[16, 0], [16, 106]], inner=[[0, 6], [0, 106]],
+                    other_inner=[[-80, 0], [-6, 0]], root=[[-6, 6], [0, 6], [-6, 0]])
+        self.assertEqual(measure(d['item'], d['side'], side, True, 2)['root_radius'], 3)
+        self.assertEqual(measure(d['item'], d['plan'], front, False, 2)['root_clearance_mm'], 15)
+        for label, i, j in [('outer', 0, 0), ('inner', 0, 1), ('other_inner', 1, 0),
+                            ('root', 0, 0), ('root', 1, 1), ('root', 2, 0), ('side0', 0, 1)]:
+            profile = label != 'side0'
+            seen = deepcopy(side if profile else front)
+            seen[label][i][j] += .1
+            with self.assertRaises(ValueError):
+                measure(d['item'], d['side' if profile else 'plan'], seen, profile, 2)
+        del side['root']
+        with self.assertRaises(ValueError):
+            measure(d['item'], d['side'], side, True, 2)

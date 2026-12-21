@@ -14,6 +14,10 @@ def _stock(spec, shape, env):
     x = shape['width_axis']
     require(x == spec['width_axis'], '下料方向与实际截面不符')
     width = _check(number(env[x][1])-number(env[x][0]), spec['width'], '下料宽度')
+    require(('root_radius' in spec) == ('root_radius' in shape), '角形料内根圆角与来料声明不符')
+    root = {}
+    if 'root_radius' in shape:
+        root['root_radius'] = _check(number(shape['root_radius']), spec['root_radius'], '内根半径')
     planes = dict(zip(spec['sides'], env[x]))
     legs = {}
     for z, leg in shape['legs'].items():
@@ -26,7 +30,9 @@ def _stock(spec, shape, env):
         thick = _check(number(leg['thickness']), plan['thickness'], z+' 翼厚度')
         planes.update({plan['inner']: leg['inner'], plan['outer']: leg['outer'], plan['tip']: tip})
         legs[z] = dict(length=length, thickness=thick, normal=leg['normal'])
-    return dict(planes=planes, width=width, width_axis=x, legs=legs, ends=env[x])
+        if root:
+            legs[z].update(tangent=other['tangent'], tip=tip)
+    return dict(planes=planes, width=width, width_axis=x, legs=legs, ends=env[x], **root)
 
 
 def _item(spec, cut, stock, cuts):
@@ -47,6 +53,12 @@ def _item(spec, cut, stock, cuts):
             value = abs(number(cut['center'][axis])-number(planes[reference]))
             actual[label] = {'from': reference, 'size': _check(value, spec[label]['size'],
                                                                axis+' 向中心位置')}
+    if 'root_radius' in stock:
+        leg = stock['legs'][z]
+        station = cut['center'][y] if cut['kind'] == 'bore' else leg['tip']
+        gap = abs(number(station)-number(leg['tangent']))-number(cut['radius'])
+        require(gap > 0, '加工轮廓进入内根过渡区')
+        actual.update(root_radius=stock['root_radius'], root_clearance_mm=fmt(gap))
     if cut['kind'] == 'notch':
         axis_position = number(cut['center'][x])
         radius = number(cut['radius'])

@@ -1,4 +1,4 @@
-"""Identify sharp inside L sections by actual stock faces on both flanges."""
+"""Identify L sections with sharp or radiused inside corners by actual stock faces on both flanges."""
 from math import dist, isclose, pi
 
 from process_chain import fmt, number, require
@@ -14,7 +14,11 @@ def _layout(report, env):
         axis, high, value = _flat(f)
         a, b = env[axis]
         if a+EPS < value < b-EPS:
-            require(axis not in stations, '角形料的内侧面不唯一')
+            if axis in stations:
+                prior, pos = stations[axis]
+                require(abs(pos-value) > EPS or prior == high,
+                        '翼板同一高度出现反向面，需核实孔口是否切入内根')
+                raise ValueError('角形料的内侧面不唯一')
             stations[axis] = high, value
     require(len(stations) == 2, '需两个相互垂直的角形料内侧面')
     x, = set(AXES) - stations.keys()
@@ -25,6 +29,38 @@ def _layout(report, env):
                           span=sorted((outside, value)),
                           thickness=fmt(abs(number(value)-number(outside))))
     return x, legs
+
+
+def _root(report, x, env, legs, patches):
+    """A concave tangent quadrant spans both cut ends. Its flats start at the tangencies."""
+    roots = []
+    for f in report['faces']:
+        kind, area, span = f['code']
+        if kind != 4002:
+            continue
+        wall = _cylinder(f, span, area)
+        if wall and wall['axis'] == x:
+            roots.append(f)
+    if not roots:
+        return 0.
+    require(len(roots) == 1, '内根沿下料方向存在多个弧面')
+    f, = roots
+    _, area, span = f['code']
+    r = f['props'][6]
+    expected = {x: env[x]}
+    for axis, leg in legs.items():
+        tip = env[axis][leg['high']]
+        contact = leg['inner']+(2*leg['high']-1)*r
+        require(abs(f['props'][AXES.index(axis)]-contact) <= EPS and abs(tip-leg['inner']) > r+EPS,
+                '内根圆心与两翼切点不符或缺少可用直面')
+        leg['tangent'] = contact
+        expected[axis] = sorted((leg['inner'], contact))
+    width = env[x][1]-env[x][0]
+    require(f['rev'] and r > EPS and all(abs(a-b) <= EPS for a, b in zip(span, box(expected)))
+            and isclose(area, pi*r*width/2, rel_tol=1e-5, abs_tol=.0001),
+            '内根的材料侧、圆弧范围或贯通长度不符')
+    patches['root'] = f
+    return r
 
 
 def _curve(face, x, env, legs, cuts, patches):
@@ -40,7 +76,7 @@ def _curve(face, x, env, legs, cuts, patches):
     center = dict(zip((a for a in AXES if a != z), wall['center']))
     u, v, r = center[x], center[y], face['props'][6]
     a, b = env[x]
-    height = abs(tip-other['inner'])
+    height = abs(tip-other.get('tangent', other['inner']))
     left, right = u-a, b-u
     extent = (v-tip)*inward
     expected = {z: leg['span']}
@@ -110,12 +146,12 @@ def _leg_faces(axis, x, env, legs, cuts, patches, planes):
     for i, segment in enumerate(ends):
         _plane(planes, patches, key+'tip'+str(i), y, along['high'], tip, {axis: leg['span'], x: segment})
     outer = abs(tip-along['outer'])
-    for k, side, width in (('inner', leg['high'], abs(tip-along['inner'])),
-                           ('outer', 1-leg['high'], outer)):
-        area = width*(b-a)-subtract
+    for k, side, start in (('inner', leg['high'], along.get('tangent', along['inner'])),
+                           ('outer', 1-leg['high'], along['outer'])):
+        area = abs(tip-start)*(b-a)-subtract
         require(area > 0, '翼板实面不足')
         _plane(planes, patches, key+k, axis, side, leg[k],
-               {x: env[x], y: sorted((along[k], tip))}, area)
+               {x: env[x], y: sorted((start, tip))}, area)
     return (outer-corner)*float(leg['thickness']), tip+(1-2*along['high'])*corner
 
 
@@ -187,14 +223,17 @@ def scan(report, info):
     env = info['envelope']
     x, legs = _layout(report, env)
     patches, cuts, planes = {}, {}, []
+    root = _root(report, x, env, legs, patches)
     for face in report['faces']:
+        if face is patches.get('root'):
+            continue
         if face['code'][0] == 4002:
             _curve(face, x, env, legs, cuts, patches)
         else:
-            require(face['code'][0] == 4001, '仅支持直角内根和独立的圆柱面')
+            require(face['code'][0] == 4001, '仅支持两翼垂直的独立平面和圆柱面')
             planes.append(face)
     sizes = [float(leg['thickness']) for leg in legs.values()]
-    area = -sizes[0]*sizes[1]
+    area = (1-pi/4)*root**2-sizes[0]*sizes[1]
     spans = {}
     for z in legs:
         y, = legs.keys()-{z}
@@ -205,11 +244,14 @@ def scan(report, info):
         _plane(planes, patches, x+'.side'+str(i), x, i, env[x][i], spans, area)
     require(not planes, '角形料还有未核实的外形面')
     shape = dict(width_axis=x, legs=legs, cuts=cuts, side_area_mm2=round(area, 6))
+    if root:
+        shape['root_radius'] = root
     _records(report, shape, patches)
     return shape, patches
 
 
 def changes(old, new):
+    require(old.get('root_radius') == new.get('root_radius'), '来料内根半径发生变化')
     require(old['width_axis'] == new['width_axis'] and old['legs'] == new['legs'],
             '角形料截面、厚度或方向发生变化')
     for key, before in old['cuts'].items():
@@ -218,12 +260,11 @@ def changes(old, new):
 
 
 def compare(before, after, result):
-    """Only handle pairs with unmistakable interior stations of an L section."""
-    for report, entry in ((before, 'before'), (after, 'after')):
-        try:
-            _layout(report, result[entry]['envelope'])
-        except ValueError:
-            return None
+    """Do not fall back to full-block hole logic after losing an incoming angle section."""
+    try:
+        _layout(before, result['before']['envelope'])
+    except ValueError:
+        return None
     added = []
     try:
         require(not result['envelope_changes'], '角形料外形发生变化，需分开检查下料与局部加工')

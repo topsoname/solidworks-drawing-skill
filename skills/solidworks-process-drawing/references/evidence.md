@@ -4,6 +4,7 @@
 
 | 审图时容易漏看的地方 | 核对方法 | 原资料 |
 |---|---|---|
+| 挤压角材只按外廓和壁厚判定孔边留量 | 先核对来料截面。内根过渡占用两翼的可用直面，孔边要量到实际切点。行业设计建议只用于识别风险，具体半径仍取经确认的来料要求 | [美国铝挤压协会的型材设计建议](https://aec.org/extrusion-design-tips) · [型材适用标准](source-review.md) |
 | 角形料通孔按整件外形算深度，或把端部半圆缺口算成孔 | 核对型材两翼截面、实际孔口与出口、相切位置和保留直边。由工序要求确定本次加工侧并复核投影。练习中的锯切与去毛刺发生在此路径之前 | [MIT 支架原图和工序](https://web.mit.edu/2.810/www/files/quizzes/2015_quizzes/quiz_2/2015-quiz-2-final.pdf#page=3) · [装卸与加工顺序解答](https://web.mit.edu/2.810/www/files/quizzes/2015_quizzes/quiz_2/2015-quiz-2-solutions.pdf#page=4) · [工序简图示例](https://www.tup.tsinghua.edu.cn/upload/books/yz/098154-01.pdf#page=11) |
 | 只核对公差带宽度或调换基准制后沿用原间隙 | 孔、轴按各自分段和代号查数，分别计算两端孔轴差。复核原材料、涂覆、磨削后的实际直径，避免用中间状态代替最终尺寸 | [例 2-6 至 2-8 的两种基准制](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111624622.pdf#page=31) · [例 2-9 与 2-10 的公差分配](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111624622.pdf#page=44) · [极限偏差标准目录](https://std.samr.gov.cn/gb/search/gbDetailed?id=A47A713B760C14ABE05397BE0A0ABB25) |
 | 由一条测线判断整面或用两端点法代替最小区域法 | 按桥板跨距累加高度，回程按实际测段与去程配对。保留各方法所用测点编号。多条线不在同一高度坐标系时先核对转换依据 | [表 3-13 与图 3-37、3-38](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111624622.pdf#page=88) · [水平仪往返测量](https://oss0.changxianggu.com/book/chapter/269_9787040630800.pdf#page=15) |
