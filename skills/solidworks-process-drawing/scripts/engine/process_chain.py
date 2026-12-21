@@ -120,7 +120,7 @@ def chain(data):
     if 'statistics' in data:
         from process_statistics import estimate
         require(unknown is None, '统计区间不能用于保证极限的反算')
-        result['statistics'] = estimate(coefficients, data['statistics'])
+        result['statistics'] = estimate(coefficients, data['statistics'], target=data.get('target'))
         if 'ranges' not in data:
             require('target' not in data and 'increment' not in data, '只有统计量不能核定极限')
             return dict(result, status='estimate_only', released=False)

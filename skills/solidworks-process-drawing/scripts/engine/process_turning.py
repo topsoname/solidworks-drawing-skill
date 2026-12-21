@@ -183,7 +183,7 @@ class Bar:
                 result['target'] = pair((x, y))
             if 'statistics' in item:
                 from process_statistics import estimate
-                result['statistics'] = estimate(result['terms'], item['statistics'])
+                result['statistics'] = estimate(result['terms'], item['statistics'], target=item.get('target'))
             records.append(result)
         return records
 

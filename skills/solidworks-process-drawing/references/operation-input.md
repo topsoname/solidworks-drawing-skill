@@ -484,6 +484,12 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
 - 只有统计量时可省 `ranges`，输出 `estimate_only`，不可给 `target` 或反算 `solve`。保证全数互换仍按极限法执行。不把统计假设用于签发图纸。
 - 直肩阶梯轴与轴套的 `distances` 单项也可加 `statistics`。量名沿用该项 `terms` 中未抵消的名称，`stock` 指棒料长度，`1.2` 指第一序第二工步的轴向尺寸。它们只在本条路线有效，变更工序时需重新核对。
 
+在上述算例另给 `"target":[27.48,28.52]`，在 `statistics` 里加 `"capability":{"stable":true,"normal":true,"independent_samples":true,"subgroup_size":4}` 时，可单独复核封闭环的过程能力。
+
+- `stable`、`normal`、`independent_samples` 分别表示已有依据支持过程稳定、封闭环尺寸近似正态和各次取样独立。它们与同一件中各组成环之间的相关性是两回事。没有证据就不填这组能力分析。前提不满足或方差为零时，不报告指数。
+- 双侧规格只取 `target`。按单件标准差算 Cp、下侧 Cpl、上侧 Cpu 和两侧较小值 Cpk，保留均值相对规格中心的有符号偏移。超出一侧规格时 Cpk 可为负。各指标的两个端点只包围数值计算结果，未包括抽样误差和量具不确定度。
+- 选给 `subgroup_size` 时，按已提供的过程标准差 σ 和固定样本数 n，以过程均值为中心另算均值图的三倍标准误控制限。单侧距离为 3σ/√n。例中 Cp、Cpk 均为 4/3，均值图控制限为 27.805 至 28.195 mm。按原极限仍不能保证全数互换。`half_width_sigma` 只控制前述波动区间。能力指标与均值图均不写入图样，不判定单件是否合格。
+
 ## 逐件修配或选择垫片
 
 `fit` 只适用于已明确采用逐件修配、按实测空位选择垫片的装配工艺。按 `chain` 的写法提供 `terms`、`target` 和除调整件之外的 `ranges`。`link` 指定唯一调整件。其他环按相互独立的极限计算。以下为虚构示例。

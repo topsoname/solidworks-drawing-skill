@@ -1,7 +1,7 @@
 """Linear statistical spread with explicit correlation and one-sided sigma multiples."""
 from fractions import Fraction
 
-from process_chain import fields, fmt, identifier, number, pair, require, sqrt_interval
+from process_chain import bounds, fields, fmt, identifier, number, pair, require, sqrt_interval
 
 
 def _positive_semidefinite(matrix):
@@ -38,9 +38,44 @@ def _correlations(names, items):
     return result
 
 
-def estimate(coefficients, spec):
+def _capability(inputs, target, mean, variance):
+    """Two-sided normal estimates only. Endpoints enclose arithmetic, not sampling uncertainty."""
+    assumptions = ('stable', 'normal', 'independent_samples')
+    fields(inputs, assumptions, ('subgroup_size',))
+    require(all(type(inputs[k]) is bool for k in assumptions), '统计前提需逐项给出布尔值')
+    missing = [k for k in assumptions if not inputs[k]]
+    require(target is not None, '能力分析须给出封闭环的双侧规格 target')
+    lo, hi = bounds(target)
+    require(hi > lo, '双侧规格宽度须大于零')
+    count = inputs.get('subgroup_size')
+    if 'subgroup_size' in inputs:
+        require(type(count) is int and count > 1, '均值图每组需至少两个独立样本')
+    if not variance:
+        missing.append('positive_variance')
+    if missing:
+        return dict(status='not_applicable', unmet=missing)
+
+    def scaled(gap):
+        low, high = sqrt_interval(gap**2/variance)
+        return pair((-high, -low) if gap < 0 else (low, high))
+
+    lower, upper = mean-lo, hi-mean
+    nearer = 'lower' if lower < upper else 'upper' if upper < lower else 'both'
+    result = dict(status='estimate_only', specification=pair((lo, hi)), nearer=nearer,
+                  mean_offset=fmt(mean-(lo+hi)/2),
+                  cp=scaled((hi-lo)/6), cpl=scaled(lower/3), cpu=scaled(upper/3),
+                  cpk=scaled(min(lower, upper)/3))
+    if count is not None:
+        # For the mean of independent observations, use the process sigma divided by sqrt(n).
+        a, b = sqrt_interval(9*variance/count)
+        result['xbar'] = dict(subgroup_size=count, center=fmt(mean),
+                              lcl=pair((mean-b, mean-a)), ucl=pair((mean+a, mean+b)))
+    return result
+
+
+def estimate(coefficients, spec, *, target=None):
     """Do not infer a distribution, independence or any guaranteed manufacturing limit."""
-    fields(spec, ('variables', 'half_width_sigma'), ('independent', 'correlations'))
+    fields(spec, ('variables', 'half_width_sigma'), ('independent', 'correlations', 'capability'))
     variables = spec['variables']
     require(isinstance(variables, dict) and set(variables) == set(coefficients),
             '统计量与合并后的组成环不匹配')
@@ -63,8 +98,11 @@ def estimate(coefficients, spec):
     variance += sum(2*r*factors[a]*factors[b] for (a, b), r in rho.items())
     require(variance >= 0, '封闭环方差不能为负')
     lower, upper = sqrt_interval(variance)
-    return dict(mean=fmt(mean), variance=fmt(variance), sigma_bounds=pair((lower, upper)),
-                half_width_sigma=fmt(multiple), full_width_sigma=fmt(2*multiple),
-                relation='independent' if 'independent' in spec else 'correlations',
-                interval=pair((mean-multiple*upper, mean+multiple*upper)),
-                rounded_outward=lower != upper, guaranteed=False)
+    result = dict(mean=fmt(mean), variance=fmt(variance), sigma_bounds=pair((lower, upper)),
+                  half_width_sigma=fmt(multiple), full_width_sigma=fmt(2*multiple),
+                  relation='independent' if 'independent' in spec else 'correlations',
+                  interval=pair((mean-multiple*upper, mean+multiple*upper)),
+                  rounded_outward=lower != upper, guaranteed=False)
+    if 'capability' in spec:
+        result['capability'] = _capability(spec['capability'], target, mean, variance)
+    return result
