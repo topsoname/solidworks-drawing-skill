@@ -179,8 +179,6 @@ def _measure(shape, targets, seen, profile, scale):
 
 def readback(api, views, proof, roles, scan):
     """Account for the rim, bottom and side projections even when no edge is colored."""
-    from process_edges import _attributes, _display, _faces, matches
-    from turret_scan import _geometry, _projector
     if 'fork_views' in proof:
         from process_fork_view import measure
         family = 'fork'
@@ -197,31 +195,8 @@ def readback(api, views, proof, roles, scan):
     result = {role: {} for role in views}
     for role, view in views.items():
         targets = plan['plan'] if role == main else plan['side'] if role == side else []
-        matrix = view.ModelToViewTransform.ArrayData
-        project, scale = _projector(matrix), matrix[12]
-        seen, marks = {}, {}
-        for edge, color, weight in _attributes(*_display(api, view, role)):
-            styled = color == 255 or weight == 3
-            if not targets or edge is None or not hasattr(edge, 'GetCurveParams3'):
-                require(not styled, f'{role} 存在未登记的粗轮廓或颜色')
-                continue
-            geom = _geometry(0, edge, project, api.call, api.vector)
-            adjacent = _faces(scan, scan.adj(edge))
-            hits = [t for t in targets if matches(t, geom, adjacent)]
-            if not hits:
-                require(not styled, f'{role} 非本序加工边被突出')
-                continue
-            require(len(hits) == 1, f'{role} 同一轮廓对应多个面组')
-            t, = hits
-            label = t['role']
-            require(t['mark'] == styled and (not styled or (color == 255 and weight == 3)),
-                    f'{role} 的 {label} 颜色或线宽不符')
-            xy = _projected(t, geom, project, scale)
-            require(label not in seen or seen[label] == xy, f'{role} 同一轮廓显示不一致')
-            seen[label] = xy
-            if styled:
-                marks[label] = dict(feature=name, role=label, view=role, color=int(color),
-                                    faces=t['panel_faces'], line_weight=int(weight), xy_mm=xy)
+        seen, marks = projected_edges(api, view, role, scan, targets)
+        scale = view.ModelToViewTransform.ArrayData[12]
         if targets:
             key = family+('_profile' if role == side else '_plan')
             item = plan.get('item', proof['outgoing'][name])
@@ -229,3 +204,35 @@ def readback(api, views, proof, roles, scan):
         if marks:
             result[role]['machined_edges'] = [marks[k] for k in sorted(marks)]
     return result
+
+
+def projected_edges(api, view, role, scan, targets):
+    """Match each projected shape and both adjacent faces before measuring it."""
+    from process_edges import _attributes, _display, _faces, matches
+    from turret_scan import _geometry, _projector
+    matrix = view.ModelToViewTransform.ArrayData
+    project, scale = _projector(matrix), matrix[12]
+    seen, marks = {}, {}
+    for edge, color, weight in _attributes(*_display(api, view, role)):
+        styled = color == 255 or weight == 3
+        if not targets or edge is None or not hasattr(edge, 'GetCurveParams3'):
+            require(not styled, f'{role} 存在未登记的粗轮廓或颜色')
+            continue
+        geom = _geometry(0, edge, project, api.call, api.vector)
+        adjacent = _faces(scan, scan.adj(edge))
+        hits = [t for t in targets if matches(t, geom, adjacent)]
+        if not hits:
+            require(not styled, f'{role} 非本序加工边被突出')
+            continue
+        require(len(hits) == 1, f'{role} 同一轮廓对应多个面组')
+        t, = hits
+        label = t['role']
+        require(t['mark'] == styled and (not styled or (color == 255 and weight == 3)),
+                f'{role} 的 {label} 颜色或线宽不符')
+        xy = _projected(t, geom, project, scale)
+        require(label not in seen or seen[label] == xy, f'{role} 同一轮廓显示不一致')
+        seen[label] = xy
+        if styled:
+            marks[label] = dict(feature=t['feature'], role=label, view=role, color=int(color),
+                                faces=t['panel_faces'], line_weight=int(weight), xy_mm=xy)
+    return seen, marks

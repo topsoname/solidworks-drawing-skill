@@ -266,6 +266,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     scan = scan_model(part, api.call, api.vector)
     require(geometry_signature(scan.faces) == proof['geometry']['after']['geometry_signature'],
             '加工边复核时的实际模型几何发生变化')
+    if 'sheet_views' in proof:
+        from process_sheet_view import readback as sheet_readback
+        return sheet_readback(api, views, proof, roles, scan)
     if 'ring_views' in proof:
         from process_ring_view import readback as ring_readback
         return ring_readback(api, views, proof, roles, scan)

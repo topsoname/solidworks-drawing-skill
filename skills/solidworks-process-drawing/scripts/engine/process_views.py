@@ -135,6 +135,12 @@ def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None,
             kept = {'F', entry, profile}
             horizontal = [k for k in horizontal if k in kept]
             vertical = [k for k in vertical if k in kept]
+    sheets = [v for v in (measured or {}).values() if v.get('section') == 'sheet']
+    if sheets and sheets[0]['state'] == 'flat':
+        from process_angle_view import profile_role
+        keep = {'F', *required, profile_role(sheets[0]['width_axis'], axes)}
+        horizontal = [k for k in horizontal if k in keep]
+        vertical = [k for k in vertical if k in keep]
     # The clearance is in paper mm. Extra opposing entries consume another gap each.
     widths = {'R': z, 'F': x, 'B': x, 'L': z}
     heights = {'U': z, 'F': y, 'D': z}
@@ -221,7 +227,7 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
                f'{k} 装夹后的投影对齐位置不符')
     evidence = ('edge_plan', 'index_edges', 'profile_edges', 'plate_references',
                 'through_edges', 'seat_edges', 'coordinate_edges', 'taper_edges', 'panel_views', 'angle_views',
-                'ring_views', 'fork_views')
+                'ring_views', 'fork_views', 'sheet_views')
     if any(k in proof for k in evidence) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view
@@ -240,6 +246,7 @@ def build(api, req):
     source = Path(req['part']).resolve(strict=True)
     stage = req['stage']
     proof = req['operation']
+    require(proof.get('profile') != 'sheet' or proof.get('sheet_views'), '缺少冲孔板面与折弯截面的投影依据')
     require(proof.get('profile') != 'fork' or proof.get('fork_views'), '缺少叉形件孔口、板厚及台面投影依据')
     require(proof.get('profile') != 'ring' or proof.get('ring_views'), '缺少径向孔的相贯边证据')
     require(proof.get('profile') != 'angle' or proof.get('angle_views'), '缺少角形料的加工和截面依据')

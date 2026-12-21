@@ -382,6 +382,9 @@ def _operation(before, op, planes):
     if any(v['kind'] == 'fork_stock' for v in before.values()):
         from process_fork_route import operation as fork_operation
         return fork_operation(before, op)
+    if any(v['kind'] == 'sheet' for v in before.values()):
+        from process_sheet_route import operation as sheet_operation
+        return sheet_operation(before, op)
     if any(v['kind'] == 'angle' for v in before.values()):
         from process_angle_route import operation as angle_operation
         return angle_operation(before, op)
@@ -536,6 +539,10 @@ def review(route):
     elif isinstance(stock, dict) and any(isinstance(v, dict) and v.get('kind') == 'fork_stock' for v in stock.values()):
         from process_fork_route import initial
         require('planes' not in route, '叉形料按长度方向和高度方向确定各面')
+        current = initial(stock)
+    elif isinstance(stock, dict) and any(isinstance(v, dict) and v.get('kind') == 'sheet' for v in stock.values()):
+        from process_sheet_route import initial
+        require('planes' not in route, '板料按两翼内法向与板宽方向确定各面')
         current = initial(stock)
     elif isinstance(stock, dict) and any(isinstance(v, dict) and v.get('kind') == 'angle' for v in stock.values()):
         from process_angle_route import initial
