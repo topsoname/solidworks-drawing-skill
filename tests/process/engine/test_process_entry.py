@@ -55,6 +55,8 @@ class EntryPointTests(unittest.TestCase):
             name = 'review' if 'operations' in data else ('fit' if 'method' in data else 'chain')
             if 'cut_length' in data:
                 name = 'parting'
+            if data.get('method') == 'undercut':
+                name = 'access'
             if 'indirect' in data:
                 name = 'recheck'
             covered.append(data.get('method', name))
@@ -103,6 +105,14 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(guide['axis_drift'], '0.05321875')
                 else:
                     self.assertEqual(row['changes'][0]['radial_stock'], ['0.08', '0.18'])
+            elif name == 'access':
+                self.assertEqual(result['neck_gap_lower'], '0.5')
+                self.assertEqual(result['max_center_offset'], ['3', '3'])
+                data['cutter']['neck_length'] = [13, 13]
+                f.write_text(json.dumps(data), encoding='utf8')
+                blocked = self.run_cli(name, str(f))
+                self.assertEqual(blocked.returncode, 3)
+                self.assertIn('刀柄', json.loads(blocked.stdout)['reason'])
             elif name == 'parting':
                 self.assertEqual(result['pitch'], ['40.95', '41.35'])
                 self.assertEqual(result['by_source']['card']['last_grip_margin'], ['0.45', '3.15'])
@@ -143,7 +153,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*9 + ['chain']*2 + ['limits', 'samples', 'repair', 'shims', 'recheck', 'parting'])
+        self.assertCountEqual(covered, ['review']*9 + ['chain']*2 + ['limits', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

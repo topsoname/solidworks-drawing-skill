@@ -88,6 +88,7 @@ def execute(argv=None):
                        ('chain', '计算一维封闭环或反算工序尺寸'),
                        ('recheck', '复核间接测量的单件范围与复测条件'),
                        ('parting', '核对棒料下料件数与末件夹持长度'),
+                       ('access', '核对刀具通过与避让空间'),
                        ('fit', '核对尺寸抽样、孔轴配合、单环修配或按实测间隙选择垫片')):
         p = actions.add_parser(name, help=desc)
         p.add_argument('input', type=Path, metavar="FILE.json")
@@ -137,6 +138,9 @@ def execute(argv=None):
     if cmd == 'recheck':
         from process_recheck import recheck
         return emit(recheck(load(args.input, exact=True)))
+    if cmd == 'access':
+        from process_access import access
+        return emit(access(load(args.input, exact=True)))
     if cmd == 'parting':
         from process_parting import parting
         return emit(parting(load(args.input, exact=True)))
