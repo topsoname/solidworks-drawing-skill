@@ -325,6 +325,10 @@ def verify_stage(planes, op, row, before, after, *, same_frame):
     name = row['id']
     result = dict(stage=name, units='mm', status='hold', released=False)
     try:
+        if row.get('profile') == 'taper':
+            from process_taper_stage import verify
+            result.update(verify(planes, op, row, before, after, same_frame))
+            return result
         if row.get('profile') == 'bar':
             from process_turning_stage import verify
             result.update(verify(row, before, after, same_frame))

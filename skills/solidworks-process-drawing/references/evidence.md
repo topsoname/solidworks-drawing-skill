@@ -34,6 +34,7 @@
 | 把球顶差当作球心差，或把进刀面当成唯一检验面 | 两球异径时分别换算球心。以同一检验面建立有向读数，核实两侧接点、整段孔壁和孔径范围。模型推算和输入检验读数分开 | [双球测孔图](https://gate2024.iisc.ac.in/wp-content/uploads/2014/me_2014.pdf#page=57) · [反算直径](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/metrology-and-inspection/6/) · [正算跨球高度](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/metrology-and-inspection/5/) |
 | 翻面后只比较轴向长度，将复核项当成本道新增的控制尺寸 | 每次以本序的原生圆边重取起点和终点。核对纸面方向和大小，同一对面只登记一段跨度。原资料中的夹持段、预孔和局部公差差异须单独判断 | 周家领[数控车复赛题与三道工序图](https://www.msvtc.edu.cn/__local/6/7C/1E/0806E918654F223E8340EAFADFF_6933C2C8_860B8C.pdf?e=.pdf#page=160) |
 | 远球落在平底却按通孔计算，或把板厚当成孔深 | 以近球顶和实测孔底确定跨球高度，周向相切和轴向支承分别确认。将入口模型边与侧视图的孔底圆边对应到同一段实际圆柱 | [有底孔两球原图](https://gate2024.iisc.ac.in/wp-content/uploads/2022/pi_2022.pdf#page=32) · [同题解析](https://www.qualifygate.com/gate-previous-years-papers/pi/quality-and-reliability/metrology-and-inspection/3/) |
+| 混淆半角与全锥角，或把探头直径直接加到轨迹直径上 | 沿锥轴区分球顶、球心与切点。两球先后落座和两截面测球中心轨迹分别反算，核实两端圆边与侧视的两条原生锥面母线 | [内锥量球解析](https://www.qualifygate.com/gate-previous-years-papers/pi/quality-and-reliability/metrology-and-inspection/6/) · [探头补偿解析](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/metrology-and-inspection/8/) · [SOLIDWORKS 2021 视图边](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.interop.sldworks~SolidWorks.interop.sldworks.IView~GetPolylines7.html) |
 
 ## 如何复核改动
 

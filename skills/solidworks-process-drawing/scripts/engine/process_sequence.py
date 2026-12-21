@@ -89,7 +89,7 @@ def sequence(route, reports, *, same_frame):
             record = dict(id=name, incoming=i, outgoing=i+1, control=row['control'],
                           locate=row['locate'], clamp=row['clamp'], inspect_from=row['inspect_from'],
                           actual=curves.get('actual', []))
-            for field in ('measured_chains', 'hole_coordinates', 'breakthrough', 'ball_gauge', 'axial_paths'):
+            for field in ('measured_chains', 'hole_coordinates', 'breakthrough', 'ball_gauge', 'taper_gauge', 'axial_paths'):
                 if field in proof:
                     record[field] = proof[field]
             layers = _layers(row, states, proof['outgoing'], origins)

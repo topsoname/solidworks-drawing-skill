@@ -6,12 +6,13 @@ from process_compare import EPS
 
 
 def profile_view(proof, basis):
-    if proof.get('profile') != 'bar':
+    if proof.get('profile') not in ('bar', 'taper'):
         return None
-    axis = proof['profile_edges'][0]['entry'][1]
+    edges = 'taper_edges' if proof['profile'] == 'taper' else 'profile_edges'
+    axis = proof[edges][0]['entry'][1]
     view = next((key for key in ('F', 'R', 'L', 'U', 'D')
                  if key in basis and basis[key][2][1] != axis), None)
-    require(view, '阶梯轴缺少轴向长度投影')
+    require(view, '缺少轴向长度投影')
     return view
 
 

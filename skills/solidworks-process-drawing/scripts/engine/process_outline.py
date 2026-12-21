@@ -41,13 +41,18 @@ def match(plan, matrix, surface, points):
     return hits
 
 
-def _identify(api, edge, view, scan, plan):
+def silhouette(api, edge, view, scan):
     owner = api.call(edge.GetView)
     require(owner is not None and owner.GetName2 == view.GetName2, '原生轮廓属于其他投影视图')
     face = scan.matchf(api.call(edge.GetFace))
-    require(0 <= face < len(scan.faces), '外圆轮廓缺失三维面')
+    require(0 <= face < len(scan.faces), '轮廓缺失三维面')
     points = [[x*1000 for x in api.call(get).ArrayData[:3]]
               for get in (edge.GetStartPoint, edge.GetEndPoint)]
+    return face, points
+
+
+def _identify(api, edge, view, scan, plan):
+    face, points = silhouette(api, edge, view, scan)
     matrix = view.ModelToViewTransform.ArrayData
     hits = match(plan, matrix, scan.faces[face], points)
     require(len(hits) <= 1, '轴段轮廓对应多个加工面')

@@ -66,6 +66,11 @@ class EntryPointTests(unittest.TestCase):
                     slab = row['fixture']['slab']
                     self.assertEqual(slab['obstacles']['jaw']['gap'], ['2.98', '4.02'])
                     self.assertEqual(slab['radial_depth'], ['1.97', '2.03'])
+                elif row['id'] == 'bore-cone':
+                    self.assertEqual(row['profile'], 'taper')
+                    readings = row['fixture']['taper_gauge']['inferred']
+                    self.assertEqual(readings['small_diameter'], ['11']*2)
+                    self.assertEqual(readings['large_diameter'], ['25']*2)
                 elif row['id'] == 'T':
                     self.assertEqual(row['profile'], 'bar')
                     self.assertEqual(row['distances'][0]['size'], ['18.92', '19.08'])
@@ -88,7 +93,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*4 + ['chain']*2 + ['repair', 'shims'])
+        self.assertCountEqual(covered, ['review']*5 + ['chain']*2 + ['repair', 'shims'])
         self.assertFalse(self.home.exists())
 
     def test_sequence_consumes_stock_once_and_stops_on_missing_result(self):

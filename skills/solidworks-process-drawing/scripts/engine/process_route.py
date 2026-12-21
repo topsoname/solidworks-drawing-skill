@@ -372,11 +372,18 @@ def _check_chain(spec, before, after):
 
 def _operation(before, op, planes):
     _depths(before, planes)
+    require(all(obj['kind'] != 'taper' for obj in before.values()),
+            '锥镗后的后续工序需另核接触和剩余锥面')
     fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors',
-           'setup_view', 'highlight', 'shaft_view', 'slab', 'hole_coordinates', 'ball_gauge'))
+           'setup_view', 'highlight', 'shaft_view', 'slab', 'hole_coordinates', 'ball_gauge', 'taper_gauge'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
+    tapered = any(isinstance(s, dict) and s.get('method') == 'taper_bore' for s in op['steps'])
+    if tapered:
+        fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'),
+               ('setup_view', 'highlight', 'restraint', 'taper_gauge'))
+        require(len(op['steps']) == 1, '请单独列出锥镗工序')
     fixture = {}
     if 'setup_view' in op:
         from process_projection import frames
@@ -392,7 +399,11 @@ def _operation(before, op, planes):
         try:
             require(isinstance(step, dict), '工步需要对象')
             cut = {k: v for k, v in step.items() if k not in ('guide', 'breakthrough')}
-            extra = _cut(state, cut)
+            if tapered:
+                from process_taper import cut as cut_taper
+                extra = cut_taper(state, cut, planes, _distances(state, planes))
+            else:
+                extra = _cut(state, cut)
             if 'breakthrough' in step:
                 from process_through import check as check_through
                 require(step['method'] == 'drill', '越程核对只适用于钻孔工步')
@@ -433,6 +444,10 @@ def _operation(before, op, planes):
         fixture['location_errors'] = check(op['location_errors'], before, locate, controls, planes,
                                            op.get('pins'))
     inspect_from = _references(op['inspect_from'], state, '检验起点')
+    if 'taper_gauge' in op:
+        require(tapered, '内锥测量只用于本序锥镗')
+        from process_taper_gauge import check as check_taper
+        fixture['taper_gauge'] = check_taper(op['taper_gauge'], state, controls, planes, inspect_from)
     if 'ball_gauge' in op:
         from process_ball_gauge import check as check_balls
         fixture['ball_gauge'] = check_balls(op['ball_gauge'], state, controls, planes, inspect_from,
@@ -443,7 +458,7 @@ def _operation(before, op, planes):
               for key, spec in op.get('chains', {}).items()}
     blocked = [k for k, v in checks.items() if v.get('feasible') is False]
     require(not blocked, f'尺寸链不能保证 {blocked}')
-    display = {}
+    display = {'profile': 'taper'} if tapered else {}
     if 'shaft_view' in op:
         end = _plane(state, op['shaft_view'])
         shafts = [state[k] for k in controls if state[k]['kind'] == 'shaft']
@@ -455,7 +470,7 @@ def _operation(before, op, planes):
         require(op['highlight'] == 'red_thick', '加工边显示方式无效')
         require('shaft_view' in display or not any('shaft' in state[k] for k in controls),
                 '突出轴键槽须指定外圆端视图')
-        require('slab' in fixture or all(state[k]['kind'] in ('hole', 'keyseat') or
+        require('slab' in fixture or all(state[k]['kind'] in ('hole', 'keyseat', 'taper') or
                     state[k]['kind'] == 'shaft' and 'shaft_view' in display for k in controls),
                 '本序含未支持的加工轮廓，请单独复核')
         display['highlight'] = op['highlight']

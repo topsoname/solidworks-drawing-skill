@@ -114,6 +114,9 @@ def _boundary(target, surface, other):
         if not normal or _axis(normal) != axis or normal[axis]*sign <= 0:
             return False
     kind, area, box = other['code']
+    if 'taper_faces' in target:
+        return (kind == 4003 and other.get('rev') is True
+                and geometry_signature([surface, other]) == target['taper_faces'])
     if 'segment' in target:
         if kind != 4001:
             return False
@@ -245,6 +248,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
             '加工边复核时的实际模型几何发生变化')
     outlines = proof.get('outline_plan', [])
     seen, found, lines, plate, openings = {}, {}, {}, {}, []
+    taper, generators = {}, {}
     for role, view in views.items():
         inspect_depth = any(t['view'] == role for t in depth_targets.values())
         rims = [e for e in proof.get('index_edges', []) if e['entry'] == by_view.get(role)]
@@ -255,8 +259,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         bore_ends = [t for k in ('through_edges', 'seat_edges') for t in proof.get(k, [])
                      if roles[t['feature']] == role]
         entrances = [t for t in bore_ends if not process_through.terminal(t)]
+        cones = [t for t in proof.get('taper_edges', []) if role in (roles[t['feature']], profile_role)]
         visible = {}
-        if not wanted and not inspect_depth and not rims and not ends and not refs and not bore_ends:
+        if not (wanted or inspect_depth or rims or ends or refs or bore_ends or cones):
             continue
         data = api.v(pythoncom.VT_VARIANT, None)
         edges = view.GetPolylines7(1, data)
@@ -275,7 +280,12 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                     process_outline.record(api, edge, role, view, scan, outlines,
                                            project, lines, color, weight)
                     continue
-            elif not (inspect_depth or rims or ends or refs or bore_ends) or edge is None or not hasattr(edge, 'GetCurveParams3'):
+            elif cones and role == profile_role and edge is not None and hasattr(edge, 'GetFace'):
+                from process_taper_view import record as record_taper
+                record_taper(api, view, edge, scan, cones, matrix, project, generators)
+                continue
+            elif (not (inspect_depth or rims or ends or refs or bore_ends or cones)
+                  or edge is None or not hasattr(edge, 'GetCurveParams3')):
                 continue
             shape = _geometry(0, edge, project, api.call, convert)
             if not styled and not refs and (not shape or shape[1] != 'c'):
@@ -285,6 +295,8 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                 process_milling.capture(refs, shape, adjacent, project, matrix[12], plate)
             if ends:
                 capture(ends, shape, adjacent, matrix, project, profile)
+            if cones and role != profile_role:
+                capture(cones, shape, adjacent, matrix, project, taper)
             if entrances:
                 capture(entrances, shape, adjacent, matrix, project, visible)
             if rims:
@@ -319,6 +331,11 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         from process_coordinates import on_paper as coordinate_readback
         result[coordinate_role]['hole_coordinates'] = coordinate_readback(
             position, indexed, matrices[coordinate_role], coordinate_role)
+    if 'taper_edges' in proof:
+        from process_taper_view import readback as taper_readback
+        verified = taper_readback(api, part, scan, proof, roles, profile_role, matrices, taper, generators)
+        for key, data in verified.items():
+            result[key].update(data)
     if 'ball_gauge' in proof:
         from process_ball_gauge import on_paper as gauge_readback
         checked = gauge_readback(proof['ball_gauge'], openings, found)

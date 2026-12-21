@@ -81,6 +81,22 @@ def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None,
                     vertical = ['F']
                 else:
                     horizontal = ['F']
+    # A verified six-plane blank with a single tapered through bore needs
+    # one end view and one axial projection. Keep the requested setup front.
+    if setup and measured and len(entries) == 1:
+        name, role = next(iter(entries.items()))
+        wall = measured.get(name, {})
+        if (wall.get('entry') == axes[role][2] and 'large_diameter' in wall
+                and 'small_diameter' in wall and all('end' in v or k == name for k, v in measured.items())):
+            if role == 'F':
+                if max((x+z)/980, y/620) <= max(x/1060, (y+z)/540):
+                    vertical = ['F']
+                else:
+                    horizontal = ['F']
+            elif role in ('R', 'L', 'B'):
+                vertical = ['F']
+            else:
+                horizontal = ['F']
     targets = choose(measured, entries, axes, horizontal+vertical, depth_views or {})
     if setup and compact(entries, targets, measured):
         kept = {'F', *entries.values(), *(t['view'] for t in targets.values())}
@@ -171,7 +187,7 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
         ensure(all(abs(a-b) < .02 for a, b in zip(xy, plan['centers'][k])),
                f'{k} 装夹后的投影对齐位置不符')
     evidence = ('edge_plan', 'index_edges', 'profile_edges', 'plate_references',
-                'through_edges', 'seat_edges', 'coordinate_edges')
+                'through_edges', 'seat_edges', 'coordinate_edges', 'taper_edges')
     if any(k in proof for k in evidence) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view
