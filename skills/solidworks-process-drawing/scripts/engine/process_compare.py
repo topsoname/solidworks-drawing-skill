@@ -384,10 +384,10 @@ def _changes(old, new, issues, deposits, corrections):
 
 def compare(before, after, *, same_frame):
     """Unplanned growth always remains on hold for a bare comparison."""
-    return _compare(before, after, same_frame=same_frame, deposits={})
+    return _compare(before, after, same_frame=same_frame, deposits={}, panels=True)
 
 
-def _compare(before, after, *, same_frame, deposits, corrections=None):
+def _compare(before, after, *, same_frame, deposits, corrections=None, panels=False):
     require(same_frame is True, '需要先确认相同的坐标系、方向和单位')
     a, planes_a, old = _read(before)
     b, planes_b, new = _read(after)
@@ -404,6 +404,14 @@ def _compare(before, after, *, same_frame, deposits, corrections=None):
             if axis not in growth_axes and (end[0] < start[0]-EPS or end[1] > start[1]+EPS):
                 issues.append('包围盒向外扩大，核对坐标系和工序次序')
             envelope[axis] = dict(before=start, after=end)
+    result = dict(units='mm', released=False, before=a, after=b, envelope_changes=envelope,
+                  plane_stations_added=sorted((planes_b - planes_a).elements()),
+                  plane_stations_removed=sorted((planes_a - planes_b).elements()), issues=issues)
+    if panels:
+        from process_panel import compare as compare_panels
+        checked = compare_panels(before, after, result)
+        if checked is not None:
+            return checked
     for description, items in ((a, old), (b, new)):
         for item in items:
             span = description['envelope'][item['axis']]
@@ -413,8 +421,5 @@ def _compare(before, after, *, same_frame, deposits, corrections=None):
     walls = _changes(old, new, issues, deposits, corrections or {})
     if sorted(row['coating'] for row in walls['changed'] if 'coating' in row) != sorted(deposits.values()):
         issues.append('未能逐项对应本序涂覆圆柱')
-    return dict(units='mm', status='hold' if issues else 'review_only', released=False,
-                before=a, after=b, envelope_changes=envelope,
-                plane_stations_added=sorted((planes_b - planes_a).elements()),
-                plane_stations_removed=sorted((planes_a - planes_b).elements()),
+    return dict(result, status='hold' if issues else 'review_only',
                 cylinders=walls, issues=list(dict.fromkeys(issues)))

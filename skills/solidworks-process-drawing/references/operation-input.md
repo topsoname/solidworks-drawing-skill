@@ -539,12 +539,13 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
 
 ## 命令与边界
 
-在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`fit`、`compare`、`stage`、`sequence` 无需启动 CAD。
+在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`recheck`、`parting`、`fit`、`compare`、`stage`、`sequence` 无需启动 CAD。
 
 ```text
 python process.py review route.json
 python process.py chain chain.json
 python process.py recheck readings.json
+python process.py parting stock.json
 python process.py fit fit.json
 python process.py inspect OP20.SLDPRT
 python process.py inspect OP30.SLDPRT
@@ -555,6 +556,14 @@ python process.py views route.json OP30 before.json after.json OP30.SLDPRT --sam
 ```
 
 `before.json`、`after.json` 分别代指两次 `inspect` 给出的报告路径。先核实坐标原点、方向和单位，再传 `--same-frame`。没有配准时不自动平移或旋转。主轴为 Z 时孔心坐标取 X、Y，主轴为 X 时取 Y、Z，主轴为 Y 时取 X、Z。
+
+### 无路线时比较台阶、贯通槽和矩形型腔
+
+`compare` 可先区分同一矩形板料上的一种局部加工。前后板料边界须一致，直接沿用两份报告的同一模型坐标。结果中的 `panel` 记录前后结构和实际几何差，不推测使用了什么刀具或夹具。
+
+- `block` 为完整方料。`land` 是两边切低、中间保留贯通直台的结构。`channel` 是中间切低、两边保留的贯通直槽。`pocket` 为四角同半径、四壁和底面完整的封闭矩形型腔。角部的四个四分之一圆柱必须有对应的范围、圆心、轴向、半径、面积和材料侧，不计为四个孔。
+- `normal` 为加工侧朝外方向。`floor` 是底面在该轴上的坐标，`depth` 从加工侧外表面量取，`web` 是底面至相对外表面的余厚。`spans` 按坐标递增给出每对侧壁的位置，台阶取中间保留宽度，槽和型腔取切去区域的宽度。
+- 从整料切出轮廓后，`removed.depth` 给出本次增加的切深。同类结构再加工还核对各侧的单边去料，按低坐标侧、高坐标侧分别给出。内圆角变大时另核旧空腔是否被填回。相同宽度、相同外包尺寸均不能排除局部材料增加。含倒角、斜壁、多个型腔或其他混合特征时不套用这一结论。
 
 ### 连续核对
 
