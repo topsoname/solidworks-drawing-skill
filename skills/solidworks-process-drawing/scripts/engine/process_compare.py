@@ -323,11 +323,18 @@ def _overlap(a, b):
             max(a['span'][0], b['span'][0]) + EPS < min(a['span'][1], b['span'][1]))
 
 
-def _changes(old, new, issues, deposits):
-    # Do not resolve competing candidates by enumeration order or nearest distance.
-    pairs = [(i, j) for i, a in enumerate(old) for j, b in enumerate(new) if _overlap(a, b)]
+def _changes(old, new, issues, deposits, corrections):
+    # Move the search center only for a uniquely bound, verified boring step.
+    # No nearest-neighbor search is allowed for an unmatched cylinder.
+    relocated = {i: corrections[k] for i, a in enumerate(old)
+                 if (k := (a['axis'], a['side'], *a['center'])) in corrections}
+    search = [dict(a, center=relocated[i]['center']) if i in relocated else a
+              for i, a in enumerate(old)]
+    pairs = [(i, j) for i, a in enumerate(search) for j, b in enumerate(new) if _overlap(a, b)]
     left = Counter(i for i, _ in pairs)
     right = Counter(j for _, j in pairs)
+    if len(relocated) != len(corrections) or any(left[i] != 1 for i in relocated):
+        issues.append('镗孔纠偏未唯一对应前后实体')
     if max([*left.values(), *right.values()], default=0) > 1:
         issues.append('同轴分层或圆柱分裂，不能唯一配对')
     additions = [item for j, item in enumerate(new) if j not in right]
@@ -347,6 +354,8 @@ def _changes(old, new, issues, deposits):
                 isclose(a['area'], b['area'], abs_tol=.0001):
             continue
         row = dict(before=a, after=b)
+        if i in relocated:
+            row['relocated_bore'] = relocated[i]['feature']
         if not all(c['complete'] or 'keyseat_candidate' in c for c in (a, b)):
             issues.append('圆柱面被切断或范围不足，需按槽边和剩余弧段复核')
         elif a.get('drill_point') != b.get('drill_point'):
@@ -378,7 +387,7 @@ def compare(before, after, *, same_frame):
     return _compare(before, after, same_frame=same_frame, deposits={})
 
 
-def _compare(before, after, *, same_frame, deposits):
+def _compare(before, after, *, same_frame, deposits, corrections=None):
     require(same_frame is True, '需要先确认相同的坐标系、方向和单位')
     a, planes_a, old = _read(before)
     b, planes_b, new = _read(after)
@@ -401,7 +410,7 @@ def _compare(before, after, *, same_frame, deposits):
             if not {'flat_bottom', 'drill_point'}.intersection(item) and any(
                     abs(x-y) > EPS for x, y in zip(item['span'], span)):
                 issues.append('轴向区间不完整，需核对平底、钻尖或同轴台肩')
-    walls = _changes(old, new, issues, deposits)
+    walls = _changes(old, new, issues, deposits, corrections or {})
     if sorted(row['coating'] for row in walls['changed'] if 'coating' in row) != sorted(deposits.values()):
         issues.append('未能逐项对应本序涂覆圆柱')
     return dict(units='mm', status='hold' if issues else 'review_only', released=False,

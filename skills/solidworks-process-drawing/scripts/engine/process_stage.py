@@ -322,20 +322,20 @@ def stage(route, stage_id, before, after, *, same_frame):
             return result
         require('planes' in route, '需提供平面与模型端面的对应关系')
         planes = route['planes']
-        deposits = {}
-        if any('coat' in methods for methods in row['control'].values()):
-            require(same_frame is True, '需要先确认相同的坐标系、方向和单位')
-            result['incoming'] = _match(row['incoming'], planes, before)
-            result['outgoing'] = _match(row['outgoing'], planes, after)
-            deposits = _deposits(row, result)
-        delta = _compare(before, after, same_frame=same_frame, deposits=deposits)
+        from process_removal import verify as verify_stock
+        require(same_frame is True, '需要先确认相同的坐标系、方向和单位')
+        result['incoming'] = _match(row['incoming'], planes, before)
+        result['outgoing'] = _match(row['outgoing'], planes, after)
+        deposits = _deposits(row, result)
+        records, corrections = verify_stock(row, result['incoming'], result['outgoing'])
+        delta = _compare(before, after, same_frame=same_frame, deposits=deposits,
+                         corrections=corrections)
+        if records:
+            delta['actual'] = records
         result['geometry'] = delta
         require(not delta['issues'], '、'.join(delta['issues']))
         require(delta['before']['model_digest'] != delta['after']['model_digest']
                 or delta['before']['config'] != delta['after']['config'], '两序模型及配置完全相同')
-        if not deposits:
-            result['incoming'] = _match(row['incoming'], planes, before)
-            result['outgoing'] = _match(row['outgoing'], planes, after)
         require(_record_count(result['incoming'])
                 == len(before['holes']), '来料有未对应的孔口记录')
         require(_record_count(result['outgoing'])

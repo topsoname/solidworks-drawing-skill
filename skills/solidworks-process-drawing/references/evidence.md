@@ -30,6 +30,7 @@
 | 按来料高度判断夹爪避让，或忽略进给换向对刀宽与行程的影响 | 以铣后高度下限检查装夹件，横向覆盖扣除对中误差。分开核对切入、超越量、铣面和支承面的实际投影 | [图 10.2，周铣行程](https://egyankosh.ac.in/bitstream/123456789/27238/1/Unit-10.pdf#page=6) · [夹具高度题](https://gate2026.iitg.ac.in/doc/download/2026/QPs/ME.pdf#page=26) · [进给时间算例](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/machining-and-machine-tool-operation/7/) |
 | 把钻尖行程标为通孔深度，或按最厚壁判断背面避让 | 用厚壁验全径切出，下限壁厚验定深钻削的背面净空。模型核对进出口两圆与同一实测孔壁 | [钻削行程图](https://gcekbpatna.ac.in/assets/documents/lecturenotes/1793110774_efe54fbd6d382be366c0.pdf#page=63) · [接近与切出算例](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/machining-and-machine-tool-operation/19/) · [指定切出量算例](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/machining-and-machine-tool-operation/26/) |
 | 翻面后坐标镜像，或把逐孔增量当作共起点坐标 | 先以已有轴线定向，按进刀侧建立两向坐标。核实原生圆心与纸面投影，换向单列 | [转动中心与变换顺序](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/computer-integrated-manufacturing/3/) · [增量定位图](https://gateforumonline.com/wp-content/uploads/2021/09/ME-GATE-2015-Set-3.pdf#page=12) · [THK 轴向间隙](https://www.thk.com/us/en/products/ball_screw/selection/0012/) |
+| 只核直径，忽略两序轴心偏移，或把纠偏后的孔当作新孔 | 对已给镗孔纠偏目标的单层直通孔独立核对两侧实体。按实测半径差与合成偏心算最薄和最厚侧余量。铰削不自动承担移心 | [佛罗里达大学加工要点](https://web.mae.ufl.edu/designlab/DFMA%20Tips/DFMA%20Tips.htm) · [加州大学河滨分校铣床手册](https://www.me.ucr.edu/sites/default/files/2019-05/UCR-ME-SOP-Manual%20Milling%20Machines-v5.pdf#page=12) |
 
 ## 如何复核改动
 
