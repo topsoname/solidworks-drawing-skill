@@ -305,7 +305,7 @@ def _check_chain(spec, before, after):
 
 def _operation(before, op, planes):
     _depths(before, planes)
-    fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins'))
+    fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
@@ -327,6 +327,10 @@ def _operation(before, op, planes):
             controls.setdefault(name, []).append(method)
         except ValueError as exc:
             raise ValueError(f'工步 {i} · {exc}') from exc
+    if 'location_errors' in op:
+        from process_location import check
+        fixture['location_errors'] = check(op['location_errors'], before, locate, controls, planes,
+                                           op.get('pins'))
     inspect_from = _references(op['inspect_from'], state, '检验起点')
     groups = _groups(op.get('groups', []), state, controls)
     require(isinstance(op.get('chains', {}), dict), '尺寸链需按名称提供')
