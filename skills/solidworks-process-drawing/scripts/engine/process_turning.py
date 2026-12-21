@@ -1,4 +1,4 @@
-"""Axial turning and grinding of a solid coaxial stepped bar with square shoulders."""
+"""Axial turning and grinding of a coaxial stepped bar or sleeve with square shoulders."""
 from collections import Counter
 from copy import deepcopy
 
@@ -11,9 +11,9 @@ class Bar:
     """Keep an exact signed expression for each station, including superseded datums."""
 
     def __init__(self, stock):
-        require(len(stock) == 1, '阶梯轴需从一根实心圆棒开始')
+        require(len(stock) == 1, '阶梯轴或轴套需从一根圆料开始')
         name, spec = next(iter(stock.items()))
-        fields(spec, ('kind', 'axis', 'xy', 'ends', 'diameter', 'length'))
+        fields(spec, ('kind', 'axis', 'xy', 'ends', 'diameter', 'length'), ('bore',))
         require(spec['axis'] in ('X', 'Y', 'Z'), '棒料轴向无效')
         self.axis, self.center = spec['axis'], pair(vector(spec['xy'], 2))
         require(isinstance(spec['ends'], list) and len(spec['ends']) == 2,
@@ -26,6 +26,15 @@ class Bar:
         self.ranges = {'stock': bounds(spec['length'], True)}
         self.position = {a: Counter(), b: Counter(stock=1)}
         self.offsets = {name: {}}
+        self.bore = None
+        if 'bore' in spec:
+            hole = spec['bore']
+            fields(hole, ('feature', 'diameter'), ('min_wall',))
+            self.bore = identifier(hole['feature'])
+            require(self.bore not in (name, a, b), '通孔不能与轴段或端面重名')
+            self.inside = bounds(hole['diameter'], True)
+            self.minimum = number(hole.get('min_wall', 0))
+            require(self.minimum >= 0, '最小壁厚不能为负')
 
     def _difference(self, first, second):
         # Counter subtraction with '-' would silently discard negative coefficients.
@@ -63,6 +72,18 @@ class Bar:
             state[j] = dict(kind='journal', ends=ends, axis=self.axis, xy=self.center,
                             diameter=pair(self.diameters[j]),
                             length=self.dimension(*ends)['size'])
+        if self.bore:
+            ends = [self.faces[0], self.faces[-1]]
+            walls = {}
+            for key in self.journals:
+                # The stock bore stays fixed as each OD setup consumes some of the wall.
+                offset = sum(self.offsets[key].values(), number(0))
+                wall = (self.diameters[key][0]-self.inside[1])/2 - offset
+                require(wall > 0 and wall >= self.minimum, f'{key} 通孔剩余壁厚不足 {fmt(wall)} mm')
+                walls[key] = dict(max_offset=fmt(offset), minimum=fmt(wall))
+            state[self.bore] = dict(kind='through_bore', ends=ends, axis=self.axis, xy=self.center,
+                                    diameter=pair(self.inside), length=self.dimension(*ends)['size'],
+                                    min_wall=fmt(self.minimum), walls=walls)
         return state
 
     def _write_station(self, face, step, term):
@@ -105,7 +126,7 @@ class Bar:
             fields(step, (*common, 'source', 'end', 'shoulder', 'from', 'size'), ('allowance',))
             source, end, face = (identifier(step[k]) for k in ('source', 'end', 'shoulder'))
             require(source in self.journals, '需指定待分段的已有外圆')
-            require(name != face and not {name, face}.intersection(self.journals+self.faces),
+            require(name != face and not {name, face}.intersection(self.journals+self.faces+[self.bore]),
                     '新轴段与轴肩应分别命名且不能重名')
             i = self.journals.index(source)
             require(end in self.faces[i:i+2], '待车削一端不属于指定轴段')

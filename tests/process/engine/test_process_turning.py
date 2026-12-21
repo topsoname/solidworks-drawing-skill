@@ -306,6 +306,13 @@ class OutlineTests(TestCase):
 
         view.GetVisibleEntities2 = lambda obj, kind: [edge(-1), edge(1)] if kind == 4 else []
         found = resolve(api, view, part, self.plan)
+        # The sleeve path must never switch to a visible-only enumeration.
+        view.GetVisibleComponents = lambda: self.fail('would suppress the bore generators')
+        displayed = [edge(-1), None, NS(), edge(1)]
+        self.assertEqual(set(resolve(api, view, part, self.plan, displayed)), set(found))
+        with self.assertRaises(ValueError):
+            resolve(api, view, part, self.plan, displayed[:-1])
+        view.GetVisibleComponents = lambda: [object()]
         manager = NS(CreateSelectData=NS(), GetSelectedObjectCount2=lambda _: 1,
                      GetSelectedObjectType3=lambda i, mark: 46,
                      GetSelectedObjectsDrawingView2=lambda i, mark: view,

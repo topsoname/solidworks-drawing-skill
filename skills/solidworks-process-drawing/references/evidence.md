@@ -36,9 +36,10 @@
 | 远球落在平底却按通孔计算，或把板厚当成孔深 | 以近球顶和实测孔底确定跨球高度，周向相切和轴向支承分别确认。将入口模型边与侧视图的孔底圆边对应到同一段实际圆柱 | [有底孔两球原图](https://gate2024.iisc.ac.in/wp-content/uploads/2022/pi_2022.pdf#page=32) · [同题解析](https://www.qualifygate.com/gate-previous-years-papers/pi/quality-and-reliability/metrology-and-inspection/3/) |
 | 混淆半角与全锥角，或把探头直径直接加到轨迹直径上 | 沿锥轴区分球顶、球心与切点。两球先后落座和两截面测球中心轨迹分别反算，核实两端圆边与侧视的两条原生锥面母线 | [内锥量球解析](https://www.qualifygate.com/gate-previous-years-papers/pi/quality-and-reliability/metrology-and-inspection/6/) · [探头补偿解析](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/metrology-and-inspection/8/) · [SOLIDWORKS 2021 视图边](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.interop.sldworks~SolidWorks.interop.sldworks.IView~GetPolylines7.html) |
 | 同名端面被重切，仍沿用旧面坐标，或把按去量磨削当作直接控制磨后尺寸 | 标明各组成环所属的工序与起算面状态，按端面材料侧求去量。由前序基准反算成品跨度，共用量带符号合并。以独立的前后模型坐标复查结果 | 张永军[轴套尺寸联系图与平均余量推导](https://www.chinatool.net/hyzz/pdf/1211163129.pdf#page=2) |
+| 车端面后仍沿用旧孔长，或只看外径就认为剩余壁厚足够 | 对来料通孔复查内外圆、端面圆环与各段最薄壁厚。端视圆边与纵向轮廓共用真实孔壁，复开时检查隐线是否仍在 | [轴套尺寸链算例](https://www.chinatool.net/hyzz/pdf/1211163129.pdf#page=2) · [SOLIDWORKS 视图显示模式](https://help.solidworks.com/2021/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~SetDisplayMode4.html) · [可见实体接口](https://help.solidworks.com/2021/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~GetVisibleEntities2.html) |
 
 ## 如何复核改动
 
-本模块覆盖工序状态、主轴方向上的简单圆柱及平面、实心直肩阶梯轴、具有完整台肩与独立原生孔记录的单层平底沉孔、平底盲孔、普通孔向导整圆锥底盲孔和单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
+本模块覆盖工序状态、主轴方向上的简单圆柱及平面、直肩阶梯轴及带单一原有直通孔的同轴轴套、具有完整台肩与独立原生孔记录的单层平底沉孔、平底盲孔、普通孔向导整圆锥底盲孔和单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
 
 在仓库根目录分两个进程执行 `python -m unittest discover -s tests` 和 `python -m unittest discover -s tests/process`。前者验证设计，后者验证工艺副本及新增检查。程序复核见 [工序测试](../../../tests/process/engine)。

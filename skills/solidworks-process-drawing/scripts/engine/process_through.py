@@ -130,6 +130,8 @@ def _record(targets, ids, adjacent, shape, model):
     i = int(adjacent[0]['code'][0] != 4002)
     model[key] = dict(wall=ids[i], plane=ids[1-i], faces=geometry_signature(adjacent),
                       xy_mm=shape[2:4], center=shape[9], diameter=shape[4])
+    if t.get('retained'):
+        model[key]['cylinder'] = geometry_signature([adjacent[i]])
 
 
 def join(targets, model, displayed, role, scale):
@@ -144,7 +146,7 @@ def join(targets, model, displayed, role, scale):
         require(a and b and a['wall'] == b['wall'] and a['plane'] != b['plane'],
                 f'{name} 孔口与终止圆边未共用同一段孔壁')
         mouth = displayed.get((entry, name))
-        require(mouth and a['faces'] == mouth['faces'], f'{name} 图上未显示进刀侧的实际孔口')
+        require(mouth and a['faces'] == mouth['faces'], f'{name} 图上未显示指定侧的实际孔口')
         tol = 2*EPS*scale+4e-6
         require(all(dist(end['xy_mm'], mouth['xy_mm']) <= tol for end in (a, b)),
                 f'{name} 两端圆边投影与图上孔心不一致')
@@ -163,6 +165,10 @@ def join(targets, model, displayed, role, scale):
         else:
             item.update(exit_faces=b['faces'], exit_center=b['center'], wall_mm=round(length, 8),
                         exit_source='model')
+        if t.get('retained'):
+            require(a.get('cylinder') and a['cylinder'] == b.get('cylinder'),
+                    f'{name} 两端的通孔柱面不一致')
+            item.update(retained=True, sight=item.pop('entry'), cylinder=a['cylinder'])
         results.append(item)
     return results
 

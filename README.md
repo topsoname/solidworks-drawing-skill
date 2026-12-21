@@ -11,7 +11,7 @@
 
 1. 先根据来料、加工顺序、夹具和检验依据列工序。用 `python process.py review route.json` 检查要素是否已存在、孔的各层终点、余量和工序尺寸链。该步骤使用 Python 3.10+，无需 CAD。
 2. 用 `process.cmd inspect` 只读提取相邻工序模型，确认坐标系一致后用 `stage` 将本序计划与两份读回逐项核对。完整路线可用 `sequence` 依次传入来料与每道工序的模型读回，连续核对交接状态和实测余量。已有成品模型无法唯一确定毛坯、装夹和中间状态。
-3. 用 `views` 建本序原生投影，保存后在原目录和异目录重新打开。已验证的范围包括简单板件、直套和实心直肩阶梯轴。可选核对圆周分度、孔心坐标、钻通越程及整面周铣。原生视图仍为未标注的待审工作副本。
+3. 用 `views` 建本序原生投影，保存后在原目录和异目录重新打开。已验证的范围包括简单板件、直套、直肩阶梯轴和带单一原有直通孔的阶梯轴套。可选核对圆周分度、孔心坐标、钻通越程及整面周铣。原生视图仍为未标注的待审工作副本。
 
 详见[工序输入与命令](skills/solidworks-process-drawing/references/operation-input.md)、[适用范围与验证依据](skills/solidworks-process-drawing/references/evidence.md)。实际路线、图纸与日志保存在本机。默认工艺目录为 `%LOCALAPPDATA%\SolidworksProcessDrawing`。
 

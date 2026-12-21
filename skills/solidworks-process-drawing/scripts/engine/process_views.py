@@ -38,12 +38,14 @@ def _straight_sleeve(measured, normal):
             and sum('entry_evidence' in w for w in walls) == 1)
 
 
-def _solid_turning(measured, normal):
+def _stepped_turning(measured, normal):
     if not measured:
         return False
-    journals = [wall for wall in measured.values() if 'span' in wall]
-    return (len(journals) >= 1 and len(measured) == 2*len(journals)+1
-            and all(wall.get('axis') == normal[1] for wall in journals)
+    walls = [w for w in measured.values() if 'span' in w]
+    journals = [w for w in walls if not w.get('through_bore')]
+    return (len(journals) >= 1 and len(walls)-len(journals) <= 1
+            and len(measured) == len(walls)+len(journals)+1
+            and all(wall.get('axis') == normal[1] for wall in walls)
             and sum('normal' in row for row in measured.values()) == len(journals)+1)
 
 
@@ -76,7 +78,7 @@ def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None,
             if role in ('R', 'L', 'U', 'D') and (
                     (slab and axes['F'][2][1] == slab['across'] and axes[role][2] == slab['normal'])
                     or _straight_sleeve(measured, axes[role][2])
-                    or _solid_turning(measured, axes[role][2])):
+                    or _stepped_turning(measured, axes[role][2])):
                 if role in ('R', 'L'):
                     vertical = ['F']
                 else:

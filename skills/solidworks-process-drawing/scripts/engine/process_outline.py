@@ -21,12 +21,12 @@ def expected(target, matrix, side):
     return result
 
 
-def match(plan, matrix, surface, points):
+def match(plan, matrix, surface, points, material='outer'):
     kind, area, box = surface['code']
     if kind != 4002:
         return []
     wall = _cylinder(surface, box, area)
-    if not wall or wall['side'] != 'outer' or not wall['complete']:
+    if not wall or wall['side'] != material or not wall['complete']:
         return []
     hits = []
     for t in plan:
@@ -63,11 +63,15 @@ def keys(plan):
     return {(t['feature'], side) for t in plan for side in (-1, 1)}
 
 
-def resolve(api, view, scan, plan):
-    components = api.call(view.GetVisibleComponents)
-    require(components and len(components) == 1, '阶梯轴纵向视图的模型来源不唯一')
+def resolve(api, view, scan, plan, displayed=None):
+    if displayed is None:
+        components = api.call(view.GetVisibleComponents)
+        require(components and len(components) == 1, '阶梯轴纵向视图的模型来源不唯一')
+        displayed = view.GetVisibleEntities2(components[0], 4) or ()
     found = {}
-    for edge in view.GetVisibleEntities2(components[0], 4) or ():  # swViewEntityType_SilhouetteEdge
+    for edge in displayed:
+        if edge is None or not hasattr(edge, 'GetFace'):
+            continue
         token, face, _ = _identify(api, edge, view, scan, plan)
         if token is None:
             continue

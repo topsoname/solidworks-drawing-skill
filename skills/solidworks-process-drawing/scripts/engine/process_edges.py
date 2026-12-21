@@ -197,6 +197,14 @@ def _attributes(edges, values):
     require(n == len(values), '原生显示段与返回边数不一致')
 
 
+def _display(api, view, role):
+    import pythoncom
+    data = api.v(pythoncom.VT_VARIANT, None)
+    edges = view.GetPolylines7(1, data)
+    require(edges and data.value, f'{role} 缺少原生线条记录')
+    return edges, data.value
+
+
 def apply(api, doc, views, scan, proof, roles, profile_role=None):
     import process_outline
     from association_guard import select
@@ -208,7 +216,12 @@ def apply(api, doc, views, scan, proof, roles, profile_role=None):
     objects = resolve(wanted, roles, visible, scan, profile_role)
     outlines = proof.get('outline_plan')
     if outlines:
-        side = process_outline.resolve(api, views[profile_role], scan, outlines)
+        # On 2021 the visible-only enumeration can discard the sleeve's hidden
+        # lines even though GetDisplayMode2 still claims HLV. Select from the
+        # actual display and check the two hidden generators again after saving.
+        view = views[profile_role]
+        displayed = _display(api, view, profile_role)[0] if 'retained_bore' in proof else None
+        side = process_outline.resolve(api, view, scan, outlines, displayed)
     try:
         for role, edge in objects.values():
             for change, value in ((doc.SetLineColor, 255), (doc.SetLineWidth, 3)):
@@ -223,10 +236,10 @@ def apply(api, doc, views, scan, proof, roles, profile_role=None):
 
 def readback(api, views, proof, roles, depth_targets, profile_role=None):
     """Check the saved edge, adjacent faces, view, line weight and color, not just a selection."""
-    import pythoncom
     import process_milling
     import process_outline
     import process_through
+    import process_sleeve
     from turret_scan import _geometry, _projector, scan_model
 
     from process_depth import record
@@ -248,7 +261,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
             '加工边复核时的实际模型几何发生变化')
     outlines = proof.get('outline_plan', [])
     seen, found, lines, plate, openings = {}, {}, {}, {}, []
-    taper, generators = {}, {}
+    taper, generators, inner = {}, {}, {}
     for role, view in views.items():
         inspect_depth = any(t['view'] == role for t in depth_targets.values())
         rims = [e for e in proof.get('index_edges', []) if e['entry'] == by_view.get(role)]
@@ -263,15 +276,13 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         visible = {}
         if not (wanted or inspect_depth or rims or ends or refs or bore_ends or cones):
             continue
-        data = api.v(pythoncom.VT_VARIANT, None)
-        edges = view.GetPolylines7(1, data)
-        require(edges and data.value, f'{role} 缺少原生线条记录')
+        edges, values = _display(api, view, role)
         matrix = view.ModelToViewTransform.ArrayData
         matrices[role] = matrix
         project = _projector(matrix)
         spatial = role == coordinate_role
         convert = (lambda values: api.vector(values, 9)) if spatial else api.vector
-        for edge, color, weight in _attributes(edges, data.value):
+        for edge, color, weight in _attributes(edges, values):
             styled = color == 255 or weight == 3
             if styled:
                 require(color == 255 and weight == 3 and edge is not None, f'{role} 线宽与颜色不符')
@@ -280,6 +291,10 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                     process_outline.record(api, edge, role, view, scan, outlines,
                                            project, lines, color, weight)
                     continue
+            elif (ends and 'retained_bore' in proof and edge is not None
+                  and hasattr(edge, 'GetFace')):
+                process_sleeve.record(api, edge, view, scan, matrix, project, proof, inner)
+                continue
             elif cones and role == profile_role and edge is not None and hasattr(edge, 'GetFace'):
                 from process_taper_view import record as record_taper
                 record_taper(api, view, edge, scan, cones, matrix, project, generators)
@@ -346,6 +361,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         from process_axial import readback as axial_readback
         result[profile_role]['journal_lengths'] = axial
         result[profile_role].update(axial_readback(proof, profile_role, matrix, axial))
+        if 'retained_bore' in proof:
+            result[profile_role]['retained_bore'] = process_sleeve.readback(
+                proof, openings, inner, axial, profile_role, matrix[12])
         contours = process_outline.verify(outlines, lines, axial, matrix[12])
         if contours:
             result[profile_role]['machined_outlines'] = contours

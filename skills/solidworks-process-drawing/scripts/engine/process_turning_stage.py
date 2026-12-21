@@ -1,4 +1,4 @@
-"""Bind a stepped, solid turning profile to two scans in a fixed work coordinate system."""
+"""Bind a stepped bar or sleeve to two scans in a fixed work coordinate system."""
 from math import dist, pi
 
 from process_chain import bounds, fmt, number, require
@@ -19,7 +19,8 @@ def _sequence(state):
         journals.append(journal)
         face = state[journal]['ends'][1]
         faces.append(face)
-    require(len(journals)+len(faces) == len(state), '轴向轮廓未连通')
+    bores = [v for v in state.values() if v['kind'] == 'through_bore']
+    require(len(bores) <= 1 and len(journals)+len(faces)+len(bores) == len(state), '轴向轮廓未连通')
     return faces, journals
 
 
@@ -44,22 +45,24 @@ def _plane(flat, i, center, radii, sign, position):
 def match(state, report):
     info, planes, cylinders = _read(report)
     require(not info['source_issues'] and not info['unsupported_faces'], '阶梯轴存在额外或未识别表面')
-    require(not report['holes'] and not report.get('wizards'), '实心轴出现孔口或孔特征')
+    require(not report['holes'] and not report.get('wizards'), '轴类模型出现额外孔口或孔特征')
     faces, journals = _sequence(state)
-    require(len(faces) == sum(planes.values()) and len(cylinders) == len(journals),
-            '轴段数或端面与轴肩数不符')
     axis = state[journals[0]]['axis']
     center = list(map(float, state[journals[0]]['xy']))
     i = AXES.index(axis)
-    walls = sorted(cylinders, key=lambda w: w['span'][0])
-    result, radii = {}, [0.]
+    from process_sleeve import check_walls, separate
+    result, inside = separate(state, cylinders, axis, center)
+    walls = sorted((c for c in cylinders if c['side'] == 'outer'), key=lambda w: w['span'][0])
+    require(len(faces) == sum(planes.values()) and len(walls) == len(journals),
+            '轴段数或端面与轴肩数不符')
+    radii = [inside]
     for name, wall in zip(journals, walls):
         require(wall['axis'] == axis and wall['side'] == 'outer' and wall['complete']
                 and dist(wall['center'], center) <= EPS, f'{name} 轴向、轴心或材料侧不符')
         _check(number(wall['diameter']), state[name]['diameter'], name+' 直径')
         radii.append(wall['diameter']/2)
         result[name] = {k: wall[k] for k in ('axis', 'center', 'diameter', 'span')}
-    radii.append(0.)
+    radii.append(inside)
     flat = [f for f in report['faces'] if f['code'][0] == 4001]
     for j, name in enumerate(faces):
         positions = []
@@ -80,6 +83,7 @@ def match(state, report):
         a, b = state[journal]['ends']
         width = number(result[b]['coordinate'])-number(result[a]['coordinate'])
         _check(width, state[journal]['length'], journal+' 轴向长度')
+    check_walls(state, result)
     return info, result
 
 
@@ -94,7 +98,10 @@ def _transition(row, incoming, outgoing):
         if key in row['control']:
             continue
         a, b = incoming[key], outgoing[key]
-        if obj['kind'] == 'journal':
+        if obj['kind'] in ('journal', 'through_bore'):
+            if obj['kind'] == 'through_bore':
+                require(a['span'][0] <= b['span'][0] < b['span'][1] <= a['span'][1],
+                        f'{key} 来料孔轴向范围出现增长')
             require(a['diameter'] == b['diameter'] and a['center'] == b['center'],
                     f'{key} 非本序改径，直径或轴心发生变化')
         else:
@@ -137,10 +144,10 @@ def _transition(row, incoming, outgoing):
         _check(_position(outgoing, b)-_position(outgoing, a), d['size'], f'{a} 到 {b}')
     # Compare the complete physical intervals, including both sides of each shifted shoulder.
     for a in incoming.values():
-        if 'diameter' not in a:
+        if 'diameter' not in a or a.get('through_bore'):
             continue
         for b in outgoing.values():
-            if 'diameter' not in b:
+            if 'diameter' not in b or b.get('through_bore'):
                 continue
             if max(a['span'][0], b['span'][0]) < min(a['span'][1], b['span'][1]):
                 require(b['diameter'] + 2*dist(a['center'], b['center']) <= a['diameter'],
@@ -198,13 +205,16 @@ def verify(row, before, after, same_frame):
     if 'shaft_view' in row:
         direction = new[row['shaft_view']]['normal']
         result['view_from'] = {name: direction for name in row['control']}
+    from process_sleeve import bind
+    bind(result, row)
     if 'highlight' in row:
         result['edge_plan'] = contour(row, new)
         # A complete end disc may be emphasized in profile. Projecting a whole
         # shoulder rim would also color the uncut material inside its annulus.
         result['end_edges'] = [dict(e, feature=e['face'], in_profile=True)
                                for e in result['profile_edges'] if e['face'] in row['control']
-                               and row['outgoing'][e['face']]['kind'] == 'plane']
+                               and row['outgoing'][e['face']]['kind'] == 'plane'
+                               and 'retained_bore' not in result]
         result['outline_plan'] = [dict(new[k], feature=k) for k in row['control']
                                   if row['outgoing'][k]['kind'] == 'journal']
     return result

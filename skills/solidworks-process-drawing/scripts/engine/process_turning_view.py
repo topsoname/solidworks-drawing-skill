@@ -23,7 +23,7 @@ def journal_edges(api, part, scan, targets, matrix, project, displayed):
     from turret_scan import _geometry
 
     bodies = part.GetBodies2(0, False)
-    require(bodies and len(bodies) == 1, '阶梯轴需为单一实心实体')
+    require(bodies and len(bodies) == 1, '阶梯轴需为单一实体')
     model = {}
     for edge in api.call(bodies[0].GetEdges) or ():
         shape = _geometry(0, edge, project, api.call, api.vector)
