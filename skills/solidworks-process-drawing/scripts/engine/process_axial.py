@@ -39,7 +39,7 @@ def measure(row, state):
     return result
 
 
-def on_paper(proof, key, matrix, journals):
+def readback(proof, key, matrix, journals):
     """Verify signed projections of all stations and every declared path in one view."""
     basis = frames(proof['fixture'].get('setup_view'))[key]
     orientation(key, matrix, basis)
@@ -87,4 +87,39 @@ def on_paper(proof, key, matrix, journals):
                 abs(uv[1-component]-xy[1-component]) <= epsilon, f'{a} 到 {b} 的轴向投影反向或错位')
         result.append(dict(path, view=key, origin_xy=xy, to_xy=uv,
                            paper_axis='XY'[component], paper_delta_mm=round(delta, 6)))
-    return result
+    report = dict(axial_paths=result)
+    movements = []
+    observed = proof['geometry']['actual']
+    require(len(observed) == len(proof['changes']), '轴向实测记录数量不符')
+    for c, record in zip(proof['changes'], observed):
+        if 'stock' not in c:
+            continue
+        face = c['feature']
+        prior = proof['incoming'][face]
+        current = state[face]
+        axis_sign = 1 if current['normal'][0] == '+' else -1
+        old, new = (number(f['coordinate']) for f in (prior, current))
+        stock = (old-new)*axis_sign
+        low, high = bounds(c['stock'], True)
+        controlled = 'removal' in c
+        require(face in stations and prior['normal'] == current['normal']
+                and record.get('feature') == face and low <= stock <= high
+                and number(record.get('before_mm')) == old and number(record.get('after_mm')) == new
+                and number(record.get('stock')) == stock
+                and record.get('controlled_removal', False) is controlled,
+                f'{face} 的两次实测位置或去量有误')
+        if controlled:
+            require(c['removal'] == c['stock'] and 'reference' not in c, '去量控制与磨后尺寸不可混用')
+        # The superseded face belongs to the input model only. Do not invent
+        # a second selectable plane or a dimension to it on the current view.
+        movements.append(dict(feature=face, view=key, control='removal' if controlled else 'distance',
+                              incoming_mm=fmt(old), current_mm=fmt(new), removed_mm=fmt(stock),
+                              current_xy=stations[face], paper_axis='XY'[component],
+                              paper_direction='+' if (new-old)*sign > 0 else '-'))
+    if movements:
+        report['axial_stock'] = movements
+    return report
+
+
+def on_paper(proof, key, matrix, journals):
+    return readback(proof, key, matrix, journals)['axial_paths']

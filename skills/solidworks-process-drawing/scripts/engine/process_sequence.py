@@ -57,6 +57,7 @@ def sequence(route, reports, *, same_frame):
     ops = route['operations']
     ids = [op['id'] for op in ops]
     states, rows, origins, models = [], [], {}, {}
+    axial_links = {}
     result = dict(units='mm', status='hold', released=False, states=states, operations=rows)
     if same_frame is not True:
         return dict(result, reason='需核实全部模型的坐标系、方向和单位', pending=ids)
@@ -92,6 +93,10 @@ def sequence(route, reports, *, same_frame):
             for field in ('measured_chains', 'hole_coordinates', 'breakthrough', 'ball_gauge', 'taper_gauge', 'axial_paths'):
                 if field in proof:
                     record[field] = proof[field]
+            if row.get('profile') == 'bar':
+                from process_axial_history import step
+                stock, = route['stock'].values()
+                axial_links, record['axial_history'] = step(stock, i, proof, axial_links)
             layers = _layers(row, states, proof['outgoing'], origins)
             if layers:
                 record['layers'] = layers

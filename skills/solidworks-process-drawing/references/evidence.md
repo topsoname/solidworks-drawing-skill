@@ -35,6 +35,7 @@
 | 翻面后只比较轴向长度，将复核项当成本道新增的控制尺寸 | 每次以本序的原生圆边重取起点和终点。核对纸面方向和大小，同一对面只登记一段跨度。原资料中的夹持段、预孔和局部公差差异须单独判断 | 周家领[数控车复赛题与三道工序图](https://www.msvtc.edu.cn/__local/6/7C/1E/0806E918654F223E8340EAFADFF_6933C2C8_860B8C.pdf?e=.pdf#page=160) |
 | 远球落在平底却按通孔计算，或把板厚当成孔深 | 以近球顶和实测孔底确定跨球高度，周向相切和轴向支承分别确认。将入口模型边与侧视图的孔底圆边对应到同一段实际圆柱 | [有底孔两球原图](https://gate2024.iisc.ac.in/wp-content/uploads/2022/pi_2022.pdf#page=32) · [同题解析](https://www.qualifygate.com/gate-previous-years-papers/pi/quality-and-reliability/metrology-and-inspection/3/) |
 | 混淆半角与全锥角，或把探头直径直接加到轨迹直径上 | 沿锥轴区分球顶、球心与切点。两球先后落座和两截面测球中心轨迹分别反算，核实两端圆边与侧视的两条原生锥面母线 | [内锥量球解析](https://www.qualifygate.com/gate-previous-years-papers/pi/quality-and-reliability/metrology-and-inspection/6/) · [探头补偿解析](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/metrology-and-inspection/8/) · [SOLIDWORKS 2021 视图边](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.interop.sldworks~SolidWorks.interop.sldworks.IView~GetPolylines7.html) |
+| 同名端面被重切，仍沿用旧面坐标，或把按去量磨削当作直接控制磨后尺寸 | 标明各组成环所属的工序与起算面状态，按端面材料侧求去量。由前序基准反算成品跨度，共用量带符号合并。以独立的前后模型坐标复查结果 | 张永军[轴套尺寸联系图与平均余量推导](https://www.chinatool.net/hyzz/pdf/1211163129.pdf#page=2) |
 
 ## 如何复核改动
 

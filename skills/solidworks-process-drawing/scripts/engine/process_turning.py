@@ -75,12 +75,20 @@ class Bar:
         return dict(reference=ref, size=pair(self.ranges[term]), term=term)
 
     def face(self, name, step, term):
-        fields(step, ('method', 'feature', 'from', 'size'), ('allowance',))
         require(name in self.faces, '未找到车削或磨削的平面')
         prior = self.position[name].copy()
-        info = self._write_station(name, step, term)
-        prior.subtract(self.position[name])
         sign = 1 if self.normal(name)[0] == '+' else -1
+        if 'removal' in step:
+            # The former surface is gone. Keep its shared links in the new
+            # station without using it as a dimension on the finished model.
+            fields(step, ('method', 'feature', 'removal'), ('allowance',))
+            self.ranges[term] = bounds(step['removal'], True)
+            self.position[name][term] = -sign
+            info = dict(term=term, removal=pair(self.ranges[term]))
+        else:
+            fields(step, ('method', 'feature', 'from', 'size'), ('allowance',))
+            info = self._write_station(name, step, term)
+        prior.subtract(self.position[name])
         terms = {k: sign*v for k, v in prior.items() if v}
         stock = spread(terms, self.ranges)
         require(stock[0] > 0, f'{name} 不能保证有端面余量，范围 {pair(stock)} mm')

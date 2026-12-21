@@ -118,12 +118,18 @@ def _transition(row, incoming, outgoing):
             length = abs(_position(prior, c['reference']) - _position(outgoing, face))
             _check(length, c['size'], face+' 本序轴向尺寸')
             record.update(reference=c['reference'], face=face, size=fmt(length))
-            if 'stock' in c:
-                sign = 1 if new[face]['normal'][0] == '+' else -1
-                stock = sign*(_position(prior, face)-_position(outgoing, face))
-                _check(stock, c['stock'], face+' 端面余量')
-                record['stock'] = fmt(stock)
-            prior[face] = outgoing[face]
+        if 'stock' in c:
+            sign = 1 if new[name]['normal'][0] == '+' else -1
+            start = _position(prior, name)
+            finish = _position(outgoing, name)
+            stock = sign*(start-finish)
+            _check(stock, c['stock'], name+' 端面余量')
+            record.update(stock=fmt(stock), before_mm=fmt(start), after_mm=fmt(finish))
+            if 'removal' in c:
+                _check(stock, c['removal'], name+' 指定去量')
+                record.update(controlled_removal=True)
+        if 'shoulder' in c:
+            prior[c['shoulder']] = outgoing[c['shoulder']]
         prior[name] = outgoing[name]
         records.append(record)
     for d in row['distances']:
