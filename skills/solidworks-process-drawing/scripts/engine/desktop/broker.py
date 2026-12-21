@@ -248,10 +248,12 @@ class Broker:
             w=s.get('worker')
             if w:
                 path=Path(w['folder'])/'result.json'
-                # Wait for process exit too: a result file is not permission to overlap workers.
-                if path.exists()and not self.n.matches(w['process']):self.worker_result(s,read(path))
-                elif not self.n.matches(w['process']):
-                    self.worker_result(s,dict(ok=False,startup=False,error='WORKER_EXITED_WITHOUT_RESULT'))
+                # The worker may publish its file immediately before exiting. Check once
+                # for exit first. A still-running worker must retain the session.
+                if not self.n.matches(w['process']):
+                    result = read(path) if path.is_file() else dict(
+                        ok=False, startup=False, error='WORKER_EXITED_WITHOUT_RESULT')
+                    self.worker_result(s, result)
                 else:
                     timeout=self.s['jobs'][w['job_id']]['timeout']if w.get('job_id')else self.c['probe_timeout_seconds']
                     if now-w['started']>timeout:
