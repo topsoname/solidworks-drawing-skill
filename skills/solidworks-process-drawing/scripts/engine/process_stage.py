@@ -313,7 +313,7 @@ def _deposits(row, result):
     return keys
 
 
-def stage(route, stage_id, before, after, *, same_frame, intermediate=()):
+def stage(route, stage_id, before, after, *, same_frame, intermediate=(), for_tap=None):
     """An evidence check only. Never turn a review result into manufacturing approval."""
     name = identifier(stage_id)
     plan = review(route)
@@ -325,6 +325,12 @@ def stage(route, stage_id, before, after, *, same_frame, intermediate=()):
     op = next(item for item in route['operations'] if item['id'] == name)
     result = verify_stage(route.get('planes'), op, row, before, after, same_frame=same_frame,
                           intermediate=intermediate)
+    if for_tap is not None and result['status'] == 'review_only':
+        from process_tap_pilot import link
+        try:
+            result = link(plan, row, route, result, for_tap)
+        except ValueError as exc:
+            result.update(status='hold', reason=str(exc))
     return dict(result, **supply)
 
 

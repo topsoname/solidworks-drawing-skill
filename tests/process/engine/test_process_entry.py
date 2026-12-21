@@ -66,6 +66,25 @@ class EntryPointTests(unittest.TestCase):
         self.assertEqual(self.run_cli(*args[:-1], 'bottom').returncode, 2)
         self.assertFalse(self.home.exists())
 
+    def test_look_ahead_at_the_next_tap_never_turns_the_drilling_into_a_tap(self):
+        from .test_process_tap_pilot import next_tap, blank_with_hole, plan, plate
+        files = []
+        for i, data in enumerate([next_tap(plan()), plate(), blank_with_hole()]):
+            f = self.work/f'pilot-{i}.json'
+            f.write_text(json.dumps(data), 'utf8')
+            files.append(str(f))
+        args = [files[0], 'A', *files[1:]]
+        result = self.run_cli('stage', *args, '--same-frame', '--for-tap', 'thread')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        proof = json.loads(result.stdout)
+        self.assertEqual(proof['tap_pilots']['holes']['h']['diameter_mm'], '9.74')
+        self.assertEqual(proof['control'], {'h': ['drill']})
+        self.assertFalse(proof['released'])
+        result = self.run_cli('views', *args, 'absent.SLDPRT', '--same-frame', '--for-tap', 'missing')
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(json.loads(result.stdout)['status'], 'hold')
+        self.assertFalse(self.home.exists())
+
     def test_two_body_review_requires_its_own_mode_and_two_solids(self):
         from .test_process_body_pair import fixture
         path = self.work/'pair.json'

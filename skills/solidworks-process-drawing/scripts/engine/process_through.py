@@ -70,8 +70,27 @@ def check_sequence(changes, controls, state):
             require(all(c['method'] != 'face' for c in changes), '端面加工与钻通行程需分序核实壁厚')
 
 
+def boundaries(mouth, wall):
+    """Model cylinder and its two real bounding circles, regardless of thread length."""
+    from process_edges import _center
+    entry = mouth['entry']
+    if 'drill_point' in wall:
+        stop = _center(wall, wall['drill_point']['station'])
+        return 'point_edges', [dict(mouth, is_point=False),
+                               dict(mouth, is_point=True, role='cone_start', form='drill_point',
+                                    center=stop, start=mouth['center'], stop=stop)]
+    if 'flat_bottom' in wall:
+        stop = _center(wall, wall['flat_bottom']['station'])
+        return 'seat_edges', [dict(mouth, is_floor=False),
+                              dict(mouth, is_floor=True, role='floor', center=stop)]
+    opposite = ('-' if entry[0] == '+' else '+') + entry[1]
+    stop = _center(wall, mouth['extent'][int(entry[0] == '-')])
+    return 'through_edges', [dict(mouth, is_exit=False),
+                             dict(mouth, entry=opposite, is_exit=True, role='exit', center=stop)]
+
+
 def bind(row, op, measured, directions, envelope):
-    from process_edges import _center, edge_plan
+    from process_edges import edge_plan
     result, targets, seats = {}, [], []
     specs = {s['feature']: s['breakthrough'] for s in op['steps'] if 'breakthrough' in s}
     names = list(specs)
@@ -87,19 +106,13 @@ def bind(row, op, measured, directions, envelope):
         mouths = edge_plan(dict(row, control={name: row['control'][name]}), measured, directions, envelope)
         require(len(mouths) == 1 and mouths[0]['role'] == 'mouth' and mouths[0]['sweep'] == 360,
                 f'{name} 需完整圆孔入口')
-        mouth = mouths[0]
+        kind, rims = boundaries(mouths[0], measured[name])
         if gauge and gauge['feature'] == name and 'seat' in gauge:
-            flat = measured[name].get('flat_bottom')
-            require(flat and name not in specs, '平底支承不能用钻通或锥底')
-            seats.extend([dict(mouth, is_floor=False),
-                          dict(mouth, is_floor=True, role='floor',
-                               center=_center(measured[name], flat['station']))])
-            continue
-        opposite = ('-' if entry[0] == '+' else '+') + entry[1]
-        at = extent[int(entry[0] == '-')]
-        targets.extend([dict(mouth, is_exit=False),
-                        dict(mouth, entry=opposite, role='exit', is_exit=True,
-                             center=_center(measured[name], at))])
+            require(kind == 'seat_edges' and name not in specs, '平底支承不能用钻通或锥底')
+            seats.extend(rims)
+        else:
+            require(kind == 'through_edges', '钻通需核实通孔两端')
+            targets.extend(rims)
     proof = {}
     if targets:
         proof['through_edges'] = targets
@@ -114,13 +127,16 @@ def bind(row, op, measured, directions, envelope):
 
 
 def terminal(edge):
+    if 'is_point' in edge:
+        return edge['is_point']
     return edge['is_floor'] if 'is_floor' in edge else edge['is_exit']
 
 
 def _record(targets, ids, adjacent, shape, model):
     from process_compare import geometry_signature
     from process_edges import matches
-    hits = [t for t in targets if matches(t, shape, adjacent)]
+    from process_depth import matches as cone
+    hits = [t for t in targets if (cone if t.get('is_point') else matches)(t, shape, adjacent)]
     if not hits:
         return
     require(len(hits) == 1, '同一实体圆边匹配多个孔')
@@ -160,7 +176,9 @@ def join(targets, model, displayed, role, scale):
         item = dict(feature=name, view=role, entry=entry, xy_mm=mouth['xy_mm'],
                     mouth_faces=a['faces'], mouth_center=a['center'], diameter_mm=a['diameter'],
                     shared_cylinder=True)
-        if 'is_floor' in t:
+        if 'is_point' in t:
+            item.update(cone_faces=b['faces'], cone_center=b['center'], depth_mm=round(length, 8))
+        elif 'is_floor' in t:
             item.update(floor_faces=b['faces'], floor_center=b['center'], depth_mm=round(length, 8))
         else:
             item.update(exit_faces=b['faces'], exit_center=b['center'], wall_mm=round(length, 8),

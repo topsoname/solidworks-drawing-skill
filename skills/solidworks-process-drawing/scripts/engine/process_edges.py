@@ -108,7 +108,7 @@ def _boundary(target, surface, other):
     kind, _, box = surface['code']
     if kind != 4001 or not _near([box[axis], box[axis+3]], [point[axis]]*2):
         return False
-    if 'is_exit' in target or 'is_floor' in target:
+    if 'is_exit' in target or 'is_floor' in target or 'is_point' in target:
         normal = surface.get('props')
         sign = 1 if target['entry'][0] == '+' else -1
         if not normal or _axis(normal) != axis or normal[axis]*sign <= 0:
@@ -313,7 +313,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         if ends and bevels:
             ends = ends + [pair[0] for pair in bevels.values()]
         refs = proof.get('plate_references', {}) if role == profile_role else {}
-        bore_ends = [t for k in ('through_edges', 'seat_edges') for t in proof.get(k, [])
+        bore_ends = [t for k in ('through_edges', 'seat_edges', 'point_edges') for t in proof.get(k, [])
                      if roles[t['feature']] == role]
         entrances = [t for t in bore_ends if not process_through.terminal(t)]
         cones = [t for t in proof.get('taper_edges', []) if role in (roles[t['feature']], profile_role)]
@@ -390,6 +390,10 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     require(len(seen) == len(wanted), '部分本序加工边样式未保存')
     require(set(found) == set(depth_targets), '未能在选定视图复核所有孔深终止边')
     result = {role: {} for role in views}
+    if 'tap_pilots' in proof:
+        from process_tap_pilot import readback as pilot_readback
+        for item in pilot_readback(proof['tap_pilots'], openings, found, roles):
+            result[item['view']].setdefault('tap_pilots', []).append(item)
     if position:
         from process_coordinates import on_paper as coordinate_readback
         result[coordinate_role]['hole_coordinates'] = coordinate_readback(

@@ -126,6 +126,7 @@ def execute(argv=None):
         p.add_argument('after', type=Path, metavar='AFTER.json')
         p.add_argument('--intermediate', action='append', type=Path, default=[], metavar='SCAN.json',
                        help='按工步顺序重复给出中间读回')
+        p.add_argument('--for-tap', metavar='NEXT_OP', help='用本序底孔核对紧接的攻丝工序，不创建螺纹')
         if action == 'views':
             p.add_argument('model', type=Path, metavar='STAGE.SLDPRT')
         p.add_argument('--same-frame', action='store_true', required=True,
@@ -229,7 +230,8 @@ def execute(argv=None):
         from process_stage import stage
         before, after = load(args.before), load(args.after)
         proof = stage(load(args.route, exact=True), args.stage, before, after,
-                      same_frame=args.same_frame, intermediate=[load(p) for p in args.intermediate])
+                      same_frame=args.same_frame, intermediate=[load(p) for p in args.intermediate],
+                      for_tap=args.for_tap)
         if cmd == 'stage' or proof['status'] == 'hold':
             return emit(proof)
         from desktop_tasks import run_task

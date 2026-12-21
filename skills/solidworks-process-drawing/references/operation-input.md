@@ -462,6 +462,18 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
 - `inspection` 只转录给定检验记录。核对孔名、规格、公差带和检验依据。小径 `minor` 可给量具 `instrument` 和已按本件判定要求整理的读数范围 `range`，或分别给光滑塞规判定。螺纹 `thread` 单独给螺纹塞规判定。两种塞规均用 `instrument`、`go_conforms` 和 `no_go_conforms`，其中布尔量分别表示通端、止端是否符合各自的适用判据。不能以止端进了几扣、钻头规格或三针读数替代两端判定。
 - 在 `changes[].tap_diameters.unverified` 分开列出缺少的小径和螺纹检验。上例只有小径记录，仍缺 `thread`。读数越界、资料错配或已给判定未确认符合时暂停。小径读数不替换工序要求，螺纹塞规记录也不换算成实测直径。不据此放行或自动增加尺寸标注。
 
+### 由本序底孔核对下一道攻丝
+
+```bat
+process.cmd stage route.json drill-A stock.json drilled.json --same-frame --for-tap tap-B
+process.cmd views route.json drill-A stock.json drilled.json drilled.SLDPRT --same-frame --for-tap tap-B
+```
+
+- 只有指定 `--for-tap` 时才向后核对。上例 `drill-A` 对应模型 `drilled.SLDPRT`。紧接着的 `tap-B` 为独立攻丝工序，每个待攻孔均须在本序加工过，且有 `tap_diameters`。两序按同名孔、实际轴线、进刀端和前后状态核对。遗漏、错配或超限会暂停这次联查。省略参数时仍可独立核实钻孔。
+- `tap_pilots.holes` 按孔列出模型底孔、工序范围、工具允许范围及两端余量。通孔的 `entry_evidence` 为 `route_only` 时，表示入刀方向来自路线，不能据贯穿柱面认定实际从哪端钻入。`record` 表示另有对应孔记录。有切削丝锥行程时同时列出 `planned_tip_window` 和 `model_tip_window`。模型仅为几何复核，不能据单件厚度放宽计划的行程区间。
+- 生成工作图时核实进刀视图的可见孔口与实体终止圆边共用同一段孔壁。盲孔还要在侧视核对平底或锥面起始圆与实测深度。锥底孔的 `cone_start` 是全直径段的终点。已通过钻通越程或平底孔测量检查的边可复用，不能重复计数。视图中仍然只有当前的实体与当前加工边。
+- `pilot_only` 不能证明后序已攻丝、已检验或已获准加工。攻后的小径、牙深和螺纹塞规记录仍须在对应工序核实。
+
 ### 钻套引偏
 
 每个 `drill` 或 `ream` 工步可单独给 `guide`，如上例。钻头和铰刀分步读取。四个区间均用 mm，`bushing_id` 为导向套内径，`guided_diameter` 为实际受导向的刀具部位直径，`bearing_length` 为有效导向长，`stand_off` 为导向出口与工件入口之间的轴向距离。不能用公称孔径推定刀具实测尺寸。通孔需有当前前后端的距离依据，盲孔只计完整直径段。
