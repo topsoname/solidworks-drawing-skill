@@ -196,6 +196,10 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(item['requirement']['lower']['rule'], '16_percent')
                     self.assertFalse(item['copy_checked'])
                 elif row['id'] == 'tap-H':
+                    diameters = row['changes'][0]['tap_diameters']
+                    self.assertEqual(diameters['pilot'], ['9.7', '9.8'])
+                    self.assertEqual(diameters['unverified'], ['thread'])
+                    self.assertEqual(row['outgoing']['h']['thread']['minor_diameter'], ['9.67', '9.88'])
                     travel = row['changes'][0]['tap_travel']
                     self.assertEqual(travel['tip_window'], ['10.5', '11.2'])
                     self.assertEqual(travel['remaining'], ['0.8', '2'])

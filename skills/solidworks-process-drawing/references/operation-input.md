@@ -38,7 +38,7 @@
 | `ream`、`bore`、`grind_id` | 同侧全长改径，给 `entry`、`diameter`、`max_offset`。仅镗孔支持在计划中给出纠偏后的 `xy`。铰孔不能凭直径达标认定位置合格 |
 | `taper_bore` | 贯通内锥，分别给大端 `entry`、小端 `exit`、两端直径 `large_diameter` 与 `small_diameter`、角度 `angle` 和 `max_offset` |
 | `turn`、`grind_od` | 外圆全长减径，给 `diameter`、`max_offset`。来料外圆用 `kind: shaft`、直径区间 `diameter`、轴线 `axis` 与中心 `xy` |
-| `tap` | 已有底孔，单独给 `entry`、规格 `size`、`end`。只有 `partial` 给有效牙深 `depth`。可用 `tap_travel` 单查刀端行程。不从规格估算或批准底孔直径 |
+| `tap` | 已有底孔，单独给 `entry`、规格 `size`、`end`。只有 `partial` 给有效牙深 `depth`。可用 `tap_travel` 查切削刀端行程，`tap_diameters` 查攻前底孔和攻后小径。不从规格估算或批准底孔直径 |
 | `counterbore` | 已有底孔，给 `entry`、`diameter`、`depth`。不同起算面或与螺纹相交需另核实 |
 | `coat` | 在单个完整外圆或单层直通内孔上均匀涂覆，给单侧径向厚度 `thickness`，可另给涂后 `diameter` 要求 |
 | `keyseat` 孔内槽 | 新槽的 `bore` 为已有通孔名，`direction` 为径向如 `+Y`，`width` 为槽宽，`across_bore` 从槽底量至对侧孔壁。后续改径时重算跨孔尺寸 |
@@ -424,6 +424,17 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
     "steps": [{
       "method":"tap", "feature":"h", "entry":"top",
       "size":"M11×1.25", "end":"partial", "depth":[7,8],
+      "tap_diameters":{
+        "mode":"cut", "tool":"T7", "material":"试料甲",
+        "thread_size":"M11×1.25", "thread_class":"6H",
+        "basis":"本次模拟试切允许的实际底孔范围", "pilot_limits":[9.7,9.85],
+        "minor_basis":"本次模拟工序卡的小径控制范围", "minor_limits":[9.67,9.88],
+        "inspection":{
+          "feature":"h", "thread_size":"M11×1.25", "thread_class":"6H",
+          "basis":"仅有小径的模拟检验记录",
+          "minor":{"instrument":"检具甲","range":[9.76,9.81]}
+        }
+      },
       "tap_travel":{
         "tool":"T7", "basis":"试算给定的轴向尺寸", "thread_size":"M11×1.25",
         "application":"partial_only", "lead_in":[3.1,3.3], "projection":[0.1,0.2],
@@ -439,6 +450,17 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
 - 盲底孔以完整圆柱终点为界，不利用钻尖锥体。若示例底孔深度为 12 至 12.5，刀端离圆柱终点还剩 0.8 至 2，完整牙型终点在入口后 7 至 8。对通底孔，需有已核实的壁厚和背面至障碍的可用范围 `clear_below`。两种情况都给正的最小净距 `min_gap`。
 - 只有攻通时给 `min_full_exit`，表示第一个完整牙型至少需要越出背面多少。厚件限制最浅行程，薄件限制最深行程。按已选刀具和工况给出，不从公称规格推算。
 - `changes[].tap_travel.tip_window` 是满足上述轴向条件的刀端区间。给出包含过冲的实际最深位置范围 `tip_from_entry` 时，另核对两端，输出 `full_from_entry` 与 `remaining`。前者为按刀端位置推得的完整牙型起始刃所在位置。它可以在工件外。后者为至限制位置的剩余距离。缺实际范围时仅给 `window_only`。行程数据不进入零件尺寸和深度链，不证明排屑、刀柄避让、牙型质量或程序可执行性。
+
+### 攻丝前后直径和检验记录
+
+上例 `tap_diameters` 独立于 `tap_travel`。给定值用于测试，不能代替实际工具资料和工件要求。
+
+- `mode` 取切削 `cut` 或挤压 `form`。在 `basis` 中写明与刀具、材料和工况匹配的依据及版本。用 `pilot_limits` 表示该条件下允许的实际底孔范围。程序核对攻丝前最后一道加工得到的孔径，输出上下两端各自的直径余量 `lower_margin` 和 `upper_margin`。钻头公称尺寸、推荐中心值或计算近似值均不能替代有依据的成孔上下限。
+- `thread_size` 与攻丝工步一致，`thread_class` 为工件内螺纹公差带。普通公制螺纹可给 M 及直径、螺距和单独的内螺纹公差带。已在规格内给出公差带时两处须一致。只做标记和数值矛盾检查，不查表推算极限，也不判断所有系列代号是否合法。其他系列按同一规格标识匹配，直径仍用 mm。
+- `minor_limits` 是攻后小径的独立要求，在 `minor_basis` 给出依据。切削前底孔可能大于小径上限，或挤压前底孔可能不大于小径下限时，先核实工况和数值。通过只说明未发现这些矛盾。挤压后实际小径还受材料流动等影响。不能按切削丝锥的轴向行程核实挤压成形。两种检查一起使用时须为同一支切削丝锥。
+- 攻丝后的孔保留 `diameter` 追溯攻前底孔，尺寸链禁止把它当成牙顶小径。引用攻前光孔用 `["incoming","h","diameter"]`，前提是该序开始时已有光孔。攻后用 `["outgoing","h","thread_minor_diameter"]` 读取独立小径要求。上例两者为 9.7 至 9.8 和 9.67 至 9.88。没有给小径要求时暂停该尺寸链。同序钻孔再攻丝时，底孔范围见攻丝工步的 `tap_diameters.pilot`。
+- `inspection` 只转录给定检验记录。核对孔名、规格、公差带和检验依据。小径 `minor` 可给量具 `instrument` 和已按本件判定要求整理的读数范围 `range`，或分别给光滑塞规判定。螺纹 `thread` 单独给螺纹塞规判定。两种塞规均用 `instrument`、`go_conforms` 和 `no_go_conforms`，其中布尔量分别表示通端、止端是否符合各自的适用判据。不能以止端进了几扣、钻头规格或三针读数替代两端判定。
+- 在 `changes[].tap_diameters.unverified` 分开列出缺少的小径和螺纹检验。上例只有小径记录，仍缺 `thread`。读数越界、资料错配或已给判定未确认符合时暂停。小径读数不替换工序要求，螺纹塞规记录也不换算成实测直径。不据此放行或自动增加尺寸标注。
 
 ### 钻套引偏
 
@@ -457,7 +479,7 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
 - `pins` 形如 `{"round":"a","diamond":"b","relief":[1,0]}`。`relief` 为销头减窄的方向。基本输入只核对共面孔的名义让位方向。给出 `fit` 后还核对以下间隙。
 - `restraint` 含 `required` 和 `contacts`。前者从 `Tx Ty Tz Rx Ry Rz` 选本序必需限制的分量。后者按实际独立定位接触给出 `{"on":"base","at":[10,5,0],"normal":[0,0,1]}`。位置和法向采用相同工件坐标系。仅在刚体、接触保持闭合、无摩擦的理想条件下判断。重复约束提示依赖关系，不能单靠点数断定夹紧充分。浮动元件先换算等效约束，辅助支承不代替定位。
 - `chains` 按名称保存本序的尺寸链。沿用 `chain` 输入，还可用 `bind` 从本序来料或出料提取区间。例如在上述 OP10 中加入 `"chains":{"removal":{"terms":[["a",1],["b",-1]],"bind":{"a":["incoming","top","size"],"b":["outgoing","top","size"]},"target":[0.88,1.12]}}`，改动任何一侧的尺寸都会重算去料区间。方向和系数须由测量关系确定。
-- `bind` 依次给出阶段 `incoming` 或 `outgoing`、要素名、测量量。支持 `size`、`diameter`、`depth`、`thread_depth`、`counterbore_depth`、`counterbore_diameter`、`width`、`across_bore`、`across_shaft` 和 `axis_to_floor`。同一测量在链内复用同名。外部给定量另放入 `ranges`，禁止手填覆盖已引用的区间。不要把已由其他环推得的结果再作为独立误差相加。
+- `bind` 依次给出阶段 `incoming` 或 `outgoing`、要素名、测量量。支持 `size`、`diameter`、`depth`、`thread_depth`、`thread_minor_diameter`、`counterbore_depth`、`counterbore_diameter`、`width`、`across_bore`、`across_shaft` 和 `axis_to_floor`。同一测量在链内复用同名。外部给定量另放入 `ranges`，禁止手填覆盖已引用的区间。不要把已由其他环推得的结果再作为独立误差相加。
 
 ### 直通底孔锥镗与内锥测量
 

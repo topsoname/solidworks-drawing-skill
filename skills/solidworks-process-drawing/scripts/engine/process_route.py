@@ -354,8 +354,10 @@ def _check_chain(spec, before, after):
         features = before if phase == 'incoming' else after
         require(key in features, f'{name} 引用了该阶段没有的要素 {key}')
         obj = features[key]
-        if measure in ('thread_depth', 'counterbore_depth', 'counterbore_diameter'):
-            layer, field = measure.split('_')
+        require(measure != 'diameter' or 'thread' not in obj,
+                f'{name} 在攻后仍指向底孔，请明确引用攻前状态或 thread_minor_diameter')
+        if measure in ('thread_depth', 'thread_minor_diameter', 'counterbore_depth', 'counterbore_diameter'):
+            layer, field = measure.split('_', 1)
             value = obj.get(layer, {}).get(field)
         else:
             require(measure in ('size', 'diameter', 'depth', 'width', 'across_bore',
@@ -428,7 +430,7 @@ def _operation(before, op, planes):
     for i, step in enumerate(op['steps'], 1):
         try:
             require(isinstance(step, dict), '工步需要对象')
-            cut = {k: v for k, v in step.items() if k not in ('guide', 'breakthrough', 'tap_travel')}
+            cut = {k: v for k, v in step.items() if k not in ('guide', 'breakthrough', 'tap_travel', 'tap_diameters')}
             if tapered:
                 from process_taper import cut as cut_taper
                 extra = cut_taper(state, cut, planes, _distances(state, planes))
@@ -440,6 +442,14 @@ def _operation(before, op, planes):
                 hole = state[step['feature']]
                 span = _distances(state, planes).get(hole['entry'])
                 extra['tap_travel'] = check_tap(step['tap_travel'], hole, span)
+            if 'tap_diameters' in step:
+                from process_tap_diameters import check as check_tap_diameters
+                require(step['method'] == 'tap', '攻前底孔与攻后小径核对只用于攻丝工步')
+                name = step['feature']
+                limits = check_tap_diameters(step['tap_diameters'], name, state[name], extra.get('tap_travel'))
+                state[name]['thread'].update(mode=limits['mode'], thread_class=limits['thread_class'],
+                                             minor_diameter=limits['minor_limits'][:])
+                extra['tap_diameters'] = limits
             if 'breakthrough' in step:
                 from process_through import check as check_through
                 require(step['method'] == 'drill', '越程核对只适用于钻孔工步')
