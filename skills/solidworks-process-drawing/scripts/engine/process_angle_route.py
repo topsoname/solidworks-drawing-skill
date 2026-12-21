@@ -60,7 +60,7 @@ def _cut(stock, step):
     kind = METHODS[method]
     extra = {'bore': ('diameter', 'end', 'across', 'along'), 'corners': ('radius',),
              'notch': ('radius', 'across')}
-    fields(step, ('method', 'feature', 'entry', *extra[kind]))
+    fields(step, ('method', 'feature', 'entry', *extra[kind]), ('guide',) if kind == 'bore' else ())
     entry = identifier(step['entry'])
     legs = stock['legs']
     found = [z for z, v in legs.items() if entry in (v['inner'], v['outer'])]
@@ -165,6 +165,9 @@ def operation(before, op):
         require(op['highlight'] == 'red_thick', '加工边显示方式无效')
         display['highlight'] = op['highlight']
     step_info = dict(feature=name, method=step['method'], result=cut)
+    if 'guide' in step:
+        from process_angle_guide import guidance
+        step_info['guide'] = guidance(step['guide'], cut, blank)
     return dict(id=op['id'], profile='angle', fixture=fixture, incoming=before, outgoing=state,
                 control={name: [step['method']]}, context_only=list(before), changes=[step_info],
                 locate=locate, clamp=clamp, inspect_from=inspect, groups=[], chains={}, depths={}, **display)

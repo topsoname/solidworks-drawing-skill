@@ -83,7 +83,7 @@ def _match(state, report):
     return info, measured, shape, patches
 
 
-def verify(row, before, after, same_frame):
+def verify(row, before, after, same_frame, op):
     require(same_frame is True, '需先确认角形料前后模型使用相同坐标系和单位')
     a, old, prior, _ = _match(row['incoming'], before)
     b, new, shape, patches = _match(row['outgoing'], after)
@@ -96,6 +96,11 @@ def verify(row, before, after, same_frame):
     require(set(additions) == {spec['axis']+'.'+spec['form']}, '实体变化与本序加工不一致')
     step = dict(new[name], method=change['method'], method_source='route', feature=name,
                 side_area_mm2=shape['side_area_mm2'])
+    if 'guide' in change:
+        from process_angle_guide import guidance
+        key, = [k for k, v in row['incoming'].items() if v['kind'] == 'angle']
+        step['guide'] = guidance(op['steps'][0]['guide'], spec, row['incoming'][key],
+                                 measured=new[key], hole=new[name])
     result = dict(status='review_only', geometry=dict(before=a, after=b, actual=[step], issues=[]),
                   incoming=old, outgoing=new, view_from={name: spec['normal']})
     for label in ('profile', 'fixture', 'control', 'changes', 'locate', 'clamp', 'inspect_from',
