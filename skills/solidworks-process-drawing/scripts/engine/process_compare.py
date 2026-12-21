@@ -416,6 +416,10 @@ def _compare(before, after, *, same_frame, deposits, corrections=None, panels=Fa
         ring = compare_rings(before, after, result)
         if ring is not None:
             return ring
+        from process_fork import compare as compare_forks
+        fork = compare_forks(before, after, result)
+        if fork is not None:
+            return fork
         from process_angle import compare as compare_angles
         angle = compare_angles(before, after, result)
         if angle is not None:

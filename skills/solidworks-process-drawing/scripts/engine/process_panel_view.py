@@ -181,7 +181,10 @@ def readback(api, views, proof, roles, scan):
     """Account for the rim, bottom and side projections even when no edge is colored."""
     from process_edges import _attributes, _display, _faces, matches
     from turret_scan import _geometry, _projector
-    if 'angle_views' in proof:
+    if 'fork_views' in proof:
+        from process_fork_view import measure
+        family = 'fork'
+    elif 'angle_views' in proof:
         from process_angle_view import measure
         family = 'angle'
     else:

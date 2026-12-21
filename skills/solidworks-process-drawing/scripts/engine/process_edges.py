@@ -269,7 +269,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     if 'ring_views' in proof:
         from process_ring_view import readback as ring_readback
         return ring_readback(api, views, proof, roles, scan)
-    if 'panel_views' in proof or 'angle_views' in proof:
+    if any(k in proof for k in ('panel_views', 'angle_views', 'fork_views')):
         from process_panel_view import readback as panel_readback
         return panel_readback(api, views, proof, roles, scan)
     outlines = proof.get('outline_plan', [])

@@ -4,6 +4,7 @@
 
 | 审图时容易漏看的地方 | 核对方法 | 原资料 |
 |---|---|---|
+| 叉形件套用成品孔高或把空槽算作孔壁 | 分开两侧耳板和本序可见孔口，保留夹持部分。铣底后同时复核底孔缩短量和已有耳孔相对新底面的高度。孔心同轴也核实孔壁所属的两片材料 | [MIT 摇臂题图](https://web.mit.edu/2.810/www/files/homeworks/2015_homeworks/hw3-machining-2015.pdf#page=5) · [分次装夹示意及工序](https://web.mit.edu/2.810/www/files/homeworks/2015_homeworks/sol/hw3-machining-solutions-2015-v2.pdf#page=10) |
 | 将圆环上对穿投影当做一次钻两壁，或用平板厚度推算钻入量 | 用分度顺序和工位模型分开两侧。按实际内圆与全径刃口的交点算切出，核实钻尖、另一侧内壁和心轴。模型包围盒只作粗筛 | [分度钻模题解与图](https://msbte.engg-info.website/sites/default/files/New%20fldr1/22565-2019-Winter-model-answer-paper%5BMsbte%20study%20resources%5D.pdf#page=12) · [径向孔后盖夹具](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111592822.pdf#page=36) · [面范围的精度限制](https://help.solidworks.com/2021/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFace2~GetBox.html) |
 | 把钻套端面排屑距离、刀具引偏与圆根避让混为一项 | 分开查轴向排屑空间、直径配合和端缘到实体的净距。接近内根时按圆弧和实体端缘核实最近点。只量两平面可能漏掉更近的圆根 | [钻套选用与排屑](https://www.carrlane.com/engineering-resources/technical-information/design-standards-engineering-information/understanding-standard-drill-bushing-types) · [安装资料](https://www.carrlane.com/engineering-resources/technical-information/manual-workholding/drill-bushings/installation-and-technical-data) · [面上最近点](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFace2~GetClosestPointOn.html) |
 | 挤压角材只按外廓和壁厚判定孔边留量 | 先核对来料截面。内根过渡占用两翼的可用直面，孔边要量到实际切点。行业设计建议只用于识别风险，具体半径仍取经确认的来料要求 | [美国铝挤压协会的型材设计建议](https://aec.org/extrusion-design-tips) · [型材适用标准](source-review.md) |
@@ -61,6 +62,6 @@
 
 ## 如何复核改动
 
-本模块覆盖工序状态、单台阶凸台、贯通直槽、四角同半径的矩形型腔、主轴方向上的简单圆柱及平面、直肩阶梯轴及带单一原有直通孔的同轴轴套、具有完整台肩与独立原生孔记录的单层平底沉孔、平底盲孔、普通孔向导整圆锥底盲孔和单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
+本模块覆盖工序状态、圆端双耳件、圆环径向孔、直角型材、单台阶凸台、贯通直槽、四角同半径的矩形型腔、主轴方向上的简单圆柱及平面、直肩阶梯轴及带单一原有直通孔的同轴轴套、具有完整台肩与独立原生孔记录的单层平底沉孔、平底盲孔、普通孔向导整圆锥底盲孔和单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
 
 在仓库根目录分两个进程执行 `python -m unittest discover -s tests` 和 `python -m unittest discover -s tests/process`。前者验证设计，后者验证工艺副本及新增检查。程序复核见 [工序测试](../../../tests/process/engine)。

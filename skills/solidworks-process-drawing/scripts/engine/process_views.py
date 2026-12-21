@@ -113,6 +113,16 @@ def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None,
                     '环件需要本序径向孔正视和环形端面投影')
             horizontal = ['F']
             vertical = ['U', 'F']
+        if shape.get('section') == 'fork':
+            body, = [v for v in measured.values() if v.get('kind') == 'fork_stock']
+            require(entry == 'F', '叉形件需要本序进刀面正视')
+            # From either lug, look at the open slot from above, even with
+            # the job rotated to put the deck below or to the left on paper.
+            open_side = roles[body['height_axis']]
+            if open_side == 'D':
+                vertical = ['F', 'D']
+            elif open_side == 'L':
+                horizontal = ['F', 'L']
         if shape.get('section') == 'angle':
             from process_angle_view import profile_role
             kept = {'F', entry, profile_role(shape['width_axis'], axes)}
@@ -211,7 +221,7 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
                f'{k} 装夹后的投影对齐位置不符')
     evidence = ('edge_plan', 'index_edges', 'profile_edges', 'plate_references',
                 'through_edges', 'seat_edges', 'coordinate_edges', 'taper_edges', 'panel_views', 'angle_views',
-                'ring_views')
+                'ring_views', 'fork_views')
     if any(k in proof for k in evidence) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view
@@ -230,6 +240,7 @@ def build(api, req):
     source = Path(req['part']).resolve(strict=True)
     stage = req['stage']
     proof = req['operation']
+    require(proof.get('profile') != 'fork' or proof.get('fork_views'), '缺少叉形件孔口、板厚及台面投影依据')
     require(proof.get('profile') != 'ring' or proof.get('ring_views'), '缺少径向孔的相贯边证据')
     require(proof.get('profile') != 'angle' or proof.get('angle_views'), '缺少角形料的加工和截面依据')
     require(proof.get('profile') != 'panel' or proof.get('panel_views'), '缺少铣削轮廓投影依据')
