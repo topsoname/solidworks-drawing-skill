@@ -148,7 +148,7 @@ def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None,
     def occupied(order, sizes, d):
         return sum(sizes[key] for key in order)/d + 80*(len(order)-1)
 
-    denominator = next((d for d in (.2, .4, .5, 1., 2., 2.5, 4., 5., 10., 20., 50., 100.)
+    denominator = next((d for d in (.02, .05, .1, .2, .4, .5, 1., 2., 2.5, 4., 5., 10., 20., 50., 100.)
                         if occupied(horizontal, widths, d) <= 1060
                         and occupied(vertical, heights, d) <= 620), None)
     require(denominator is not None, '当前纸幅无法放下投影')
@@ -175,10 +175,32 @@ def _orientation(key, matrix, basis=None):
     orientation(key, matrix, basis or frames()[key])
 
 
-def _align(api, doc, scan, views, plan):
+def _model_range(bodies):
+    """Use native extrema, in part coordinates. Face boxes can include support geometry."""
+    require(bodies, '缺少可用于排版的实体')
+    points = []
+    for body in bodies:
+        witnesses = []
+        low, high = [], []
+        for i in range(3):
+            for sign, dest in [(-1, low), (1, high)]:
+                direction = [float(sign if i == j else 0) for j in range(3)]
+                values = body.GetExtremePoint(*direction)
+                require(isinstance(values, (tuple, list)) and len(values) == 4 and values[0],
+                        '无法读回实体极点')
+                point = values[1:]
+                require(all(type(x) in (int, float) and isfinite(x) for x in point), '实体极点坐标无效')
+                dest.append(point[i])
+                witnesses.append(point)
+        require(all(low[k] < high[k] and all(low[k]-1e-9 <= p[k] <= high[k]+1e-9
+                    for p in witnesses) for k in range(3)), '实体六向极点相互矛盾')
+        points.extend((low, high))
+    limits = [[min(axis), max(axis)] for axis in zip(*points)]
+    return [round((b-a)*1000, 8) for a, b in limits], [(a+b)/2 for a, b in limits]
+
+
+def _align(api, doc, center, views, plan):
     """Use only the new drawing views. No change to model orientations."""
-    center = [(min(f['code'][2][j] for f in scan.faces)
-               + max(f['code'][2][j+3] for f in scan.faces))/2000. for j in range(3)]
     changed = False
     for key, view in views.items():
         angle = correction(view.ModelToViewTransform.ArrayData, plan['basis'][key])
@@ -195,7 +217,6 @@ def _align(api, doc, scan, views, plan):
         if max(abs(x-px), abs(y-py)) > .001:
             ox, oy = view.Position[:2]
             view.Position = api.vec([ox+(x-px)/1000., oy+(y-py)/1000.])
-    return center
 
 
 def _readback(api, doc, model, config, names, title, plan, center, proof):
@@ -277,14 +298,15 @@ def build(api, req):
             ensure(not issues and opening_signature(scan.wizards, physical['holes'])
                    == proof['geometry']['after']['opening_signature'], '原生孔口与本序读回不一致')
             setup = proof['fixture'].get('setup_view')
-            plan = view_plan(scan.span, proof['view_from'], setup, proof['outgoing'],
+            span, center = _model_range(model.GetBodies2(0, False))
+            plan = view_plan(span, proof['view_from'], setup, proof['outgoing'],
                              proof.get('depth_views'), proof.get('slab'))
             keys = plan['model_views']
-            native = dict(denominator=plan['denominator'],
+            native = dict(denominator=plan['denominator'], model_center=center,
                           centers={key: plan['centers'][k] for k, key in keys.items()})
             doc, made = layout(vars(api), model, scan, created, drawing_plan=native, sheet_name=title)
             views = {k: made[key] for k, key in keys.items()}
-            center = _align(api, doc, scan, views, plan)
+            _align(api, doc, center, views, plan)
             # Only the new drawing's settings. swDisplayOrigins=6, swHIDDEN_GREYED=1.
             doc.SetUserPreferenceToggle(6, False)
             for view in views.values():
@@ -334,6 +356,7 @@ def build(api, req):
     ensure(digest(part) == digest(source) == req['expected'], '工序模型内容改变')
     return dict(stage=stage, model_digest=req['expected'], config=scan.config, operation=proof,
                 drawing=str(drawing), model=str(part), views=first,
+                span_mm=span, center_mm=[round(x*1000, 8) for x in center],
                 feature_views=plan['feature_views'], model_views=keys, basis=plan['basis'],
                 depth_targets=plan['depth_targets'],
                 status='unannotated', reopened=True, relocated=True, released=False)

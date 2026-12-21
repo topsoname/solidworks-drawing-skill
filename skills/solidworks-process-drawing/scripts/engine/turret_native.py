@@ -77,8 +77,10 @@ def layout(api,part,scan,created,*,drawing_plan=None,sheet_name='刀塔箱'):
             require(not m.Extension.GetUserPreferenceToggle(preference,0),'模板仍启用了自动插入标注')
     sheet.SetScale(1.,ratio,True,True)
     require(len(m.GetSheetNames)==1 and sheet.GetName==sheet_name,'不是本件单张图')
-    center=[(min(f['code'][2][j]for f in scan.faces)+max(f['code'][2][j+3]for f in scan.faces))/2000.
-            for j in range(3)]
+    center=layout.get('model_center')
+    if center is None:
+        center=[(min(f['code'][2][j]for f in scan.faces)+max(f['code'][2][j+3]for f in scan.faces))/2000.
+                for j in range(3)]
     result={}
     for k,(x,y) in layout['centers'].items():
         m.ClearSelection2(True)

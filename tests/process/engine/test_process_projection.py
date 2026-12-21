@@ -1,11 +1,12 @@
 """Read a setup as seen on the machine, with the actual entry end facing the reader."""
 import math
 from itertools import product
+from types import SimpleNamespace
 from unittest import TestCase
 
 from process_projection import DIRECTIONS, correction, frames, vector
 from process_route import review
-from process_views import view_plan, _orientation
+from process_views import view_plan, _model_range, _orientation
 from .test_process_stage import sleeve
 
 
@@ -14,6 +15,33 @@ def matrix(frame):
 
 
 class SetupViewTests(TestCase):
+    def test_magnification_respects_complete_view_set(self):
+        for length, d in [(5.4, .02), (8, .05), (13.5, .05), (14, .1), (26, .1), (27, .1), (27.1, .2)]:
+            plan = view_plan([length]*3)
+            self.assertEqual(plan['denominator'], d)
+            positions = plan['centers']
+            self.assertAlmostEqual(positions['F'][0]-positions['R'][0], length/d+80)
+            self.assertAlmostEqual(positions['F'][1]-positions['U'][1], length/d+80)
+        self.assertEqual(view_plan([26]*3, dict(k='-Y'))['denominator'], .2)
+
+    def test_extrema_use_real_solid_and_support_multiple_bodies(self):
+        def body(a, b):
+            def extreme(x, y, z):
+                direction = (x, y, z)
+                point = b if 1 in direction else a
+                return (True, *point)
+            return SimpleNamespace(GetExtremePoint=extreme)
+        first = body([-.01, 0, .02], [.07, .08, .04])
+        second = body([.02, .01, -.04], [.05, .1, -.02])
+        span, center = _model_range([first, second])
+        self.assertEqual(span, [80., 100., 80.])
+        for actual, expected in zip(center, [.03, .05, 0]):
+            self.assertAlmostEqual(actual, expected)
+        for bad in [[], [body([.02]*3, [.01]*3)], [body([0]*3, [float('nan')]*3)],
+                    [SimpleNamespace(GetExtremePoint=lambda *args: False)]]:
+            with self.assertRaises(ValueError):
+                _model_range(bad)
+
     def test_all_24_mounts_preserve_handedness_and_actual_end(self):
         seen = set()
         for front, up in product(DIRECTIONS, repeat=2):
