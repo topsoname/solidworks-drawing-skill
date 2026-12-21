@@ -4,7 +4,8 @@ from pathlib import Path
 from uuid import uuid4
 import json
 from deliver_turret import invoke, LEASE, POOL, ROOT
-from drawing_delivery import ensure
+from drawing_delivery import DeliveryError, ensure
+from time import sleep
 from drawing_copies import digest
 from turret_cli import _read, _write_new, _acquire, _close
 
@@ -13,14 +14,46 @@ from turret_cli import _read, _write_new, _acquire, _close
 def owned_session():
     timing={}
     owner, lease=_acquire(timing)
+    failure=None
     try:
         yield owner
+    except Exception as exc:
+        failure=exc
+        raise
     finally:
-        current=_read(LEASE)
-        if current.get("owner")==owner and current.get("lease_id")==lease.get("lease_id"):
-            result=_close(lease,timing)
-            ensure(result.get('lease_state')=='released' or result.get('state')=='closed',
-                   '会话仍在运行，保留本次现场')
+        try:
+            current=_read(LEASE)
+            if current.get("owner")==owner and current.get("lease_id")==lease.get("lease_id"):
+                result=_close(lease,timing)
+                ensure(result.get('lease_state')=='released' or result.get('state')=='closed',
+                       '会话仍在运行，保留本次现场')
+        except (DeliveryError, OSError) as exc:
+            if failure is None:
+                raise
+            raise DeliveryError(f'作业出错 {failure}。收尾时 {exc}') from failure
+
+
+def _await_job(status, owner):
+    """Poll the acknowledged job ID. Never retry a submission on a transport error."""
+    job = status.get('id')
+    ensure(isinstance(job, str) and job, '调度器未返回作业号，请先核对原作业')
+    retries = 0
+    while status.get('state') in ('running', 'busy', 'queued', 'checking'):
+        try:
+            ensure(_read(LEASE)['owner'] == owner, '原作业租约已变更')
+            result = invoke('job', '--lease', LEASE, '--job-id', job, '--wait', 90)
+        except (DeliveryError, PermissionError, TimeoutError) as exc:
+            if retries >= 3 or (isinstance(exc, DeliveryError) and not any(
+                    msg in str(exc) for msg in ('Broker response timeout', 'Permission denied',
+                                                'WinError 32', 'WinError 5', 'Errno 13'))):
+                raise
+            retries += 1
+            sleep(.25*retries)
+            continue
+        ensure(result.get('id') == job, '调度器返回另一作业，保留原作业现场')
+        retries = 0
+        status = result
+    return status
 
 
 def run_task(action, *, owner=None, **request):
@@ -44,9 +77,8 @@ def run_task(action, *, owner=None, **request):
         owned[payload]=_write_new(payload,dict(source=str(ROOT),program=name))
         finished=False
         status=invoke("run","--lease",LEASE,"--script",bridge,"--payload",payload,
-                      "--timeout",1800,"--wait",180)
-        while status.get("state") in ("running","busy","queued","checking"):
-            status=invoke("job","--lease",LEASE,"--job-id",status["id"],"--wait",90)
+                      "--timeout",1800)
+        status=_await_job(status,owner)
         finished=status.get("state") in ("succeeded","failed","cancelled")
         ensure(status.get("state")=="succeeded",f"本机任务未完成，请查阅 {POOL/'task-err.txt'}")
         lines=(POOL/'task-out.txt').read_text("utf-8-sig").splitlines()
