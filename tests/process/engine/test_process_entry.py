@@ -376,6 +376,18 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(result['table']['expected_deviations_um'], ['-12.5', '12.5'])
                 self.assertTrue(result['table']['table_values_verified'])
                 self.assertNotIn('gap_um', result)
+            elif result['method'] == 'limits' and 'thermal' in data:
+                self.assertEqual(result['gap_um'], ['60', '80'])
+                self.assertEqual(result['thermal']['gap_um'], ['20.086', '40.108'])
+                self.assertEqual(result['thermal']['upper_margin_mm'], '0.000892')
+                data['thermal']['target_mm'][1] = .04
+                f.write_text(json.dumps(data), encoding='utf8')
+                blocked = self.run_cli(name, str(f))
+                self.assertEqual(blocked.returncode, 3)
+                rejected = json.loads(blocked.stdout)
+                self.assertEqual(rejected['thermal']['upper_margin_mm'], '-0.000108')
+                self.assertIn('指定温度', rejected['reason'])
+                self.assertEqual(rejected['status'], 'hold')
             elif result['method'] == 'limits':
                 self.assertEqual(result['gap_um'], ['19', '60'])
                 self.assertEqual(result['permitted_lower_deviations_um']['shaft'], ['-40', '-31'])
@@ -385,7 +397,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*14 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'drill_web', 'die_span'])
+        self.assertCountEqual(covered, ['review']*14 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'drill_web', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

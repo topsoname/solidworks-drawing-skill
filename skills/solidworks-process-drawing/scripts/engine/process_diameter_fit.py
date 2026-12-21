@@ -53,7 +53,10 @@ def _band(spec, role, nominal):
 
 
 def _gap(hole, shaft, target):
-    lo, hi = hole[0]-shaft[1], hole[1]-shaft[0]
+    return _difference(hole[0]-shaft[1], hole[1]-shaft[0], target)
+
+
+def _difference(lo, hi, target):
     kind = ('line_to_line' if lo == hi == 0 else 'clearance' if lo >= 0 else
             'interference' if hi <= 0 else 'transition')
     result = dict(gap_mm=pair((lo, hi)), gap_um=pair((lo*1000, hi*1000)), kind=kind,
@@ -65,6 +68,15 @@ def _gap(hole, shaft, target):
         if not result['feasible']:
             result['reason'] = f'孔径减轴径范围 {result["gap_mm"]} mm 超出 {pair(target)} mm'
     return result
+
+
+def _thermal(data, hole, shaft):
+    from process_fit_temperature import envelope
+    report, span, target = envelope(data, hole, shaft)
+    report.update(_difference(*span, target))
+    if not report['feasible']:
+        report['reason'] = '指定温度下' + report['reason']
+    return report
 
 
 def _nominal(spec):
@@ -154,7 +166,7 @@ def _sample_check(data, role, work, external, target):
 
 
 def limits(spec):
-    fields(spec, ('method', 'nominal', 'hole', 'shaft'), ('target_mm', 'reported_gap_mm', 'samples', 'angular_locator'))
+    fields(spec, ('method', 'nominal', 'hole', 'shaft'), ('target_mm', 'reported_gap_mm', 'samples', 'angular_locator', 'thermal'))
     require(spec['method'] == 'limits', '直径配合计算方式无效')
     nominal = _nominal(spec)
     hole, h = _band(spec['hole'], 'hole', nominal)
@@ -192,6 +204,10 @@ def limits(spec):
             (a, b), (c, d) = [bounds(t['expected_deviations_um']) for t in tables]
             result['reference_gap_um'] = pair((a-d, b-c))
     scope = 'diameters_only'
+    if 'thermal' in spec:
+        hot = result['thermal'] = _thermal(spec['thermal'], hole, shaft)
+        if not hot['feasible']:
+            result.update(feasible=False, reason='，'.join(filter(None, [result.get('reason'), hot['reason']])))
     if 'angular_locator' in spec:
         from process_angular_pin import locate
         check = result['angular_locator'] = locate(spec['angular_locator'], hole, shaft,
@@ -206,7 +222,7 @@ def limits(spec):
 
 
 def _check(spec, state, controls):
-    fields(spec, ('feature', 'nominal'), ('shaft', 'hole', 'target_mm', 'samples'))
+    fields(spec, ('feature', 'nominal'), ('shaft', 'hole', 'target_mm', 'samples', 'thermal'))
     name = identifier(spec['feature'])
     body = state.get(name, {})
     role = body.get('kind')
@@ -225,6 +241,9 @@ def _check(spec, state, controls):
     require(check['feasible'], check.get('reason', '配合超差'))
     report = dict(feature=name, work_role=role, nominal=fmt(nominal), work_limits_mm=pair(work),
                   mate_role=mate, mate=other, result=check, scope='diameters_only')
+    if 'thermal' in spec:
+        hot = report['thermal'] = _thermal(spec['thermal'], hole, shaft)
+        require(hot['feasible'], hot.get('reason', '工况配合待核'))
     if target is not None:
         # Solve for one work diameter that fits every member of the mate range.
         sign = 1 if role == 'hole' else -1
@@ -238,8 +257,12 @@ def _check(spec, state, controls):
             raise ValueError(item['table']['reason'])
         require(declared[0] <= work[0] and work[1] <= declared[1],
                 f'{name} 工序直径 {pair(work)} 超出指定的 {pair(declared)} mm')
-        design = _gap(declared, external, target) if role == 'hole' else _gap(external, declared, target)
+        members = (declared, external) if role == 'hole' else (external, declared)
+        design = _gap(*members, target)
         require(design['feasible'], '指定配合在全公差带内不能保证目标孔轴差')
+        if 'thermal' in spec:
+            hot = report['declared_thermal'] = _thermal(spec['thermal'], *members)
+            require(hot['feasible'], '指定配合在全公差带内不能保证指定温度下的孔轴差')
         report.update(declared_work=item, declared_fit=design)
     if 'samples' in spec:
         readings = _sample_check(spec['samples'], role, work, external, target)
@@ -270,6 +293,9 @@ def readback(items, measured):
         hole, shaft = (work, external) if plan['work_role'] == 'hole' else (external, work)
         actual = _gap(hole, shaft, bounds(target) if target else None)
         require(actual['feasible'], f'{key} 读回直径不能满足目标孔轴差')
-        results[key] = dict(plan, model_diameter_mm=fmt(diameter), model_fit=actual,
-                            mate_measured=False)
+        result = dict(plan, model_diameter_mm=fmt(diameter), model_fit=actual, mate_measured=False)
+        if 'thermal' in plan:
+            hot = result['model_thermal'] = _thermal(plan['thermal']['condition'], hole, shaft)
+            require(hot['feasible'], f'{key} 读回直径不能满足指定温度下的孔轴差')
+        results[key] = result
     return results
