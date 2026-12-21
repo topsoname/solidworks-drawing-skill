@@ -24,6 +24,9 @@ def begin(spec, clamp, incoming):
 
 
 def _trim(check, face):
+    flat = check.get('end_flat')
+    if flat and flat['end'] == face:
+        return bounds(flat['length'], True)
     info = check.get('chamfers', {}).get(face)
     return bounds(info['size'], True) if info else (0, 0)
 
@@ -53,6 +56,8 @@ def advance(grip, state, step, changed):
     check = dict(step=step, stop=stop, span=wall['length'])
     if 'chamfers' in wall:
         check['chamfers'] = wall['chamfers']
+    if 'end_flat' in wall:
+        check['end_flat'] = wall['end_flat']
     p, q = _trim(check, origin)
     r, s = _trim(check, stop)
     require(number(grip['offset'][0]) >= near+q, f'{name} 夹持接触带侵入起点倒角或保留区')
@@ -114,6 +119,20 @@ def measured(spec, changes, incoming, outgoing):
         require(set(trims) == {v['end'] for v in cut_edges.values() if v['source'] == name},
                 '缺少夹持端的倒角')
         first_trim, last_trim = trims.get(origin, 0), trims.get(stop, 0)
+        at_flat = i and change['method'] == 'mill_flat' and change['source'] == name
+        require(bool(at_flat) == ('end_flat' in check), '夹持段未核对铣扁让位')
+        if at_flat:
+            flat = check['end_flat']
+            edge = change['end']
+            require(flat == dict(feature=change['feature'], end=edge, length=change['length'])
+                    and edge in (origin, stop), '铣扁面与夹持段不一致')
+            cut = number(outgoing[flat['feature']]['length'])
+            low, high = bounds(flat['length'], True)
+            require(low <= cut <= high and cut > trims.get(edge, 0), '夹持段铣扁实测超限')
+            if edge == origin:
+                first_trim = cut
+            else:
+                last_trim = cut
         p, q = _trim(check, origin)
         r, s = _trim(check, stop)
         require(lo <= length <= hi and length >= last+far+last_trim and first >= near+first_trim,
@@ -126,6 +145,8 @@ def measured(spec, changes, incoming, outgoing):
                       remaining=fmt(length-last-far-last_trim))
         if trims:
             actual['chamfers'] = {f: fmt(v) for f, v in trims.items()}
+        if at_flat:
+            actual['end_flat'] = dict(end=edge, length=fmt(cut))
         observations.append(actual)
     critical, window = _window(spec)
     planned = spec['checks'][critical]

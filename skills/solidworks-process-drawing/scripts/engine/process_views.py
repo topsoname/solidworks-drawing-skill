@@ -301,7 +301,7 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
                f'{k} 装夹后的投影对齐位置不符')
     evidence = ('edge_plan', 'index_edges', 'profile_edges', 'plate_references',
                 'through_edges', 'seat_edges', 'coordinate_edges', 'taper_edges', 'panel_views', 'angle_views',
-                'ring_views', 'fork_views', 'sheet_views', 'blank_views', 'cross_views', 'facet_views')
+                'ring_views', 'fork_views', 'sheet_views', 'blank_views', 'cross_views', 'facet_views', 'flat_views')
     if any(k in proof for k in evidence) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view
@@ -320,6 +320,7 @@ def build(api, req):
     source = Path(req['part']).resolve(strict=True)
     stage = req['stage']
     proof = req['operation']
+    require(proof.get('profile') != 'end_flat' or proof.get('flat_views'), '缺少铣扁面和轴端边的投影依据')
     require(proof.get('profile') != 'blank' or proof.get('blank_views'), '缺少落料外周和原边的投影依据')
     require(proof.get('profile') != 'sheet' or proof.get('sheet_views'), '缺少冲孔板面与折弯截面的投影依据')
     require(proof.get('profile') != 'fork' or proof.get('fork_views'), '缺少叉形件孔口、板厚及台面投影依据')

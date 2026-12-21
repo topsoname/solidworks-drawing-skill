@@ -105,6 +105,11 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(row['control'], {'h': ['pierce'], 'S': ['blank']})
                     self.assertEqual(row['cutting']['factor'], '1.1')
                     self.assertEqual(row['outgoing']['S']['outline']['ligaments']['edge'], '1.7')
+                elif row['id'] == 'millEnd':
+                    self.assertEqual(row['profile'], 'end_flat')
+                    self.assertEqual(row['outgoing']['F']['end_contact'], ['tangent'])
+                    self.assertEqual(row['outgoing']['F']['full_width_length'], ['4', '4'])
+                    self.assertEqual(row['fixture']['grip']['offset_window'], ['1', '1'])
                 elif row['id'] == 'B1':
                     self.assertEqual(row['profile'], 'sheet')
                     bend = row['outgoing']['S']['bend']
@@ -250,7 +255,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*13 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
+        self.assertCountEqual(covered, ['review']*14 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

@@ -4,7 +4,7 @@ from copy import deepcopy
 from process_chain import fields, fmt, identifier, number, require
 
 
-_CUT = ('face', 'grind_face', 'turn', 'turn_step', 'turn_groove', 'grind_od',
+_CUT = ('face', 'grind_face', 'turn', 'turn_step', 'turn_groove', 'grind_od', 'mill_flat',
         'drill', 'enlarge', 'bore', 'ream', 'grind_id')
 _SIDES = ('upper', 'lower')
 
@@ -39,7 +39,7 @@ def _check(name, spec, state, controls):
     basis = identifier(spec['basis'])
     require(name in controls, '目标须为本序实际加工面，保留面须回查形成该面的工序')
     face = state[name]
-    require(face['kind'] in ('plane', 'shoulder', 'journal', 'shaft', 'hole', 'through_bore'),
+    require(face['kind'] in ('plane', 'shoulder', 'end_flat', 'journal', 'shaft', 'hole', 'through_bore'),
             '请分别核实不同加工表面')
     require(not {'thread', 'counterbore', 'intersects'}.intersection(face)
             and not any(v.get('shaft') == name or v.get('bore') == name for v in state.values()),
@@ -81,7 +81,7 @@ def bind(result, row):
     records = {}
     for name, item in row['fixture']['surface_texture'].items():
         target = result['outgoing'].get(name, {})
-        flat = item['kind'] in ('plane', 'shoulder')
+        flat = item['kind'] in ('plane', 'shoulder', 'end_flat')
         if flat:
             require('coordinate' in target and ('normal' in target or 'end' in target),
                     f'{name} 读回缺少平面位置或方向')

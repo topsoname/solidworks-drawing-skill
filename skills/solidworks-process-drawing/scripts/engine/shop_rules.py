@@ -186,6 +186,7 @@ def brief(api,part):
     from process_sheet_native import native
     from process_blank_scan import contours
     from process_facets import facets
+    from process_flat_trace import trace as end_flat
     from process_cross_trace import traces as crossed
     from turret_production import feature_work
     from turret_fixture import from_geometry
@@ -200,6 +201,7 @@ def brief(api,part):
                     holes=ph['holes'],inventory=ledger['summary'],issues=issues,
                     example_fixture_candidate=hint,rule_state=status(model=part,config=scan.config),
                     **rims(doc,scan,api),**external_rims(doc,scan,api),**traces(doc,scan,api),
+                    **end_flat(doc,scan,api),
                     **native(api,doc),**contours(doc,scan,api),**facets(doc,scan,api),
                     **crossed(doc,scan,api))
     finally:

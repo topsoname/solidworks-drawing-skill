@@ -366,6 +366,10 @@ def verify_stage(planes, op, row, before, after, *, same_frame, intermediate=())
             from process_taper_stage import verify
             result.update(verify(planes, op, row, before, after, same_frame))
             return result
+        if row.get('profile') == 'end_flat':
+            from process_flat_stage import verify
+            result.update(verify(row, before, after, same_frame))
+            return result
         if row.get('profile') == 'bar':
             from process_turning_stage import verify
             result.update(verify(row, before, after, same_frame, intermediate))

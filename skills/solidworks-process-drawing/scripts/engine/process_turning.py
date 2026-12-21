@@ -22,6 +22,7 @@ class Bar:
         require(len({identifier(name), a, b}) == 3, '端面、轴段须分别命名')
         self.faces = [a, b]
         self.chamfers = {}
+        self.flat = None
         self.journals = [name]
         self.diameters = {name: bounds(spec['diameter'], True)}
         self.ranges = {'stock': bounds(spec['length'], True)}
@@ -93,6 +94,11 @@ class Bar:
             state[self.bore] = dict(kind='through_bore', ends=ends, axis=self.axis, xy=self.center,
                                     diameter=pair(self.inside), length=self.dimension(*ends)['size'],
                                     min_wall=fmt(self.minimum), walls=walls)
+        if self.flat:
+            name, plane = self.flat
+            state[name] = deepcopy(plane)
+            wall = state[plane['source']]
+            wall['end_flat'] = dict(feature=name, end=plane['end'], length=plane['length'])
         return state
 
     def _write_station(self, face, step, term):
@@ -203,6 +209,7 @@ class Bar:
         from process_route import _references
         fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'),
                ('distances', 'setup_view', 'shaft_view', 'highlight', 'grip', 'surface_texture'))
+        require(not self.flat, '铣扁后外圆不再完整，后续工序需另核接触与残余轮廓')
         before = self.describe()
         locate = _references(op['locate'], before, '装夹定位')
         clamp = _references(op['clamp'], before, '夹紧接触')
@@ -228,6 +235,10 @@ class Bar:
                     require(all(c.get('reference') != name for c in changes),
                             f'{name} 已作本序轴向起点，后续再加工该面需分开核实')
                     change = self.face(name, step, term)
+                elif method == 'mill_flat':
+                    from process_end_flat import cut
+                    require(len(op['steps']) == 1, '轴端铣扁需单独分序')
+                    change = cut(self, name, step, before, locate+clamp, fixture.get('grip'))
                 elif method == 'chamfer_od':
                     from process_chamfer import cut
                     change = cut(self, name, step)
@@ -262,6 +273,10 @@ class Bar:
             end = identifier(op['shaft_view'])
             require(end in (self.faces[0], self.faces[-1]), '轴端观察方向需指定真实端面')
             display['shaft_view'] = end
+        if self.flat:
+            target = self.flat[1]['end']
+            require(display.get('shaft_view', target) == target, '铣扁端视须从加工端观察')
+            require('highlight' not in op, '铣扁后轮廓不再是整圆，不可按车削轮廓着色')
         if self.bore in controls:
             cuts = [c for c in changes if c['feature'] == self.bore]
             require(display.get('shaft_view', cuts[-1]['entry']) == cuts[-1]['entry'],
@@ -276,7 +291,8 @@ class Bar:
             require(op['highlight'] == 'red_thick' and 'shaft_view' in display,
                     '阶梯轴突出加工边需指定轴端及 red_thick')
             display['highlight'] = op['highlight']
-        return dict(id=op['id'], profile='bar', locate=locate, clamp=clamp, inspect_from=inspect_from,
+        profile = 'end_flat' if self.flat else 'bar'
+        return dict(id=op['id'], profile=profile, locate=locate, clamp=clamp, inspect_from=inspect_from,
                     incoming=before, outgoing=state, control=controls, changes=changes, fixture=fixture,
                     context_only=[k for k in state if k not in controls],
                     distances=self.distances(op.get('distances', [])), **display)
