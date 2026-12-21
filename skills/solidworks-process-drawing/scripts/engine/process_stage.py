@@ -432,6 +432,9 @@ def verify_stage(planes, op, row, before, after, *, same_frame, intermediate=())
                 obj = row['outgoing'][obj['bore']]
             if obj['kind'] == 'hole':
                 view_from[key] = planes[obj['entry']]
+        if 'diameter_fits' in row['fixture']:
+            from process_diameter_fit import readback as read_fits
+            result['diameter_fits'] = read_fits(row['fixture']['diameter_fits'], result['outgoing'])
         if 'surface_measurements' in row['fixture']:
             from process_surface import bind as bind_measurements
             result['surface_measurements'] = bind_measurements(

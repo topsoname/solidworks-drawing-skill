@@ -113,12 +113,16 @@ class EntryPointTests(unittest.TestCase):
                 self.assertFalse(result['statistics']['guaranteed'])
             elif name == 'chain':
                 self.assertEqual(result['permitted'], ['27.9', '28.03'])
+            elif result['method'] == 'limits':
+                self.assertEqual(result['gap_um'], ['19', '60'])
+                self.assertEqual(result['permitted_lower_deviations_um']['shaft'], ['-40', '-31'])
+                self.assertFalse(result['hole']['table']['table_values_verified'])
             elif result['method'] == 'repair':
                 self.assertEqual(result['max_required_removal'], '0.24')
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*6 + ['chain']*2 + ['repair', 'shims', 'recheck', 'parting'])
+        self.assertCountEqual(covered, ['review']*6 + ['chain']*2 + ['limits', 'repair', 'shims', 'recheck', 'parting'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

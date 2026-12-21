@@ -4,6 +4,7 @@
 
 | 审图时容易漏看的地方 | 核对方法 | 原资料 |
 |---|---|---|
+| 只核对公差带宽度或调换基准制后沿用原间隙 | 孔、轴按各自分段和代号查数，分别计算两端孔轴差。复核原材料、涂覆、磨削后的实际直径，避免用中间状态代替最终尺寸 | [例 2-6 至 2-8 的两种基准制](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111624622.pdf#page=31) · [例 2-9 与 2-10 的公差分配](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111624622.pdf#page=44) · [极限偏差标准目录](https://std.samr.gov.cn/gb/search/gbDetailed?id=A47A713B760C14ABE05397BE0A0ABB25) |
 | 由一条测线判断整面或用两端点法代替最小区域法 | 按桥板跨距累加高度，回程按实际测段与去程配对。保留各方法所用测点编号。多条线不在同一高度坐标系时先核对转换依据 | [表 3-13 与图 3-37、3-38](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111624622.pdf#page=88) · [水平仪往返测量](https://oss0.changxianggu.com/book/chapter/269_9787040630800.pdf#page=15) |
 | 把面形状、对基准的方向及相对理论高度的位置混作同一差值 | 确认测量方向、是否有模拟基准及绝对高度。分别复算最窄投影包容宽度、对基准的高度极差及围绕理论高度的对称带宽 | [同一台阶面上的三类要求](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111624622.pdf#page=74) · [图 2-4 三种评法](https://fztr.file.gkfz.net/pdf/827e741e19f9c442331953474f546366.pdf#page=3) · [平面支承判据](https://sub2.dlust.edu.cn/jxgc/uploadfile/file/20160921132939.pdf#page=7) |
 | 未确认刀具补偿就把程序坐标当成刀心间距，或只从入口轮廓判断本序加工 | 区分保留宽度与切除宽度。刀心位置已知时按同一把刀核对两个方向。只加深时由侧投影量底厚和落差，保留原上口边 | [台阶铣削路径](https://jwc.hwec.edu.cn/__local/7/8A/84/0AE4FED54B06457EC70E6F20BE5_E9DF1645_1845F64.pdf#page=97) · [型腔分步工艺](https://jwc.hwec.edu.cn/__local/7/8A/84/0AE4FED54B06457EC70E6F20BE5_E9DF1645_1845F64.pdf#page=113) · [Haas 刀具半径补偿](https://www.haascnc.com/content/dam/haascnc/en/service/reference/programming-workbooks/mill---programming-workbook.pdf?trk=public_post_comment-text#page=66) |
