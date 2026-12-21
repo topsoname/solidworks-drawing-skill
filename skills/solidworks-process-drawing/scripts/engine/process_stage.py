@@ -328,6 +328,10 @@ def verify_stage(planes, op, row, before, after, *, same_frame, intermediate=())
     name = row['id']
     result = dict(stage=name, units='mm', status='hold', released=False)
     try:
+        if row.get('profile') == 'panel':
+            from process_panel_stage import verify
+            result.update(verify(planes, row, before, after, same_frame, intermediate))
+            return result
         require(row.get('profile') == 'bar' or intermediate in ((), []), '此类工序暂不接收中间读回')
         if row.get('profile') == 'taper':
             from process_taper_stage import verify

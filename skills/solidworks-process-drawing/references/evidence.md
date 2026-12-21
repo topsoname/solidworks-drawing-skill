@@ -4,6 +4,7 @@
 
 | 审图时容易漏看的地方 | 核对方法 | 原资料 |
 |---|---|---|
+| 未确认刀具补偿就把程序坐标当成刀心间距，或只从入口轮廓判断本序加工 | 区分保留宽度与切除宽度。刀心位置已知时按同一把刀核对两个方向。只加深时由侧投影量底厚和落差，保留原上口边 | [台阶铣削路径](https://jwc.hwec.edu.cn/__local/7/8A/84/0AE4FED54B06457EC70E6F20BE5_E9DF1645_1845F64.pdf#page=97) · [型腔分步工艺](https://jwc.hwec.edu.cn/__local/7/8A/84/0AE4FED54B06457EC70E6F20BE5_E9DF1645_1845F64.pdf#page=113) · [Haas 刀具半径补偿](https://www.haascnc.com/content/dam/haascnc/en/service/reference/programming-workbooks/mill---programming-workbook.pdf?trk=public_post_comment-text#page=66) |
 | 台阶和凹腔的加工内容同名 | 先读图上的材料侧，再逐项核实顶面、侧壁和底面。任务图与工序卡用语冲突时，核查模型实际保留区域。换一对几何相反的结构和反向模型测试 | [台阶面任务图](https://jwc.hwec.edu.cn/__local/7/8A/84/0AE4FED54B06457EC70E6F20BE5_E9DF1645_1845F64.pdf#page=95) · [相应工序卡](https://jwc.hwec.edu.cn/__local/7/8A/84/0AE4FED54B06457EC70E6F20BE5_E9DF1645_1845F64.pdf#page=96) · [矩形型腔任务图](https://jwc.hwec.edu.cn/__local/7/8A/84/0AE4FED54B06457EC70E6F20BE5_E9DF1645_1845F64.pdf#page=112) |
 | 长料件数只按成品总长相除 | 同时核对每件端面去量、实际切断损耗、外伸和夹持。把卡头与工步里的备料长度分别带入，不擅自选用较长的一项。自动送料机的设置只能解释参数含义，不能照搬到手动装夹 | [销轴工艺](https://gcxlzx.cqust.edu.cn/__local/4/D4/43/23901C1E03E161FA40DFE902F46_F56F8AA9_37A14C.pdf#page=44) · [手柄工艺](https://gcxlzx.cqust.edu.cn/__local/4/D4/43/23901C1E03E161FA40DFE902F46_F56F8AA9_37A14C.pdf#page=50) · [Haas 送料参数](https://www.haascnc.com/zh/service/online-operator-s-manuals/haas-bar-feeder---operator-s-manual-supplement/bf---programming.html) |
 | 同一 Cpk 可能对应相反的偏移方向 | 按单件波动和双侧规格复算能力，独立列出均值偏移及靠近的一侧。均值图按子组标准误核算。即使能力估计高，极限尺寸链仍可能不满足要求 | [能力指数](https://itl.nist.gov/div898/handbook/pmc/section1/pmc16.htm) · [均值图与离散图](https://www.itl.nist.gov/div898/handbook/pmc/section3/pmc321.htm) · [均值偏移例题](https://www.qualifygate.com/gate-previous-years-papers/pi/quality-and-reliability/quality-management/4/) |
@@ -46,6 +47,6 @@
 
 ## 如何复核改动
 
-本模块覆盖工序状态、主轴方向上的简单圆柱及平面、直肩阶梯轴及带单一原有直通孔的同轴轴套、具有完整台肩与独立原生孔记录的单层平底沉孔、平底盲孔、普通孔向导整圆锥底盲孔和单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
+本模块覆盖工序状态、单台阶凸台、贯通直槽、四角同半径的矩形型腔、主轴方向上的简单圆柱及平面、直肩阶梯轴及带单一原有直通孔的同轴轴套、具有完整台肩与独立原生孔记录的单层平底沉孔、平底盲孔、普通孔向导整圆锥底盲孔和单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
 
 在仓库根目录分两个进程执行 `python -m unittest discover -s tests` 和 `python -m unittest discover -s tests/process`。前者验证设计，后者验证工艺副本及新增检查。程序复核见 [工序测试](../../../tests/process/engine)。

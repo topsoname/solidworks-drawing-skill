@@ -70,6 +70,10 @@ class EntryPointTests(unittest.TestCase):
                     slab = row['fixture']['slab']
                     self.assertEqual(slab['obstacles']['jaw']['gap'], ['2.98', '4.02'])
                     self.assertEqual(slab['radial_depth'], ['1.97', '2.03'])
+                elif row['id'] == 'P1':
+                    self.assertEqual(row['profile'], 'panel')
+                    self.assertEqual(row['outgoing']['cavity']['web'], ['8.98', '9.02'])
+                    self.assertEqual(row['changes'][0]['tool']['swept_width']['X'], ['29.99', '30.01'])
                 elif row['id'] == 'bore-cone':
                     self.assertEqual(row['profile'], 'taper')
                     readings = row['fixture']['taper_gauge']['inferred']
@@ -114,7 +118,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*5 + ['chain']*2 + ['repair', 'shims', 'recheck', 'parting'])
+        self.assertCountEqual(covered, ['review']*6 + ['chain']*2 + ['repair', 'shims', 'recheck', 'parting'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

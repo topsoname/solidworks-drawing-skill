@@ -1,14 +1,13 @@
-"""Verify every changing bore diameter without treating one clamping as multiple operations."""
+"""Verify ordered cuts without treating one clamping as multiple operations."""
 from process_chain import require
 
 
-def verify(row, first, last, before, after, reports):
-    from process_turning_stage import match, _transition
+def verify(row, first, last, before, after, reports, *, match, transition):
     expected = row.get('intermediate_states', [])
     require(isinstance(reports, (list, tuple)), '工步读回应按加工顺序排列')
     require(len(expected) == len(reports), f'需要 {len(expected)} 份中间工步读回，实际 {len(reports)} 份')
     if not expected:
-        return _transition(row, first, last), []
+        return transition(row, first, last), []
     require(len(expected)+1 == len(row['changes']), '中间工步计划不完整')
     prior, old = first, row['incoming']
     records, states = [], []
@@ -30,8 +29,8 @@ def verify(row, first, last, before, after, reports):
             if 'shoulder' in change:
                 control.append(change['shoulder'])
             partial = dict(incoming=old, outgoing=new, changes=[change], control=control,
-                           distances=row['distances'] if final else [])
-            records.extend(_transition(partial, prior, current))
+                           distances=row.get('distances', []) if final else [])
+            records.extend(transition(partial, prior, current))
             prior, old = current, new
         except ValueError as exc:
             raise ValueError(f'工步 {i+1} · {exc}') from exc

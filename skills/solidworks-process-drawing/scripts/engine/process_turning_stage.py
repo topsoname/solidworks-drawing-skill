@@ -209,7 +209,8 @@ def verify(row, before, after, same_frame, intermediate=()):
     b, new = match(row['outgoing'], after)
     require(a['model_digest'] != b['model_digest'] or a['config'] != b['config'], '两序模型及配置完全相同')
     from process_intermediate import verify as verify_steps
-    records, snapshots = verify_steps(row, old, new, a, b, intermediate)
+    records, snapshots = verify_steps(row, old, new, a, b, intermediate,
+                                      match=match, transition=_transition)
     result = dict(status='review_only', geometry=dict(before=a, after=b, actual=records, issues=[]),
                   incoming=old, outgoing=new, view_from={}, groups=[], depths={}, chains={})
     for key in ('profile', 'changes', 'control', 'context_only', 'fixture', 'distances',

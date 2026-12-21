@@ -371,6 +371,12 @@ def _check_chain(spec, before, after):
 
 
 def _operation(before, op, planes):
+    from process_panel_route import METHODS, operation as panel_operation
+    if (any(v['kind'] == 'panel' for v in before.values())
+            or (isinstance(op.get('steps'), list) and any(
+                isinstance(s, dict) and isinstance(s.get('method'), str) and s['method'] in METHODS
+                for s in op['steps']))):
+        return panel_operation(before, op, planes)
     _depths(before, planes)
     require(all(obj['kind'] != 'taper' for obj in before.values()),
             '锥镗后的后续工序需另核接触和剩余锥面')
