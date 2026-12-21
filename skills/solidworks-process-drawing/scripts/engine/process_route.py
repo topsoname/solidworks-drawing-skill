@@ -124,7 +124,7 @@ def _allowance(old, new, item, inside):
 
 
 def _face(state, feature, step):
-    fields(step, ('method', 'feature', 'from', 'size'))
+    fields(step, ('method', 'feature', 'from', 'size'), ('allowance',))
     ref = _plane(state, step['from'])
     require(ref != feature, '同一平面不能互量')
     old = state[_plane(state, feature)]
@@ -132,10 +132,17 @@ def _face(state, feature, step):
     extra = {}
     other = state[ref]
     if old.get('from') == ref or other.get('from') == feature:
+        if old.get('from') == ref and other.get('from') == feature:
+            require(old['size'] == other['size'], '同一对平面的来料间距矛盾')
         lo, hi = bounds((old if old.get('from') == ref else other)['size'])
         removal = (lo-size[1], hi-size[0])
         require(removal[0] > 0, '不能保证加工后平面间距减小')
         extra['stock'] = pair(removal)
+    if 'allowance' in step:
+        require('stock' in extra, '更换起算面时需先用尺寸链核对端面余量')
+        a, b = bounds(step['allowance'])
+        require(0 <= a <= removal[0] and removal[1] <= b, '端面余量超出约定范围')
+        extra['allowance'] = pair((a, b))
     for name, obj in state.items():
         if obj.get('from') == feature:
             # The old measurement referred to material which is no longer there.
@@ -178,6 +185,26 @@ def _update_slot(slot, step):
     slot.update(offset_sum=fmt(offset), across_bore=pair(new))
 
 
+def _slot_limits(name, slot, step):
+    """Back-solve the original dimension, preserving its real measuring diameter."""
+    target = step['slot_target']
+    fields(target, ('feature', 'across_bore'))
+    require(identifier(target['feature']) == name, '键槽目标与本次改径孔不对应')
+    limits = bounds(target['across_bore'], True)
+    shift = number(slot['offset_sum'])
+    ranges = dict(initial_d=slot['at_diameter'], final_d=step['diameter'],
+                  shift=pair((-shift, shift)))
+    check = chain(dict(terms=[['cut', 1], ['final_d', '.5'], ['initial_d', '-.5'], ['shift', 1]],
+                       ranges=ranges, target=target['across_bore'], solve='cut'))
+    require(check['feasible'], f'{name} 磨前或改径前可分配的槽尺寸公差不足')
+    lo, hi = bounds(slot['across_bore'])
+    require(limits[0] <= lo and hi <= limits[1],
+            f"{name} 跨孔尺寸超限，原插槽区间须落入 {check['permitted']} mm")
+    return dict(feature=name, target=pair(limits), permitted_original=check['permitted'],
+                specified_original=slot['original'], result=slot['across_bore'],
+                max_radial_shift=slot['offset_sum'], at_diameter=slot['at_diameter'])
+
+
 def _cut(state, step):
     require(isinstance(step, dict), '工步需要对象')
     method = identifier(step.get('method'))
@@ -199,27 +226,30 @@ def _cut(state, step):
         extra = _allowance(old['diameter'], step['diameter'], step, False)
         old['diameter'] = pair(bounds(step['diameter'], True))
         return extra
-    require(method in ('bore', 'ream', 'tap', 'counterbore'), '未支持的加工方法')
+    require(method in ('bore', 'ream', 'grind_id', 'tap', 'counterbore'), '未支持的加工方法')
     require(old.get('kind') == 'hole', '缺少前序底孔')
     require(old['entry'] == step.get('entry'), '进刀端不同，需按真实轴向区间核对')
-    slots = [obj for obj in state.values() if obj.get('bore') == feature]
-    if method in ('bore', 'ream'):
-        fields(step, (*keys, 'entry', 'max_offset', 'diameter'), ('allowance', 'xy'))
+    slots = {name: obj for name, obj in state.items() if obj.get('bore') == feature}
+    if method in ('bore', 'ream', 'grind_id'):
+        fields(step, (*keys, 'entry', 'max_offset', 'diameter'), ('allowance', 'xy', 'slot_target'))
+        require('slot_target' not in step or len(slots) == 1, '本序孔没有唯一可核对的原键槽')
         if 'xy' in step:
             require('xy' in old, '未确认原底孔轴线')
             xy, prior = vector(step['xy'], 2), vector(old['xy'], 2)
             if xy != prior:
                 require(not slots, '已有键槽的孔移心需重新核实对称性')
-                require(method == 'bore', '铰削不能代替孔位纠正工步')
+                require(method == 'bore', '铰削或内圆磨削不能代替已核准的纠偏工步')
                 delta2 = sum((v-w)**2 for v, w in zip(xy, prior))
                 require(delta2 <= number(step['max_offset'])**2, '最大偏移未计入实际移心量')
                 old['xy'] = pair(xy)
         require(not {'thread', 'counterbore'}.intersection(old), '复合层改径需复核全部交接位置')
         extra = _allowance(old['diameter'], step['diameter'], step, True)
         extra['position_verified'] = False
-        for slot in slots:
+        for name, slot in slots.items():
             _update_slot(slot, step)
             extra['dependent_keyseat_span'] = slot['across_bore']
+            if 'slot_target' in step:
+                extra['slot_check'] = _slot_limits(name, slot, step)
         old['diameter'] = pair(bounds(step['diameter'], True))
         return extra
     require(not slots, '有键槽的基孔需核实加工交界')

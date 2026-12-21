@@ -270,7 +270,7 @@ def stage(route, stage_id, before, after, *, same_frame):
                         f'{feature} 槽底或侧壁出现计划以外的变化')
             if 'diameter' not in a:
                 continue
-            changed = set(row['control'].get(feature, [])) & {'bore', 'ream', 'grind_od', 'turn'}
+            changed = set(row['control'].get(feature, [])) & {'bore', 'ream', 'grind_id', 'grind_od', 'turn'}
             if changed:
                 require(abs(b['diameter']-a['diameter']) > EPS, f'{feature} 没有可辨认的改径')
             else:

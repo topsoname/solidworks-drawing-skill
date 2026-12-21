@@ -12,6 +12,7 @@
 | 单边镀层厚度误作直径增量 | 按实际覆盖面确定方向和系数，反算后按指定步距向内取值，回代核验两个极限 | [工艺规程典型习题，例 1.10 至 1.13](https://jx.gdgm.cn/skills/portal/blob?key=38722817#page=6) |
 | 铰孔尺寸达标后跳过位置核对 | 核对预孔、改径和最小单边余量，移心由明确的纠偏工步处理 | [加工顺序](https://testbook.com/question-answer/for-producing-more-accurate-holes-the-sequence-of--5d5c0715fdb8bb72146a3a2c) · [铰削的能力边界](https://testbook.com/question-answer/reaming-is-primarily-used-for-achieving--69acb5fc5bb7ad2ad799faf2) |
 | 直径差误作单边去料量 | 区分外圆和内孔的增减方向。对键槽按槽底至对侧孔壁反算，计入最大径向偏移，逐项回代两端点 | [尺寸链计算方法，例 4-3、4-4](https://www.swcreo.com/wp-content/uploads/2025/03/%E5%B0%BA%E5%AF%B8%E9%93%BE%E8%AE%A1%E7%AE%97%E6%96%B9%E6%B3%95.pdf#page=26) |
+| 反复改径或调换端面造成余量计算错误 | 按原插槽时的孔径反算槽尺寸，轴心变化按指定方向的极值计入。翻面后沿实际车、磨顺序逐次检查端面余量 | [图 2-23 至 2-27 的内圆磨削和端面余量](https://yingxiao2.s3.cn-north-1.amazonaws.com.cn/2020/pdf13/1581571430638.pdf#page=51) · [例 3-3、3-4 的键槽与渗层](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111412038.pdf#page=28) |
 | 插槽、钻孔、去毛刺误合并到成品图上 | 对照路线分出本序、留给后续的要素和检验起点。工步划分还取决于本件设备和装夹 | [机械制造技术基础三套试题与参考解答](https://elearning.gdpepe.edu.cn/suite/portal/blob?key=18434687) |
 | 题库选项或走刀量被抄作图面数值 | 最近选项不能核准底孔直径。钻尖切入、越程与图上有效深度分开 | [钻孔与铰孔原解析](https://testbook.com/objective-questions/mcq-on-drilling-and-reaming--5eea6a0c39140f30f369e119) · [含钻尖与越程的计算题](https://testbook.com/question-answer/in-a-single-pass-drilling-operation-a-through-hol--565c4d4a995a2d0c5d4bf716) |
 
