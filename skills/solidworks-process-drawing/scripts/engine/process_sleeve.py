@@ -1,4 +1,4 @@
-"""Trace one pre-existing, uncut, cylindrical through bore across turned shoulders."""
+"""Trace a cylindrical through bore across successive cuts and turned shoulders."""
 from math import dist
 
 from process_chain import bounds, fmt, number, pair, require, sqrt_interval
@@ -9,7 +9,7 @@ def separate(state, cylinders, axis, center):
     """No inference of hole type from apparent rings or an annular face."""
     inner = [v for v in cylinders if v['side'] == 'inner']
     names = [k for k, v in state.items() if v['kind'] == 'through_bore']
-    require(len(inner) == len(names) <= 1, '所见内圆与声明的来料通孔不符')
+    require(len(inner) == len(names) <= 1, '所见内圆与声明的通孔状态不符')
     if not names:
         return {}, 0.
     hole, = inner
@@ -54,28 +54,40 @@ def bind(proof, row):
         if not wall.get('through_bore'):
             continue
         axis = wall['axis']
-        if 'shaft_view' in row:
+        active = [c for c in row['changes'] if c['feature'] == key]
+        if active:
+            sight = active[-1]['direction']
+        elif 'shaft_view' in row:
             sight = proof['outgoing'][row['shaft_view']]['normal']
         else:
             basis = frames(row['fixture'].get('setup_view'))
             sight = next(basis[k][2] for k in 'FRU' if basis[k][2][1] == axis)
         proof['view_from'][key] = sight
-        proof['retained_bore'] = dict(feature=key, ends=row['outgoing'][key]['ends'], sight=sight)
+        ref = dict(feature=key, ends=row['outgoing'][key]['ends'], sight=sight)
+        if active:
+            proof['machined_bore'] = dict(ref, entry=active[-1]['entry'], entry_source='route',
+                                          methods=[c['method'] for c in active])
+        else:
+            proof['retained_bore'] = ref
         rims = []
         for high in (0, 1):
             direction = '-+'[high]+axis
             far = direction != sight
             rims.append(dict(feature=key, entry=direction, role='exit' if far else 'mouth',
                              center=_center(wall, wall['span'][high]), extent=wall['span'],
-                             diameter=wall['diameter'], sweep=360., is_exit=far, retained=True))
+                             diameter=wall['diameter'], sweep=360., is_exit=far, retained=not active))
         proof['through_edges'] = rims
 
 
+def reference(proof):
+    return 'machined_bore' if 'machined_bore' in proof else 'retained_bore'
+
+
 def record(api, edge, view, scan, matrix, project, proof, seen):
-    """Read the hidden native silhouette. Do not recolor the pre-existing ID."""
+    """Read the hidden native silhouette. An internal generator remains hidden even on a fresh cut."""
     from process_compare import AXES, geometry_signature
     from process_outline import match, silhouette
-    name = proof['retained_bore']['feature']
+    name = proof[reference(proof)]['feature']
     target = dict(proof['outgoing'][name], feature=name)
     face, points = silhouette(api, edge, view, scan)
     surface = scan.faces[face]
@@ -93,12 +105,19 @@ def record(api, edge, view, scan, matrix, project, proof, seen):
 
 def readback(proof, openings, seen, axial, role, scale):
     """Compare both projected lines with the real inner wall and both OD end stations."""
-    ref = proof['retained_bore']
+    key = reference(proof)
+    ref = proof[key]
+    retained = key == 'retained_bore'
     name = ref['feature']
     bore = proof['outgoing'][name]
-    entries = [o for o in openings if o['feature'] == name and o.get('retained')]
-    require(len(entries) == 1 and entries[0]['sight'] == ref['sight']
+    entries = [o for o in openings if o['feature'] == name and o.get('retained') is retained]
+    direction = 'sight' if retained else 'entry'
+    require(len(entries) == 1 and entries[0].get(direction) == ref['sight']
             and entries[0]['view'] != role, f'{name} 缺少独立的轴端投影')
+    if not retained:
+        require(entries[0].get('entry_source') == 'route'
+                and proof['outgoing'][ref['entry']]['normal'] == ref['sight'],
+                f'{name} 加工孔口与路线指定端面不符')
     entry, = entries
     length = bore['span'][1]-bore['span'][0]
     require(abs(entry['wall_mm']-length) <= EPS and abs(entry['diameter_mm']-bore['diameter']) <= EPS,
@@ -116,5 +135,9 @@ def readback(proof, openings, seen, axial, role, scale):
         require(len(ends) == 1 and dist(ends[0], midpoint) <= eps
                 and abs(dist(*pair_xy)-bore['diameter']*scale) <= eps,
                 f'{name} 与 {face} 的纵向投影未对齐或孔径变化')
-    return dict(feature=name, view=role, end_view=entry['view'], length_mm=bore['length'],
-                diameter_mm=bore['diameter'], walls=bore['walls'], generators=lines)
+    result = dict(feature=name, view=role, end_view=entry['view'], length_mm=bore['length'],
+                  diameter_mm=bore['diameter'], walls=bore['walls'], generators=lines)
+    if not retained:
+        result.update(entry=ref['entry'], direction=ref['sight'], entry_source='route',
+                      methods=ref['methods'])
+    return result

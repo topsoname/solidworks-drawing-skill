@@ -107,6 +107,26 @@ class EntryPointTests(unittest.TestCase):
         self.assertCountEqual(covered, ['review']*5 + ['chain']*2 + ['repair', 'shims', 'recheck'])
         self.assertFalse(self.home.exists())
 
+    def test_inner_steps_keep_their_operation_number(self):
+        from .test_process_internal import turning, snapshots, blank, solid
+        files = []
+        for i, value in enumerate((turning(), blank(), solid(12), *snapshots())):
+            path = self.work/f'case{i}.json'
+            path.write_text(json.dumps(value), encoding='utf8')
+            files.append(str(path))
+        for kind in ('stage', 'sequence'):
+            stage = kind == 'stage'
+            args = [kind, files[0], *(['T'] if stage else []), *files[1:3], '--same-frame']
+            self.assertEqual(self.run_cli(*args).returncode, 3)
+            for filename in files[3:]:
+                args.extend(['--intermediate', *([] if stage else ['T']), filename])
+            result = self.run_cli(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            body = json.loads(result.stdout)
+            row = body if stage else body['operations'][0]
+            self.assertEqual([e['step'] for e in row['intermediate']], [1, 2, 3])
+            self.assertFalse(body['released'])
+
     def test_sequence_consumes_stock_once_and_stops_on_missing_result(self):
         from .test_process_stage import plan, bore, plate
         args = ['sequence']

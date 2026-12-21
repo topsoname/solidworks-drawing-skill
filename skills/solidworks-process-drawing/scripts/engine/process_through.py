@@ -130,7 +130,7 @@ def _record(targets, ids, adjacent, shape, model):
     i = int(adjacent[0]['code'][0] != 4002)
     model[key] = dict(wall=ids[i], plane=ids[1-i], faces=geometry_signature(adjacent),
                       xy_mm=shape[2:4], center=shape[9], diameter=shape[4])
-    if t.get('retained'):
+    if 'retained' in t:
         model[key]['cylinder'] = geometry_signature([adjacent[i]])
 
 
@@ -165,10 +165,14 @@ def join(targets, model, displayed, role, scale):
         else:
             item.update(exit_faces=b['faces'], exit_center=b['center'], wall_mm=round(length, 8),
                         exit_source='model')
-        if t.get('retained'):
+        if 'retained' in t:
             require(a.get('cylinder') and a['cylinder'] == b.get('cylinder'),
                     f'{name} 两端的通孔柱面不一致')
-            item.update(retained=True, sight=item.pop('entry'), cylinder=a['cylinder'])
+            item.update(retained=t['retained'], cylinder=a['cylinder'])
+            if t['retained']:
+                item['sight'] = item.pop('entry')
+            else:
+                item['entry_source'] = 'route'
         results.append(item)
     return results
 

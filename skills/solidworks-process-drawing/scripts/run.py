@@ -93,6 +93,8 @@ def execute(argv=None):
     p = actions.add_parser('sequence', help='按来料及每序结果连续核对整条路线')
     p.add_argument('route', type=Path, metavar='ROUTE.json')
     p.add_argument('reports', type=Path, nargs='+', metavar='SCAN.json')
+    p.add_argument('--intermediate', action='append', nargs=2, default=[], metavar=('OP', 'SCAN.json'),
+                   help='同一装夹连续加工内孔，按工步顺序重复给出工序号与中间读回')
     p.add_argument('--same-frame', action='store_true', required=True,
                    help='已核实全部模型的坐标系、方向和单位一致')
     p = actions.add_parser('compare', help="比较两份已对齐的工序模型读回报告")
@@ -106,6 +108,8 @@ def execute(argv=None):
         p.add_argument('stage', metavar='OP')
         p.add_argument('before', type=Path, metavar='BEFORE.json')
         p.add_argument('after', type=Path, metavar='AFTER.json')
+        p.add_argument('--intermediate', action='append', type=Path, default=[], metavar='SCAN.json',
+                       help='多步内孔按工步顺序重复给出中间读回')
         if action == 'views':
             p.add_argument('model', type=Path, metavar='STAGE.SLDPRT')
         p.add_argument('--same-frame', action='store_true', required=True,
@@ -137,8 +141,11 @@ def execute(argv=None):
         return emit(fit(load(args.input, exact=True)))
     if cmd == 'sequence':
         from process_sequence import sequence
+        checkpoints = {}
+        for op, path in args.intermediate:
+            checkpoints.setdefault(op, []).append(load(Path(path)))
         return emit(sequence(load(args.route, exact=True), [load(p) for p in args.reports],
-                             same_frame=args.same_frame))
+                             same_frame=args.same_frame, intermediate=checkpoints))
     if cmd == 'compare':
         from process_compare import compare
         return emit(compare(load(args.before), load(args.after), same_frame=args.same_frame))
@@ -149,7 +156,7 @@ def execute(argv=None):
         from process_stage import stage
         before, after = load(args.before), load(args.after)
         proof = stage(load(args.route, exact=True), args.stage, before, after,
-                      same_frame=args.same_frame)
+                      same_frame=args.same_frame, intermediate=[load(p) for p in args.intermediate])
         if cmd == 'stage' or proof['status'] == 'hold':
             return emit(proof)
         from desktop_tasks import run_task

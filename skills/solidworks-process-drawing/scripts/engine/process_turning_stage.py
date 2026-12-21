@@ -1,7 +1,7 @@
 """Bind a stepped bar or sleeve to two scans in a fixed work coordinate system."""
 from math import dist, pi
 
-from process_chain import bounds, fmt, number, require
+from process_chain import bounds, fmt, number, pair, require, sqrt_interval
 from process_compare import AXES, EPS, _axis, _read
 
 
@@ -95,13 +95,13 @@ def _transition(row, incoming, outgoing):
     """Do not accept an extra cut just because both endpoints remain in tolerance."""
     old, new = row['incoming'], row['outgoing']
     for key, obj in old.items():
+        a, b = incoming[key], outgoing[key]
+        if obj['kind'] == 'through_bore':
+            require(a['span'][0] <= b['span'][0] < b['span'][1] <= a['span'][1],
+                    f'{key} 来料孔轴向范围出现增长')
         if key in row['control']:
             continue
-        a, b = incoming[key], outgoing[key]
         if obj['kind'] in ('journal', 'through_bore'):
-            if obj['kind'] == 'through_bore':
-                require(a['span'][0] <= b['span'][0] < b['span'][1] <= a['span'][1],
-                        f'{key} 来料孔轴向范围出现增长')
             require(a['diameter'] == b['diameter'] and a['center'] == b['center'],
                     f'{key} 非本序改径，直径或轴心发生变化')
         else:
@@ -111,15 +111,33 @@ def _transition(row, incoming, outgoing):
     for c in row['changes']:
         name = c['feature']
         record = dict(feature=name, method=c['method'])
+        inner = new[name]['kind'] == 'through_bore'
+        if inner:
+            wall = outgoing[name]
+            require(outgoing[c['entry']]['normal'] == c['direction'], '进刀端法向与声明不符')
+            record.update(diameter=fmt(number(wall['diameter'])), entry=c['entry'],
+                          direction=c['direction'], entry_source='route', method_source='route')
+            if c['method'] == 'drill':
+                drift = sum((number(a)-number(b))**2 for a, b in zip(new[name]['xy'], wall['center']))
+                require(drift <= number(c['max_offset'])**2, f'{name} 首钻轴线偏移超限')
+                record.update(center_offset=pair(sqrt_interval(drift)))
         if 'radial_stock' in c:
             original = prior[c.get('source', name)]
             finished = outgoing[name]
             radial = (number(original['diameter']) - number(finished['diameter']))/2
+            if inner:
+                radial = -radial
             _check(radial, c['radial_stock'], name+' 单边余量')
             offset = number(c['max_offset'])
             r2 = sum((number(a)-number(b))**2 for a, b in zip(original['center'], finished['center']))
             require(r2 <= offset**2, f'{name} 轴线偏移超限')
             record['radial_stock'] = fmt(radial)
+            if inner:
+                lo, hi = bounds(c['radial_stock'])
+                require((radial-lo)**2 >= r2 and (hi-radial)**2 >= r2, f'{name} 实测单边余量超限')
+                offset_range = sqrt_interval(r2)
+                record.update(center_offset=pair(offset_range),
+                              radial_limits=pair((radial-offset_range[1], radial+offset_range[1])))
         if 'reference' in c:
             face = c.get('shoulder', name)
             length = abs(_position(prior, c['reference']) - _position(outgoing, face))
@@ -168,7 +186,7 @@ def contour(row, measured):
     end = row['shaft_view']
     direction = measured[end]['normal']
     high = int(direction[0] == '+')
-    features = set(row['control'])
+    features = {k for k in row['control'] if not measured[k].get('through_bore')}
     targets, covered = [], set()
     nearer = 0
     sequence = list(enumerate(journals))
@@ -185,17 +203,20 @@ def contour(row, measured):
     return targets
 
 
-def verify(row, before, after, same_frame):
+def verify(row, before, after, same_frame, intermediate=()):
     require(same_frame is True, '阶梯轴需确认相同坐标系、方向和单位')
     a, old = match(row['incoming'], before)
     b, new = match(row['outgoing'], after)
     require(a['model_digest'] != b['model_digest'] or a['config'] != b['config'], '两序模型及配置完全相同')
-    records = _transition(row, old, new)
+    from process_intermediate import verify as verify_steps
+    records, snapshots = verify_steps(row, old, new, a, b, intermediate)
     result = dict(status='review_only', geometry=dict(before=a, after=b, actual=records, issues=[]),
                   incoming=old, outgoing=new, view_from={}, groups=[], depths={}, chains={})
     for key in ('profile', 'changes', 'control', 'context_only', 'fixture', 'distances',
                 'locate', 'clamp', 'inspect_from'):
         result[key] = row[key]
+    if snapshots:
+        result['intermediate'] = snapshots
     from process_axial import measure
     result['axial_paths'] = measure(row, new)
     if 'grip' in row['fixture']:
@@ -212,12 +233,14 @@ def verify(row, before, after, same_frame):
     bind(result, row)
     if 'highlight' in row:
         result['edge_plan'] = contour(row, new)
+        if 'machined_bore' in result:
+            result['edge_plan'].extend(e for e in result['through_edges'] if not e['is_exit'])
         # A complete end disc may be emphasized in profile. Projecting a whole
         # shoulder rim would also color the uncut material inside its annulus.
         result['end_edges'] = [dict(e, feature=e['face'], in_profile=True)
                                for e in result['profile_edges'] if e['face'] in row['control']
                                and row['outgoing'][e['face']]['kind'] == 'plane'
-                               and 'retained_bore' not in result]
+                               and 'through_edges' not in result]
         result['outline_plan'] = [dict(new[k], feature=k) for k in row['control']
                                   if row['outgoing'][k]['kind'] == 'journal']
     return result

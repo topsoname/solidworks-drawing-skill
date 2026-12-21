@@ -220,7 +220,7 @@ def apply(api, doc, views, scan, proof, roles, profile_role=None):
         # lines even though GetDisplayMode2 still claims HLV. Select from the
         # actual display and check the two hidden generators again after saving.
         view = views[profile_role]
-        displayed = _display(api, view, profile_role)[0] if 'retained_bore' in proof else None
+        displayed = _display(api, view, profile_role)[0] if 'through_edges' in proof else None
         side = process_outline.resolve(api, view, scan, outlines, displayed)
     try:
         for role, edge in objects.values():
@@ -291,7 +291,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                     process_outline.record(api, edge, role, view, scan, outlines,
                                            project, lines, color, weight)
                     continue
-            elif (ends and 'retained_bore' in proof and edge is not None
+            elif (ends and process_sleeve.reference(proof) in proof and edge is not None
                   and hasattr(edge, 'GetFace')):
                 process_sleeve.record(api, edge, view, scan, matrix, project, proof, inner)
                 continue
@@ -361,8 +361,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         from process_axial import readback as axial_readback
         result[profile_role]['journal_lengths'] = axial
         result[profile_role].update(axial_readback(proof, profile_role, matrix, axial))
-        if 'retained_bore' in proof:
-            result[profile_role]['retained_bore'] = process_sleeve.readback(
+        bore_key = process_sleeve.reference(proof)
+        if bore_key in proof:
+            result[profile_role][bore_key] = process_sleeve.readback(
                 proof, openings, inner, axial, profile_role, matrix[12])
         contours = process_outline.verify(outlines, lines, axial, matrix[12])
         if contours:

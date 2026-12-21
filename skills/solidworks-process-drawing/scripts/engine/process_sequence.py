@@ -51,7 +51,7 @@ def _layers(row, states, new, origins):
     return layers
 
 
-def sequence(route, reports, *, same_frame):
+def sequence(route, reports, *, same_frame, intermediate=None):
     """Pair each neighboring state, stop at the first gap, and retain only verified prefixes."""
     plan = review(route)
     ops = route['operations']
@@ -59,6 +59,10 @@ def sequence(route, reports, *, same_frame):
     states, rows, origins, models = [], [], {}, {}
     axial_links = {}
     result = dict(units='mm', status='hold', released=False, states=states, operations=rows)
+    if intermediate is None:
+        intermediate = {}
+    if not isinstance(intermediate, dict) or set(intermediate).difference(ids):
+        return dict(result, reason='中间工步读回需对应实际工序编号', pending=ids)
     if same_frame is not True:
         return dict(result, reason='需核实全部模型的坐标系、方向和单位', pending=ids)
     require(isinstance(reports, (list, tuple)), '读回报告应按来料和工序顺序排列')
@@ -72,7 +76,7 @@ def sequence(route, reports, *, same_frame):
             require(i+1 < len(reports), '缺少本序完成后的读回')
             row = plan['operations'][i]
             proof = verify_stage(route.get('planes'), op, row, reports[i], reports[i+1],
-                                 same_frame=same_frame)
+                                 same_frame=same_frame, intermediate=intermediate.get(name, ()))
             require(proof['status'] == 'review_only', proof.get('reason', '前后模型未能核实'))
             curves = proof['geometry']
             previous = _state(i, ids[i-1] if i else None, curves['before'], proof['incoming'])
@@ -82,16 +86,18 @@ def sequence(route, reports, *, same_frame):
                 states.append(previous)
                 models[previous['model_digest'], previous['config']] = previous
             current = _state(i+1, name, curves['after'], proof['outgoing'])
-            key = current['model_digest'], current['config']
-            if key in models:
-                prior = models[key]
-                require(all(current[k] == prior[k] for k in ('geometry_signature', 'opening_signature')),
-                        '同一模型及配置的读回记录矛盾')
+            for scan in [*proof.get('intermediate', []), current]:
+                key = scan['model_digest'], scan['config']
+                if key in models:
+                    prior = models[key]
+                    require(all(scan[k] == prior[k] for k in ('geometry_signature', 'opening_signature')),
+                            '同一模型及配置的读回记录矛盾')
+                models[key] = scan
             record = dict(id=name, incoming=i, outgoing=i+1, control=row['control'],
                           locate=row['locate'], clamp=row['clamp'], inspect_from=row['inspect_from'],
                           actual=curves.get('actual', []))
             for field in ('measured_chains', 'hole_coordinates', 'breakthrough', 'ball_gauge', 'taper_gauge',
-                          'axial_paths', 'grip'):
+                          'axial_paths', 'grip', 'intermediate'):
                 if field in proof:
                     record[field] = proof[field]
             if row.get('profile') == 'bar':
@@ -102,7 +108,6 @@ def sequence(route, reports, *, same_frame):
             if layers:
                 record['layers'] = layers
             states.append(current)
-            models[key] = current
             rows.append(record)
         except ValueError as exc:
             return dict(result, reason=str(exc), failed=name, pending=ids[i+1:])

@@ -121,8 +121,34 @@
 
 来料已有一个同轴、无台阶的圆柱通孔时，在上例 `stock.s` 中补入 `"bore":{"feature":"pilot","diameter":[7.99,8.01],"min_wall":1.97}`。孔名与端面、轴肩和外圆名分开。用最小外径减最大孔径，除以二，再扣除从来料到该轴段所有改径可能累积的偏心。上例最小段 j2 的保证壁厚为 (11.98−8.01)/2−0.01 = 1.975 mm。若工艺要求 1.98 mm，应暂缓。省略 `min_wall` 仍须保证正壁厚。
 
-- 工序可以车短原孔，不可在这个分支内改孔径或移孔心。每道都核对单一完整内圆、两端圆环面积和实际跨度，复算每段最薄壁厚。模型核对限共轴结构，分段孔、盲孔、孔向导或另有孔口记录的结构留待复核。
+- **本序沿用原孔**。工序可以车短原孔，孔径和轴心须保持。每道都核对单一完整内圆、两端圆环面积和实际跨度，复算每段最薄壁厚。当前轴类模型核对限共轴结构，分段孔、盲孔、中心孔、孔向导或另有孔口记录的结构留待复核。
 - 端视图沿 `shaft_view` 观察，未指定时选择常规正投影可见的一端。`sight` 只表示观察方向。原孔留在 `context_only`，不能推断成钻孔工步。纵向图的 `retained_bore` 将两条原生轮廓与端视孔口、背面圆边追溯到同一孔壁，核对孔长、孔径和两端位置。空心端面只在端视图强调本序外缘，避免在纵向图跨空腔画整条粗线。
+
+#### 同一装夹的多步通孔加工
+
+以下片段可作为上例实心棒料一项独立工序的 `steps`。使用 `"id":"P"`，支承与夹紧在原棒料上，保留 `"shaft_view":"E"`，去掉原有的轴肩校核。示例直径和偏移限值只用于测试。
+
+```text
+[
+  {"method":"drill","feature":"p","entry":"E","end":"through",
+   "diameter":[5.9,6.1],"max_offset":0.02,"min_wall":4.9},
+  {"method":"enlarge","feature":"p","entry":"E","diameter":[9.95,10.05],
+   "max_offset":0.01,"allowance":[1.915,2.085]},
+  {"method":"bore","feature":"p","entry":"E","diameter":[11.78,11.82],"max_offset":0.01},
+  {"method":"ream","feature":"p","entry":"E","diameter":[12,12.02],"max_offset":0.01}
+]
+```
+
+- `drill` 从实心圆料钻通，`max_offset` 相对来料定义的轴线。首钻不计算相对前孔的单边去料。后续按实际方法给 `enlarge` 扩孔、`bore` 镗孔、`ream` 铰孔或 `grind_id` 磨孔，引用同名现存通孔。各次偏移相对上次孔轴，名义轴线不变。改径后，同心单边去料为孔径增量的一半。偏心会使一侧减少、另一侧增加。保证壁厚还须扣除内外圆各次可能累积的偏移。
+- `entry` 取真实进刀端的名称，最终孔口正视方向服从最后一次孔加工。方法与方向来自路线。对称圆柱本身不能证明实际钻入方向、所用刀具或工步完整性。先与独立工序卡逐行核对。若模型含未支持的中心孔或其他结构，应暂缓，不能删除实际结构以通过检查。
+- 同序对这一孔连续加工时，`review` 先复算计划。联查时，按整道工序的顺序，在每个非末工步后各给一份 `inspect` 读回，末步使用本序完工读回。缺少、错序或尺寸不合的中间记录均暂缓。仅有末态时不能确认被切掉的中间直径。`sequence` 仍以工序为单位，工步证据在相应工序的 `intermediate` 中。
+- `machined_bore` 核对最后孔径、两端圆边和纵向内壁。选用 `red_thick` 时只突出当前可见的实际进刀孔口，内孔纵向虚线保持原样。下道只加工外圆或端面时，此孔恢复为 `retained_bore`。
+
+```text
+process.cmd stage route.json P stock.json finish.json --same-frame --intermediate drilled.json --intermediate enlarged.json --intermediate bored.json
+process.cmd sequence route.json stock.json finish.json --same-frame --intermediate P drilled.json --intermediate P enlarged.json --intermediate P bored.json
+process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame --intermediate drilled.json --intermediate enlarged.json --intermediate bored.json
+```
 
 ### 外圆直通键槽
 

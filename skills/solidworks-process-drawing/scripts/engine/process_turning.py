@@ -27,6 +27,7 @@ class Bar:
         self.position = {a: Counter(), b: Counter(stock=1)}
         self.offsets = {name: {}}
         self.bore = None
+        self.bore_offset = number(0)
         if 'bore' in spec:
             hole = spec['bore']
             fields(hole, ('feature', 'diameter'), ('min_wall',))
@@ -76,8 +77,8 @@ class Bar:
             ends = [self.faces[0], self.faces[-1]]
             walls = {}
             for key in self.journals:
-                # The stock bore stays fixed as each OD setup consumes some of the wall.
-                offset = sum(self.offsets[key].values(), number(0))
+                # OD and ID cuts may shift in opposite directions relative to the stock axis.
+                offset = sum(self.offsets[key].values(), self.bore_offset)
                 wall = (self.diameters[key][0]-self.inside[1])/2 - offset
                 require(wall > 0 and wall >= self.minimum, f'{key} 通孔剩余壁厚不足 {fmt(wall)} mm')
                 walls[key] = dict(max_offset=fmt(offset), minimum=fmt(wall))
@@ -144,6 +145,30 @@ class Bar:
         self.offsets[name][term] = number(step['max_offset'])
         return change
 
+    def internal(self, name, step, term):
+        """A full length hole in the stock frame. The route supplies tool direction."""
+        from process_route import _allowance
+        common = ('method', 'feature', 'diameter', 'entry', 'max_offset')
+        face = identifier(step.get('entry'))
+        require(face in (self.faces[0], self.faces[-1]), '通孔进刀需指定真实端面')
+        offset = number(step.get('max_offset'))
+        require(offset >= 0, '最大径向偏移应非负')
+        change = dict(entry=face, direction=self.normal(face), max_offset=fmt(offset))
+        if step['method'] == 'drill':
+            fields(step, (*common, 'end'), ('min_wall',))
+            require(step['end'] == 'through', '轴类首钻限完整贯通孔')
+            require(self.bore is None and name not in self.faces+self.journals, '已有通孔或要素重名')
+            self.bore = name
+            self.minimum = number(step.get('min_wall', 0))
+            require(self.minimum >= 0, '最小壁厚不能为负')
+        else:
+            fields(step, common, ('allowance',))
+            require(name == self.bore, '本工步需要已有同名通孔')
+            change.update(_allowance(pair(self.inside), step['diameter'], step, True))
+        self.inside = bounds(step['diameter'], True)
+        self.bore_offset += offset
+        return change
+
     def distances(self, items):
         require(isinstance(items, list), '轴向校核项需为数组')
         records = []
@@ -171,6 +196,7 @@ class Bar:
         clamp = _references(op['clamp'], before, '夹紧接触')
         require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
         controls, changes, fixture, display = {}, [], {}, {}
+        snapshots = []
         if 'grip' in op:
             from process_grip import begin, advance
             fixture['grip'] = begin(op['grip'], clamp, before)
@@ -188,6 +214,8 @@ class Bar:
                     require(all(c.get('reference') != name for c in changes),
                             f'{name} 已作本序轴向起点，后续再加工该面需分开核实')
                     change = self.face(name, step, term)
+                elif method in ('drill', 'enlarge', 'bore', 'ream', 'grind_id'):
+                    change = self.internal(name, step, term)
                 else:
                     require(method in ('turn_step', 'turn', 'grind_od'), '未支持的阶梯轴工步')
                     change = self.radial(name, step, term)
@@ -198,8 +226,10 @@ class Bar:
                     targets.append(change['shoulder'])
                 for target in targets:
                     require(target not in locate+clamp, f'{target} 与本次装夹面重叠')
-                    require(target not in controls, f'{target} 同一工序重复加工需另核分步状态')
-                    controls[target] = [method]
+                    require(target not in controls or target == self.bore,
+                            f'{target} 同一工序重复加工需另核分步状态')
+                    controls.setdefault(target, []).append(method)
+                snapshots.append(state)
                 if 'grip' in fixture:
                     advance(fixture['grip'], state, index, targets)
                 changes.append(dict(method=method, feature=name, result=state[name], **change))
@@ -210,6 +240,12 @@ class Bar:
             end = identifier(op['shaft_view'])
             require(end in (self.faces[0], self.faces[-1]), '轴端观察方向需指定真实端面')
             display['shaft_view'] = end
+        if self.bore in controls:
+            cuts = [c for c in changes if c['feature'] == self.bore]
+            require(display.get('shaft_view', cuts[-1]['entry']) == cuts[-1]['entry'],
+                    '轴端观察方向须能正视最后一次孔加工的进刀端')
+            if len(cuts) > 1:
+                display['intermediate_states'] = snapshots[:-1]
         if 'highlight' in op:
             require(op['highlight'] == 'red_thick' and 'shaft_view' in display,
                     '阶梯轴突出加工边需指定轴端及 red_thick')

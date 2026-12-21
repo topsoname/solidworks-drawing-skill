@@ -308,7 +308,7 @@ def _deposits(row, result):
     return keys
 
 
-def stage(route, stage_id, before, after, *, same_frame):
+def stage(route, stage_id, before, after, *, same_frame, intermediate=()):
     """An evidence check only. Never turn a review result into manufacturing approval."""
     name = identifier(stage_id)
     plan = review(route)
@@ -317,21 +317,23 @@ def stage(route, stage_id, before, after, *, same_frame):
         return dict(stage=name, units='mm', status='hold', released=False,
                     reason=plan.get('reason', '工序不存在'))
     op = next(item for item in route['operations'] if item['id'] == name)
-    return verify_stage(route.get('planes'), op, row, before, after, same_frame=same_frame)
+    return verify_stage(route.get('planes'), op, row, before, after, same_frame=same_frame,
+                        intermediate=intermediate)
 
 
-def verify_stage(planes, op, row, before, after, *, same_frame):
+def verify_stage(planes, op, row, before, after, *, same_frame, intermediate=()):
     """Use the same checks for a single operation and a complete ordered run."""
     name = row['id']
     result = dict(stage=name, units='mm', status='hold', released=False)
     try:
+        require(row.get('profile') == 'bar' or intermediate in ((), []), '此类工序暂不接收中间读回')
         if row.get('profile') == 'taper':
             from process_taper_stage import verify
             result.update(verify(planes, op, row, before, after, same_frame))
             return result
         if row.get('profile') == 'bar':
             from process_turning_stage import verify
-            result.update(verify(row, before, after, same_frame))
+            result.update(verify(row, before, after, same_frame, intermediate))
             return result
         require(planes, '需提供平面与模型端面的对应关系')
         from process_removal import verify as verify_stock
