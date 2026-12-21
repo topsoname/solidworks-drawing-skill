@@ -505,6 +505,10 @@ def review(route):
     ids = [identifier(op.get('id') if isinstance(op, dict) else None) for op in ops]
     require(len(ids) == len(set(ids)), '工序编号重复')
     report = dict(units='mm', status='review_only', released=False, operations=[])
+    if bar and bar.parting is not None:
+        report['parting'] = bar.parting
+        if bar.parting['status'] == 'hold':
+            return dict(report, status='hold', reason=bar.parting['reason'], pending=ids)
     for i, op in enumerate(ops):
         try:
             row = bar.operation(op, i+1) if bar else _operation(current, op, route.get('planes', {}))

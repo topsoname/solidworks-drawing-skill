@@ -13,7 +13,7 @@ class Bar:
     def __init__(self, stock):
         require(len(stock) == 1, '阶梯轴或轴套需从一根圆料开始')
         name, spec = next(iter(stock.items()))
-        fields(spec, ('kind', 'axis', 'xy', 'ends', 'diameter', 'length'), ('bore',))
+        fields(spec, ('kind', 'axis', 'xy', 'ends', 'diameter', 'length'), ('bore', 'parting'))
         require(spec['axis'] in ('X', 'Y', 'Z'), '棒料轴向无效')
         self.axis, self.center = spec['axis'], pair(vector(spec['xy'], 2))
         require(isinstance(spec['ends'], list) and len(spec['ends']) == 2,
@@ -24,6 +24,10 @@ class Bar:
         self.journals = [name]
         self.diameters = {name: bounds(spec['diameter'], True)}
         self.ranges = {'stock': bounds(spec['length'], True)}
+        self.parting = None
+        if 'parting' in spec:
+            from process_parting import plan
+            self.parting = plan(spec['parting'], spec['length'])
         self.position = {a: Counter(), b: Counter(stock=1)}
         self.offsets = {name: {}}
         self.bore = None

@@ -59,6 +59,10 @@ def sequence(route, reports, *, same_frame, intermediate=None):
     states, rows, origins, models = [], [], {}, {}
     axial_links = {}
     result = dict(units='mm', status='hold', released=False, states=states, operations=rows)
+    if 'parting' in plan:
+        result['parting'] = plan['parting']
+        if plan['parting']['status'] == 'hold':
+            return dict(result, reason=plan['reason'], pending=ids)
     if intermediate is None:
         intermediate = {}
     if not isinstance(intermediate, dict) or set(intermediate).difference(ids):

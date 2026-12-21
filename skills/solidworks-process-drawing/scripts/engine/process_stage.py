@@ -312,13 +312,15 @@ def stage(route, stage_id, before, after, *, same_frame, intermediate=()):
     """An evidence check only. Never turn a review result into manufacturing approval."""
     name = identifier(stage_id)
     plan = review(route)
+    supply = {'parting': plan['parting']} if 'parting' in plan else {}
     row = next((item for item in plan['operations'] if item['id'] == name), None)
     if row is None:
         return dict(stage=name, units='mm', status='hold', released=False,
-                    reason=plan.get('reason', '工序不存在'))
+                    reason=plan.get('reason', '工序不存在'), **supply)
     op = next(item for item in route['operations'] if item['id'] == name)
-    return verify_stage(route.get('planes'), op, row, before, after, same_frame=same_frame,
-                        intermediate=intermediate)
+    result = verify_stage(route.get('planes'), op, row, before, after, same_frame=same_frame,
+                          intermediate=intermediate)
+    return dict(result, **supply)
 
 
 def verify_stage(planes, op, row, before, after, *, same_frame, intermediate=()):
