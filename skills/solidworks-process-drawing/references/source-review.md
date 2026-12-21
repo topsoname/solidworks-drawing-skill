@@ -15,6 +15,7 @@
 
 | 查阅目的 | 标准与版本提示 |
 |---|---|
+| 投影和视图 | [GB/T 14692-2008](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D774EED3A7E05397BE0A0AB82A) 全部代替已废止的 [GB/T 14692-1993](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D788A1D3A7E05397BE0A0AB82A)。[GB/T 4458.1-2002](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D79F7BD3A7E05397BE0A0AB82A) 全部代替 1984 版，2023 年的复审结论为整合修订，目录仍列为现行。剖视图和断面图另查 [GB/T 17452-1998](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D78FA4D3A7E05397BE0A0AB82A) |
 | 机械制造工艺术语 | [GB/T 4863-2008](https://std.samr.gov.cn/gb/search/gbDetailed?id=IEGG5x%2BpVZ8%3D&mode=p)，页面同时列有修订计划，计划号不能当作已实施版本 |
 | 工艺规程设计 | [GB/T 24737.5-2009](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7F65AD3A7E05397BE0A0AB82A)。旧资料引用的 [JB/T 9169.5-1998](https://std.samr.gov.cn/hb/search/stdHBDetailed?id=8B1827F19818BB19E05397BE0A0AB44A) 于 2024-08-09 废止，两者的题名相近，未据此认定直接替代 |
 | 文件完整性与工艺规程格式 | 查完整性见 [GB/T 24738-2009](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7D448D3A7E05397BE0A0AB82A)、[JB/T 9165.1-1998](https://std.samr.gov.cn/hb/search/stdHBDetailed?id=8B1827F1DD15BB19E05397BE0A0AB44A)。查格式见 [JB/T 9165.2-1998](https://std.samr.gov.cn/hb/search/stdHBDetailed?id=8B1827F176E3BB19E05397BE0A0AB44A)。同为 1998 年发布的标准，状态可能不同 |

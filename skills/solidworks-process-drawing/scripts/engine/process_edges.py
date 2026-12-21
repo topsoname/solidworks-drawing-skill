@@ -266,7 +266,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     scan = scan_model(part, api.call, api.vector)
     require(geometry_signature(scan.faces) == proof['geometry']['after']['geometry_signature'],
             '加工边复核时的实际模型几何发生变化')
-    if 'panel_views' in proof:
+    if 'panel_views' in proof or 'angle_views' in proof:
         from process_panel_view import readback as panel_readback
         return panel_readback(api, views, proof, roles, scan)
     outlines = proof.get('outline_plan', [])

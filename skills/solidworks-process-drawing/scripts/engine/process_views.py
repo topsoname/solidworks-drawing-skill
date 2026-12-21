@@ -108,6 +108,11 @@ def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None,
     if len(entries) == 1 and measured:
         name, entry = next(iter(entries.items()))
         shape = measured.get(name, {})
+        if shape.get('section') == 'angle':
+            from process_angle_view import profile_role
+            kept = {'F', entry, profile_role(shape['width_axis'], axes)}
+            horizontal = [k for k in horizontal if k in kept]
+            vertical = [k for k in vertical if k in kept]
         if shape.get('form') in ('land', 'channel', 'pocket'):
             from process_panel_view import roles as panel_roles
             face, profile = panel_roles(shape, axes)
@@ -200,7 +205,7 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
         ensure(all(abs(a-b) < .02 for a, b in zip(xy, plan['centers'][k])),
                f'{k} 装夹后的投影对齐位置不符')
     evidence = ('edge_plan', 'index_edges', 'profile_edges', 'plate_references',
-                'through_edges', 'seat_edges', 'coordinate_edges', 'taper_edges', 'panel_views')
+                'through_edges', 'seat_edges', 'coordinate_edges', 'taper_edges', 'panel_views', 'angle_views')
     if any(k in proof for k in evidence) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view
@@ -219,6 +224,7 @@ def build(api, req):
     source = Path(req['part']).resolve(strict=True)
     stage = req['stage']
     proof = req['operation']
+    require(proof.get('profile') != 'angle' or proof.get('angle_views'), '缺少角形料的加工和截面依据')
     require(proof.get('profile') != 'panel' or proof.get('panel_views'), '缺少铣削轮廓投影依据')
     ensure(proof['stage'] == stage and proof['status'] == 'review_only'
            and proof['geometry']['after']['model_digest'] == req['expected']

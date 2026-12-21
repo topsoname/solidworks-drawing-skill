@@ -379,6 +379,9 @@ def _check_chain(spec, before, after):
 
 
 def _operation(before, op, planes):
+    if any(v['kind'] == 'angle' for v in before.values()):
+        from process_angle_route import operation as angle_operation
+        return angle_operation(before, op)
     from process_panel_route import METHODS, operation as panel_operation
     if (any(v['kind'] == 'panel' for v in before.values())
             or (isinstance(op.get('steps'), list) and any(
@@ -520,6 +523,10 @@ def review(route):
         require('planes' not in route, '阶梯轴的两端按 ends 和 axis 定向')
         bar = Bar(stock)
         current = bar.describe()
+    elif isinstance(stock, dict) and any(isinstance(v, dict) and v.get('kind') == 'angle' for v in stock.values()):
+        from process_angle_route import initial
+        require('planes' not in route, '角形料按两翼实面与两个下料端面定向')
+        current = initial(stock)
     else:
         current = _stock(stock)
     if 'planes' in route:

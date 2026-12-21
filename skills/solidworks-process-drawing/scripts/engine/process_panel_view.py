@@ -121,12 +121,14 @@ def _projected(target, geom, project, scale):
     points = [project([v/1000 for v in pt])[:2] for pt in target['endpoints']]
     center = project([v/1000 for v in target['center']])[:2]
     tol = EPS*scale+4e-6
-    require(dist(geom[2:4], center) <= tol, '型腔圆角中心投影不符')
+    require(dist(geom[2:4], center) <= tol, '圆弧或孔心投影不符')
+    if target['sweep'] == 360:
+        return [geom[2:4], geom[7][:2]]
     ends = [geom[7][:2], geom[8][:2]]
     ordered = [pair for pair in (ends, ends[::-1])
                if all(dist(a, b) <= tol for a, b in zip(pair, points))]
-    require(len(ordered) == 1, '型腔圆角端点与入口边不符')
-    return ordered[0]
+    require(len(ordered) == 1, '圆弧端点与入口边不符')
+    return [geom[2:4], *ordered[0]] if target.get('keep_center') else ordered[0]
 
 
 def _distance(line, point):
@@ -179,7 +181,12 @@ def readback(api, views, proof, roles, scan):
     """Account for the rim, bottom and side projections even when no edge is colored."""
     from process_edges import _attributes, _display, _faces, matches
     from turret_scan import _geometry, _projector
-    plan = proof['panel_views']
+    if 'angle_views' in proof:
+        from process_angle_view import measure
+        family = 'angle'
+    else:
+        family, measure = 'panel', _measure
+    plan = proof[family+'_views']
     name = plan['feature']
     main, side = plan['entry'], plan['profile']
     require(main == roles[name] and main in views and side in views and main != side,
@@ -213,8 +220,9 @@ def readback(api, views, proof, roles, scan):
                 marks[label] = dict(feature=name, role=label, view=role, color=int(color),
                                     faces=t['panel_faces'], line_weight=int(weight), xy_mm=xy)
         if targets:
-            key = 'panel_profile' if role == side else 'panel_plan'
-            result[role][key] = _measure(proof['outgoing'][name], targets, seen, role == side, scale)
+            key = family+('_profile' if role == side else '_plan')
+            item = plan.get('item', proof['outgoing'][name])
+            result[role][key] = measure(item, targets, seen, role == side, scale)
         if marks:
             result[role]['machined_edges'] = [marks[k] for k in sorted(marks)]
     return result

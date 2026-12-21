@@ -66,7 +66,11 @@ class EntryPointTests(unittest.TestCase):
             if name == 'review':
                 self.assertEqual(result['status'], 'review_only')
                 row = result['operations'][-1]
-                if row['id'] == 'M':
+                if row['id'] == 'A3':
+                    self.assertEqual(row['profile'], 'angle')
+                    self.assertEqual(row['outgoing']['opening']['thickness'], ['8.98', '9.02'])
+                    self.assertEqual(row['outgoing']['pivot']['root_distance'], ['23.96', '24.04'])
+                elif row['id'] == 'M':
                     slab = row['fixture']['slab']
                     self.assertEqual(slab['obstacles']['jaw']['gap'], ['2.98', '4.02'])
                     self.assertEqual(slab['radial_depth'], ['1.97', '2.03'])
@@ -130,7 +134,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*6 + ['chain']*2 + ['limits', 'samples', 'repair', 'shims', 'recheck', 'parting'])
+        self.assertCountEqual(covered, ['review']*7 + ['chain']*2 + ['limits', 'samples', 'repair', 'shims', 'recheck', 'parting'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):
