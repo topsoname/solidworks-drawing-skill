@@ -169,6 +169,9 @@ def verify(row, before, after, same_frame):
     for label in ('profile', 'fixture', 'control', 'changes', 'locate', 'clamp', 'inspect_from',
                   'context_only', 'groups', 'chains', 'depths'):
         result[label] = row[label]
+    if 'feed' in sheet:
+        from process_blank_stage import piercing
+        result['shearing'] = piercing(row, new, key)
     from process_sheet_view import bind
     bind(result, row, shape, key)
     return result

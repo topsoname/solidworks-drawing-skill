@@ -68,7 +68,11 @@ class EntryPointTests(unittest.TestCase):
             if name == 'review':
                 self.assertEqual(result['status'], 'review_only')
                 row = result['operations'][-1]
-                if row['id'] == 'B1':
+                if row['id'] == 'C1' and row['profile'] == 'blank':
+                    self.assertEqual(row['outgoing']['S']['outline']['edges_kept'], ['C', 'D'])
+                    self.assertEqual(row['control'], {'h': ['pierce'], 'S': ['blank']})
+                    self.assertEqual(row['cutting']['factor'], '1.1')
+                elif row['id'] == 'B1':
                     self.assertEqual(row['profile'], 'sheet')
                     bend = row['outgoing']['S']['bend']
                     self.assertEqual(bend['bend_center'], ['58', '58'])
@@ -177,7 +181,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*10 + ['chain']*2 + ['limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web'])
+        self.assertCountEqual(covered, ['review']*11 + ['chain']*2 + ['limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

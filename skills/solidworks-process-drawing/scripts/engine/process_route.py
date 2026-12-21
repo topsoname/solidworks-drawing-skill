@@ -540,6 +540,10 @@ def review(route):
         from process_fork_route import initial
         require('planes' not in route, '叉形料按长度方向和高度方向确定各面')
         current = initial(stock)
+    elif isinstance(stock, dict) and any(isinstance(v, dict) and v.get('kind') == 'strip' for v in stock.values()):
+        from process_blank_route import initial
+        require('planes' not in route, '条料按板面、送料方向和宽度定向')
+        current = initial(stock)
     elif isinstance(stock, dict) and any(isinstance(v, dict) and v.get('kind') == 'sheet' for v in stock.values()):
         from process_sheet_route import initial
         require('planes' not in route, '板料按两翼内法向与板宽方向确定各面')

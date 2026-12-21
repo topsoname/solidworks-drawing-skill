@@ -230,6 +230,11 @@ def projected_edges(api, view, role, scan, targets):
         require(t['mark'] == styled and (not styled or (color == 255 and weight == 3)),
                 f'{role} 的 {label} 颜色或线宽不符')
         xy = _projected(t, geom, project, scale)
+        if 'arc_mid' in t:
+            from process_blank_scan import rim
+            mid = rim(edge, api).get('mid')
+            require(mid and dist(mid, t['arc_mid']) <= EPS, '落料圆弧截取区间不符')
+            xy.append(project([v/1000 for v in mid])[:2])
         require(label not in seen or seen[label] == xy, f'{role} 同一轮廓显示不一致')
         seen[label] = xy
         if styled:

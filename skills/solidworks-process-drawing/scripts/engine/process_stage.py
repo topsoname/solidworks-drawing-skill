@@ -346,6 +346,10 @@ def verify_stage(planes, op, row, before, after, *, same_frame, intermediate=())
             from process_fork_stage import verify
             result.update(verify(row, before, after, same_frame))
             return result
+        if row.get('profile') == 'blank':
+            from process_blank_stage import verify
+            result.update(verify(row, before, after, same_frame))
+            return result
         if row.get('profile') == 'sheet':
             from process_sheet_stage import verify
             result.update(verify(row, before, after, same_frame))

@@ -1,4 +1,4 @@
-"""Rectangular blank, through piercing, then one right-angle bend."""
+"""Pierce the flat stock, then cut out a blank or form one right-angle bend."""
 from copy import deepcopy
 from itertools import combinations
 
@@ -65,10 +65,10 @@ def _spacing(holes):
 
 def operation(before, op):
     from process_route import _references
-    fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('setup_view', 'highlight'))
+    fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('setup_view', 'highlight', 'cutting'))
     stock, = [k for k, v in before.items() if v['kind'] == 'sheet']
     sheet = before[stock]
-    require(sheet['state'] == 'flat', '此路线仅允许平板冲孔后折弯一次')
+    require(sheet['state'] == 'flat', '仅从平整矩形来料冲孔、落料或折弯')
     faces = set(sheet['ends']+sheet['sides']+sheet['skins'])
     locate = _references(op['locate'], faces, '装夹定位')
     clamp = _references(op['clamp'], faces, '夹紧接触')
@@ -78,17 +78,30 @@ def operation(before, op):
             '须按实际工序给出冲孔或折弯')
     changes, control, state = [], {}, deepcopy(before)
     methods = {identifier(s.get('method')) for s in steps}
-    if methods == {'pierce'}:
-        require(len({identifier(s.get('entry')) for s in steps}) == 1, '本序各孔须从同一板面冲入')
-        for step in steps:
+    blank = 'blank' in methods
+    if methods <= {'pierce', 'blank'}:
+        entries = {identifier(s.get('entry')) for s in steps}
+        require(len(entries) == 1 and entries.issubset(sheet['skins']), '本序须从同一板面冲入')
+        if blank:
+            require('feed' in sheet and steps[-1]['method'] == 'blank'
+                    and all(s['method'] == 'pierce' for s in steps[:-1]),
+                    '落料仅限条料的末步，可在本工位同时冲孔')
+        for step in (steps[:-1] if blank else steps):
             key = identifier(step.get('feature'))
             require(key not in faces and key not in state, '孔名与已有要素重名')
             state[key] = _pierce(sheet, step, inspect)
             changes.append(dict(feature=key, method='pierce', result=state[key]))
             control[key] = ['pierce']
         _spacing({k: v for k, v in state.items() if k != stock})
+        if blank:
+            from process_blank_route import station
+            require(steps[-1].get('feature') == stock, '落料对象须为当前条料')
+            plan = station(sheet, steps[-1], inspect)
+            state[stock].update(state='blanked', outline=plan)
+            control[stock] = ['blank']
+            changes.append(dict(feature=stock, method='blank', result=plan))
     else:
-        require(methods == {'fold90'} and len(steps) == 1, '折弯工序只处理一次直角折弯')
+        require('feed' not in sheet and methods == {'fold90'} and len(steps) == 1, '折弯工序只处理一次直角折弯')
         step, = steps
         require(step.get('feature') == stock, '折弯对象须为原板料')
         require(set(sheet['ends']+[sheet['skins'][1]]) <= set(inspect),
@@ -100,6 +113,10 @@ def operation(before, op):
         control[stock] = ['fold90']
         changes.append(dict(feature=stock, method='fold90', result=plan))
     fixture, display = dict(contact_verified=False), {}
+    if 'cutting' in op:
+        from process_blank_route import cutting
+        require('feed' in sheet, '剪切力参数只适用于已指定送料方向的条料')
+        display['cutting'] = cutting(op['cutting'])
     if 'setup_view' in op:
         require(isinstance(op['setup_view'], dict), '需明确装夹方向')
         frames(op['setup_view'])
@@ -107,7 +124,7 @@ def operation(before, op):
     if 'highlight' in op:
         require(op['highlight'] == 'red_thick', '加工边显示方式无效')
         display['highlight'] = op['highlight']
-    return dict(id=op['id'], profile='sheet', fixture=fixture, incoming=before, outgoing=state,
+    return dict(id=op['id'], profile='blank' if blank else 'sheet', fixture=fixture, incoming=before, outgoing=state,
                 control=control, context_only=[k for k in before if k not in control],
                 changes=changes, locate=locate, clamp=clamp, inspect_from=inspect,
                 groups=[], chains={}, depths={}, **display)
