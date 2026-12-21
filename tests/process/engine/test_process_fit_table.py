@@ -182,3 +182,89 @@ class SingleZoneTests(TestCase):
         data['shaft']['deviations_um'] = [-8, 8]
         self.assertEqual(fit(data)['kind'], 'transition')
         self.assertEqual(fit(data)['status'], 'review_only')
+
+
+class OffsetZoneTests(TestCase):
+    def lookup(self, code, nominal, given=None, source='GB/T 1800.2-2020'):
+        spec = dict(method='zone', nominal=nominal, role='hole' if code.isupper() else 'shaft',
+                    table=dict(reference=source, zone=code))
+        if given is not None:
+            spec['deviations_um'] = given
+        return fit(spec)
+
+    def test_hole_correction_limits_and_shaft_grade_switch(self):
+        cases = [
+            ('K8', 3, 8, -14, 0), ('K8', '3.0001', 8, -13, 5),
+            ('M5', 10, 9, -10, -4), ('N7', 50, 9, -33, -8),
+            ('N8', 500, 9, -103, -6), ('P6', 3, 10, -12, -6),
+            ('P7', 50, 10, -42, -17), ('P8', 50, 10, -65, -26),
+            ('k7', 50, 24, 2, 27), ('k8', 50, 24, 0, 39),
+            ('m8', 50, 25, 9, 48), ('n8', 50, 25, 17, 56),
+            ('n5', 80, 25, 20, 33), ('p8', 500, 26, 68, 165)]
+        for code, size, n, low, high in cases:
+            with self.subTest(code=code, nominal=size):
+                result = self.lookup(code, size, [low, high])
+                self.assertEqual(result['status'], 'review_only')
+                self.assertEqual(result['table']['table_number'], n)
+                self.assertTrue(result['table']['table_values_verified'])
+                self.assertFalse(result['released'])
+
+    def test_M6_specified_exception_does_not_extend_to_neighbours(self):
+        for size, low, high in [(250, -37, -8), ('250.0001', -41, -9),
+                                (315, -41, -9), ('315.0001', -46, -10)]:
+            table_data = self.lookup('M6', size)['table']
+            self.assertEqual(table_data['expected_deviations_um'], [str(low), str(high)])
+        q = self.lookup('M6', 280, [-43, -11])
+        self.assertEqual(q['status'], 'hold')
+        self.assertEqual(q['table']['expected_limits_mm'], ['279.959', '279.991'])
+        self.assertEqual(q['supplied']['deviations_um'], ['-43', '-11'])
+        self.assertEqual(self.lookup('M5', 280, [-36, -13])['table']['check'], 'matched')
+        self.assertEqual(self.lookup('m6', 280, [20, 52])['table']['check'], 'matched')
+
+    def test_empty_cells_are_neither_zero_nor_extrapolated(self):
+        for code, start in [('m8', 11), ('n8', 20)]:
+            data = dict(method='limits', nominal=65,
+                        hole=dict(deviations_um=[0, 30], table=table('H7', 50, 80)),
+                        shaft=dict(deviations_um=[start, start+46], table=table(code, 50, 80)))
+            for q in (self.lookup(code, '50.000001'), self.lookup(code, 500), fit(data)):
+                self.assertEqual(q['status'], 'hold')
+                self.assertIn('未列', q['reason'])
+                self.assertNotIn('expected_deviations_um', q.get('shaft', q)['table'])
+                self.assertNotIn('reference_gap_um', q)
+            self.assertEqual(self.lookup(code.upper(), 65)['status'], 'review_only')
+            self.assertEqual(self.lookup(code[0]+'7', 65)['status'], 'review_only')
+            route = steps()
+            data['feature'] = route['operations'][0]['steps'][0]['feature']
+            del data['method']
+            route['operations'][0]['diameter_fits'] = dict(check=data)
+            self.assertEqual(review(route)['status'], 'hold')
+            self.assertIn(code, review(route)['reason'])
+
+    def test_pair_uses_signed_limits_and_exact_edition(self):
+        data = dict(method='limits', nominal=46,
+                    hole=dict(deviations_um=[0, 25], table=table('H7', 30, 50)),
+                    shaft=dict(deviations_um=[9, 25], table=table('m6', 30, 50)))
+        q = fit(data)
+        self.assertEqual((q['kind'], q['gap_um']), ('transition', ['-25', '16']))
+        self.assertTrue(q['shaft']['table']['table_values_verified'])
+        data['shaft'] = dict(deviations_um=[26, 42], table=table('p6', 30, 50))
+        q = fit(data)
+        self.assertEqual((q['kind'], q['gap_um']), ('interference', ['-42', '-1']))
+        self.assertTrue(q['shaft']['table']['table_values_verified'])
+        historical = self.lookup('p6', 50, [26, 42], 'GB/T 1800.2-2009')
+        self.assertEqual(historical['status'], 'hold')
+        self.assertNotIn('expected_limits_mm', historical['table'])
+        self.assertIn('表号应为 26', self.lookup('p6', 50, source='GB/T 1800.2-2020 表 25')['reason'])
+
+    def test_matching_gap_does_not_validate_another_size(self):
+        data = dict(method='limits', nominal=28, target_mm=['0.019', '0.079'],
+                    hole=dict(deviations_um=[0, 33], table=table('H8', 18, 30)),
+                    shaft=dict(deviations_um=[-41, -20], table=table('f7', 18, 30)))
+        self.assertEqual(fit(data)['status'], 'review_only')
+        data['nominal'] = 68
+        for role in ('hole', 'shaft'):
+            data[role]['table'].update(over=50, through=80)
+        q = fit(data)
+        self.assertEqual(q['gap_um'], ['20', '74'])
+        self.assertEqual(q['reference_gap_um'], ['30', '106'])
+        self.assertEqual(q['status'], 'hold')
