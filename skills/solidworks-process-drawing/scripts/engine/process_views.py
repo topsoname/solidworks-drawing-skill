@@ -171,7 +171,7 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
         ensure(all(abs(a-b) < .02 for a, b in zip(xy, plan['centers'][k])),
                f'{k} 装夹后的投影对齐位置不符')
     evidence = ('edge_plan', 'index_edges', 'profile_edges', 'plate_references',
-                'through_edges', 'coordinate_edges')
+                'through_edges', 'seat_edges', 'coordinate_edges')
     if any(k in proof for k in evidence) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view

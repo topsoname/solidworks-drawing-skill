@@ -46,28 +46,72 @@ def predict(diameter, balls, wall):
                 over_balls=pair(((a[0]+b[0])/2+z0, (a[1]+b[1])/2+z1)))
 
 
+def seated(near, far, bottom_depth, correction, allowed):
+    """A measured depth seats the far ball on a flat floor. Its top is not a new reading."""
+    fields(far, ('diameter', 'seat'))
+    require(far['seat'] == 'flat_bottom', '远球必须确认支承在实际平底上')
+    a, top, first = _ball(near, correction)
+    b = bounds(far['diameter'], True)
+    base = bounds(bottom_depth)
+    floor = tuple(x+y for x, y in zip(base, correction))
+    require(allowed[0] <= floor[0] and floor[1] <= allowed[1], '修正后底面读数超出本序有效孔深')
+    # H spans the outer poles. A larger H reduces D while larger balls increase it.
+    h0, h1 = base[0]-top[1], base[1]-top[0]
+    s0, s1 = (a[0]+b[0])/2, (a[1]+b[1])/2
+    require(max(a[1], b[1]) < h0 and h1 < 2*s0, '底面与近球顶间距不支持两球有序相切')
+    require(first[0] > 0, '近球与孔壁的接点越过入口')
+    second = floor[0]-b[1]/2, floor[1]-b[0]/2
+    low = s0+sqrt_interval(h1*(2*s0-h1))[0]
+    high = s1+sqrt_interval(h0*(2*s1-h0))[1]
+    require(low > max(a[1], b[1]), '不能保证两只量球分别通过孔口')
+    return dict(diameter=pair((low, high)), over_balls=pair((h0, h1)), bottom_depth=pair(floor),
+                center_difference=pair((h0-s1, h1-s0)), center_depths=[pair(first), pair(second)],
+                zero_correction=pair(correction), balls=[pair(a), pair(b)])
+
+
+def _ideal(record, diameter, length):
+    balls = record['inferred']['balls']
+    ideal = predict(diameter, balls, length)
+    if record.get('seat') == 'flat_bottom':
+        z = Fraction(ideal['center_difference'][1])
+        require(z+bounds(balls[1], True)[1]/2 < length, '远球落底后近球接点超出模型孔口')
+        small, large = map(Fraction, ideal['over_balls'])
+        ideal['near_top_depth'] = pair((length-large, length-small))
+    return ideal
+
+
 def check(spec, state, controls, planes, inspect_from, spans):
-    fields(spec, ('feature', 'from', 'contact', 'near', 'far'), ('zero_correction',))
+    fields(spec, ('feature', 'from', 'contact', 'near', 'far'), ('zero_correction', 'bottom_depth'))
     name, datum = identifier(spec['feature']), identifier(spec['from'])
     require(spec['contact'] == 'opposed_in_diameter', '需确认两球相切且在同一轴截面抵住相对孔壁')
     obj = state.get(name, {})
     require(name in controls and obj.get('kind') == 'hole' and
             all(m in ('drill', 'ream', 'bore', 'grind_id') for m in controls[name]),
             '双球法仅核对本序钻、铰、镗或磨削的孔')
-    require(obj['end'] == 'through' and 'counterbore' not in obj and 'thread' not in obj
-            and not any(x.get('bore') == name for x in state.values()), '双球法需要完整单层直通孔')
+    require('counterbore' not in obj and 'thread' not in obj
+            and not any(x.get('bore') == name for x in state.values()), '双球法需要完整单层圆柱孔')
     require(datum in inspect_from and datum in planes and obj['entry'] in planes and
             planes[datum][1] == planes[obj['entry']][1] and datum in spans,
             '双球读数需从已指定的检验端面起算并核对对面距离')
     correction = bounds(spec.get('zero_correction', [0, 0]))
-    observed = infer(spec['near'], spec['far'], correction, spans[datum])
+    options = {}
+    extent = spans[datum]
+    if obj['end'] == 'blind':
+        require('bottom_depth' in spec and 'point_angle' not in obj and datum == obj['entry'],
+                '双球盲孔核对须从入口量到真实平底，不能用钻尖或背面起算')
+        extent = bounds(obj['depth'], True)
+        observed = seated(spec['near'], spec['far'], spec['bottom_depth'], correction, extent)
+        options['seat'] = 'flat_bottom'
+    else:
+        require('bottom_depth' not in spec, '通孔不能指定孔底支承')
+        observed = infer(spec['near'], spec['far'], correction, extent)
     limits = bounds(obj['diameter'], True)
     lo, hi = map(Fraction, observed['diameter'])
     require(limits[0] <= lo and hi <= limits[1],
             f'{name} 双球反算孔径 {fmt(lo)} 至 {fmt(hi)} mm 超出本序范围')
     return dict(feature=name, datum=datum, end=planes[datum], inferred=observed,
-                limits=pair(limits), wall=pair(spans[datum]), contact=spec['contact'],
-                contact_verified=False, released=False)
+                limits=pair(limits), wall=pair(extent), contact=spec['contact'],
+                contact_verified=False, released=False, **options)
 
 
 def bind(record, measured, envelope):
@@ -76,22 +120,38 @@ def bind(record, measured, envelope):
     extent = envelope[axis]
     length = number(extent[1])-number(extent[0])
     require(measured[key]['axis'] == axis, '量球检验方向与孔轴不一致')
-    ideal = predict(measured[key]['diameter'], record['inferred']['balls'], length)
+    if 'seat' in record:
+        flat = measured[key].get('flat_bottom')
+        require(flat and flat['entry'] == record['end'], '实测未找到与检验面对应的完整平底')
+        length = number(flat['depth'])
+    ideal = _ideal(record, measured[key]['diameter'], length)
     return dict(record, model=ideal)
 
 
-def on_paper(record, openings):
+def on_paper(record, openings, depth_edges=None):
     """Associate depth origins with the correct model rim, including a rear reference."""
     from process_compare import AXES
     hits = [o for o in openings if o['feature'] == record['feature']]
-    require(len(hits) == 1 and hits[0]['shared_cylinder'], '双球检验缺少唯一的贯通孔壁证据')
+    require(len(hits) == 1 and hits[0]['shared_cylinder'], '双球检验缺少唯一的完整孔壁证据')
     o = hits[0]
     direction = record['end']
     require(direction[1] == o['entry'][1], '检验方向与原生孔口轴向不符')
     front = direction == o['entry']
     origin = o['mouth_center' if front else 'exit_center']
     reference = number(origin[AXES.index(direction[1])])
-    ideal = predict(o['diameter_mm'], record['inferred']['balls'], number(o['wall_mm']))
+    extra = {}
+    if 'seat' in record:
+        edge = (depth_edges or {}).get(record['feature'])
+        require(front and edge and edge['form'] == 'flat_bottom' and edge['view'] != o['view']
+                and edge['faces'] == o.get('floor_faces') and edge['depth_mm'] == o.get('depth_mm'),
+                '孔底支承须与侧视图实际终止圆边一致')
+        length = number(o['depth_mm'])
+        extra.update(seat=record['seat'], depth_view=edge['view'], floor_center=o['floor_center'],
+                     needs_review=edge['needs_review'])
+    else:
+        require('wall_mm' in o, '未找到直通孔另一端')
+        length = number(o['wall_mm'])
+    ideal = _ideal(record, o['diameter_mm'], length)
     require(ideal == record['model'], '实际孔口直径或轴向长度改变了量球核对结果')
     sign = -1 if direction[0] == '+' else 1
     stations = [pair(sorted(reference+sign*Fraction(v) for v in depths))
@@ -99,4 +159,4 @@ def on_paper(record, openings):
     return dict(feature=record['feature'], datum=record['datum'], end=direction,
                 reference_rim='mouth' if front else 'exit', origin=origin,
                 center_stations=stations, view=o['view'], model=ideal,
-                contact_verified=False, released=False)
+                contact_verified=False, released=False, **extra)

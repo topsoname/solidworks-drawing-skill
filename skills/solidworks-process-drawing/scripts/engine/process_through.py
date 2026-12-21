@@ -72,7 +72,7 @@ def check_sequence(changes, controls, state):
 
 def bind(row, op, measured, directions, envelope):
     from process_edges import _center, edge_plan
-    result, targets = {}, []
+    result, targets, seats = {}, [], []
     specs = {s['feature']: s['breakthrough'] for s in op['steps'] if 'breakthrough' in s}
     names = list(specs)
     gauge = row['fixture'].get('ball_gauge')
@@ -86,14 +86,25 @@ def bind(row, op, measured, directions, envelope):
             result[name] = check(specs[name], row['outgoing'][name], (thick, thick))
         mouths = edge_plan(dict(row, control={name: row['control'][name]}), measured, directions, envelope)
         require(len(mouths) == 1 and mouths[0]['role'] == 'mouth' and mouths[0]['sweep'] == 360,
-                f'{name} 需单层完整通孔')
+                f'{name} 需完整圆孔入口')
         mouth = mouths[0]
+        if gauge and gauge['feature'] == name and 'seat' in gauge:
+            flat = measured[name].get('flat_bottom')
+            require(flat and name not in specs, '平底支承不能用钻通或锥底')
+            seats.extend([dict(mouth, is_floor=False),
+                          dict(mouth, is_floor=True, role='floor',
+                               center=_center(measured[name], flat['station']))])
+            continue
         opposite = ('-' if entry[0] == '+' else '+') + entry[1]
         at = extent[int(entry[0] == '-')]
         targets.extend([dict(mouth, is_exit=False),
                         dict(mouth, entry=opposite, role='exit', is_exit=True,
                              center=_center(measured[name], at))])
-    proof = dict(through_edges=targets)
+    proof = {}
+    if targets:
+        proof['through_edges'] = targets
+    if seats:
+        proof['seat_edges'] = seats
     if result:
         proof['breakthrough'] = result
     if gauge:
@@ -102,15 +113,19 @@ def bind(row, op, measured, directions, envelope):
     return proof
 
 
+def terminal(edge):
+    return edge['is_floor'] if 'is_floor' in edge else edge['is_exit']
+
+
 def _record(targets, ids, adjacent, shape, model):
     from process_compare import geometry_signature
     from process_edges import matches
     hits = [t for t in targets if matches(t, shape, adjacent)]
     if not hits:
         return
-    require(len(hits) == 1, '同一实体圆边匹配多个通孔')
+    require(len(hits) == 1, '同一实体圆边匹配多个孔')
     t = hits[0]
-    key = t['feature'], t['is_exit']
+    key = t['feature'], terminal(t)
     require(key not in model, f'{key[0]} 同一端存在多条候选圆边')
     i = int(adjacent[0]['code'][0] != 4002)
     model[key] = dict(wall=ids[i], plane=ids[1-i], faces=geometry_signature(adjacent),
@@ -122,29 +137,33 @@ def join(targets, model, displayed, role, scale):
     from process_compare import AXES, EPS
     results = []
     for t in targets:
-        if t['is_exit']:
+        if terminal(t):
             continue
         name, entry = t['feature'], t['entry']
         a, b = model.get((name, False)), model.get((name, True))
         require(a and b and a['wall'] == b['wall'] and a['plane'] != b['plane'],
-                f'{name} 进出口未共用同一段贯通孔壁')
+                f'{name} 孔口与终止圆边未共用同一段孔壁')
         mouth = displayed.get((entry, name))
         require(mouth and a['faces'] == mouth['faces'], f'{name} 图上未显示进刀侧的实际孔口')
         tol = 2*EPS*scale+4e-6
         require(all(dist(end['xy_mm'], mouth['xy_mm']) <= tol for end in (a, b)),
-                f'{name} 进出口投影与图上孔心不一致')
+                f'{name} 两端圆边投影与图上孔心不一致')
         i = AXES.index(entry[1])
         sign = 1 if entry[0] == '+' else -1
         length = sign*(a['center'][i]-b['center'][i])
         require(abs(length-(t['extent'][1]-t['extent'][0])) <= EPS and length > 0
                 and abs(a['diameter']-b['diameter']) <= EPS
                 and all(abs(a['center'][j]-b['center'][j]) <= EPS for j in range(3) if j != i),
-                f'{name} 通孔直径、方向或轴向跨距不符')
-        results.append(dict(feature=name, view=role, entry=entry, xy_mm=mouth['xy_mm'],
-                            mouth_faces=a['faces'], exit_faces=b['faces'],
-                            mouth_center=a['center'], exit_center=b['center'],
-                            wall_mm=round(length, 8), diameter_mm=a['diameter'],
-                            exit_source='model', shared_cylinder=True))
+                f'{name} 圆柱孔直径、方向或轴向跨距不符')
+        item = dict(feature=name, view=role, entry=entry, xy_mm=mouth['xy_mm'],
+                    mouth_faces=a['faces'], mouth_center=a['center'], diameter_mm=a['diameter'],
+                    shared_cylinder=True)
+        if 'is_floor' in t:
+            item.update(floor_faces=b['faces'], floor_center=b['center'], depth_mm=round(length, 8))
+        else:
+            item.update(exit_faces=b['faces'], exit_center=b['center'], wall_mm=round(length, 8),
+                        exit_source='model')
+        results.append(item)
     return results
 
 
@@ -153,7 +172,7 @@ def verify(api, part, scan, targets, project, displayed, role, scale):
     from turret_scan import _geometry
 
     bodies = part.GetBodies2(0, False)
-    require(bodies and len(bodies) == 1, '通孔复核需单一实体')
+    require(bodies and len(bodies) == 1, '圆柱孔复核需单一实体')
     model = {}
     for edge in api.call(bodies[0].GetEdges) or ():
         shape = _geometry(0, edge, project, api.call, api.vector)

@@ -108,7 +108,7 @@ def _boundary(target, surface, other):
     kind, _, box = surface['code']
     if kind != 4001 or not _near([box[axis], box[axis+3]], [point[axis]]*2):
         return False
-    if 'is_exit' in target:
+    if 'is_exit' in target or 'is_floor' in target:
         normal = surface.get('props')
         sign = 1 if target['entry'][0] == '+' else -1
         if not normal or _axis(normal) != axis or normal[axis]*sign <= 0:
@@ -252,10 +252,11 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
             rims.extend(proof['coordinate_edges'])
         ends = proof.get('profile_edges', []) if role == profile_role else []
         refs = proof.get('plate_references', {}) if role == profile_role else {}
-        through = [t for t in proof.get('through_edges', []) if roles[t['feature']] == role]
-        entrances = [t for t in through if not t['is_exit']]
+        bore_ends = [t for k in ('through_edges', 'seat_edges') for t in proof.get(k, [])
+                     if roles[t['feature']] == role]
+        entrances = [t for t in bore_ends if not process_through.terminal(t)]
         visible = {}
-        if not wanted and not inspect_depth and not rims and not ends and not refs and not through:
+        if not wanted and not inspect_depth and not rims and not ends and not refs and not bore_ends:
             continue
         data = api.v(pythoncom.VT_VARIANT, None)
         edges = view.GetPolylines7(1, data)
@@ -274,7 +275,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                     process_outline.record(api, edge, role, view, scan, outlines,
                                            project, lines, color, weight)
                     continue
-            elif not (inspect_depth or rims or ends or refs or through) or edge is None or not hasattr(edge, 'GetCurveParams3'):
+            elif not (inspect_depth or rims or ends or refs or bore_ends) or edge is None or not hasattr(edge, 'GetCurveParams3'):
                 continue
             shape = _geometry(0, edge, project, api.call, convert)
             if not styled and not refs and (not shape or shape[1] != 'c'):
@@ -306,8 +307,8 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                 mark['xy_mm'] = process_milling.projected(wanted[i], shape, project, matrix[12])
             require(i not in seen or seen[i] == mark, '同一轮廓的显示段存在多个来源')
             seen[i] = mark
-        if through:
-            openings.extend(process_through.verify(api, part, scan, through, project, visible,
+        if bore_ends:
+            openings.extend(process_through.verify(api, part, scan, bore_ends, project, visible,
                                                    role, matrix[12]))
         if ends:
             profile = journal_edges(api, part, scan, ends, matrix, project, profile)
@@ -320,7 +321,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
             position, indexed, matrices[coordinate_role], coordinate_role)
     if 'ball_gauge' in proof:
         from process_ball_gauge import on_paper as gauge_readback
-        checked = gauge_readback(proof['ball_gauge'], openings)
+        checked = gauge_readback(proof['ball_gauge'], openings, found)
         result[checked['view']]['ball_gauge'] = checked
     if profile_role and 'profile_edges' in proof:
         matrix = matrices[profile_role]
@@ -334,7 +335,8 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     if 'plate_references' in proof:
         result[profile_role]['milled_section'] = process_milling.on_paper(
             proof['slab'], matrices[profile_role][12], plate)
-    for label, records in (('through_openings', openings),
+    for label, records in (('through_openings', [o for o in openings if 'exit_center' in o]),
+                           ('seated_openings', [o for o in openings if 'floor_center' in o]),
                            ('indexed_patterns', on_paper(proof, roles, matrices, indexed)),
                            ('machined_edges', [seen[i] for i in range(len(wanted))]),
                            ('depth_edges', [found[k] for k in sorted(found)])):
