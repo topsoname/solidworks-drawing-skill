@@ -99,18 +99,20 @@ def execute(argv=None):
                    help='同一装夹内按工步顺序重复给出工序号与中间读回')
     p.add_argument('--same-frame', action='store_true', required=True,
                    help='已核实全部模型的坐标系、方向和单位一致')
-    p = actions.add_parser('project', help='核对直边体、等厚轮廓、相贯孔投影或同轴孔半剖')
+    p = actions.add_parser('project', help='核对直边体、等厚轮廓、相贯孔投影及槽凹纵剖或同轴孔半剖')
     p.add_argument('scan', type=Path, metavar='SCAN.json')
     mode = p.add_mutually_exclusive_group()
     mode.add_argument('--profile', action='store_true', help='核对等厚轮廓的直线、圆弧过渡和圆孔')
     p.add_argument('--level-direction', choices=('horizontal', 'vertical'),
                    help='单侧相切时，指定过肩部端点的图面构造线方向')
+    mode.add_argument('--channel-section', action='store_true',
+                      help='核对通过圆凹轴线的直槽纵剖，区分剖切面与后方可见轮廓')
     mode.add_argument('--half-section', choices=('left', 'right', 'top', 'bottom'),
                       help='核对同轴通孔件的轴向半剖，按图面指定剖开侧')
     mode.add_argument('--bodies', action='store_true', help='分开核实两直边实体的接触和共同投影')
     mode.add_argument('--bores', action='store_true', help='核对单件两个相贯孔的外口和侧向投影')
     p.add_argument('--native', type=Path, metavar='MODEL.SLDPRT',
-                   help='核对无标注原生投影，或用临时实体核实半剖几何')
+                   help='核对无标注原生投影，或用临时实体核实剖切几何')
     p.add_argument('--six-views', action='store_true', help='与 --native 合用，复核所有六向投影')
     p.add_argument('other', type=Path, nargs='?', metavar='OTHER.json')
     p.add_argument('--front', required=True, help='主视观察端，如 --front=-Y')
@@ -179,22 +181,28 @@ def execute(argv=None):
             raise ValueError('--level-direction 只用于 --profile')
         if args.profile and (args.other is not None or args.same_frame):
             raise ValueError('等厚轮廓只核对一份实体报告')
-        if args.half_section:
+        if args.half_section or args.channel_section:
             if args.six_views or args.other is not None or args.same_frame:
-                raise ValueError('半剖只核对一份同轴通孔件报告，不生成六视图')
-            from process_half_section import project
+                raise ValueError('纵向剖切只核对一份实体报告，不生成六视图')
             first = load(args.scan)
             setup_view = dict(front=args.front, up=args.up)
-            analysis = project(first, setup_view, args.half_section)
+            if args.channel_section:
+                from process_channel_section import project
+                analysis = project(first, setup_view)
+                options = dict(section='channel')
+            else:
+                from process_half_section import project
+                analysis = project(first, setup_view, args.half_section)
+                options = dict(cut_side=args.half_section)
             if args.native:
                 from process_views import binding
                 from desktop_tasks import run_task
                 spec = binding('SECTION', first, args.native.resolve(strict=True))
-                request = dict(setup=setup_view, cut_side=args.half_section, expected=analysis)
+                request = dict(setup=setup_view, expected=analysis, **options)
                 path, saved = run_task('inspect', part=spec['part'], section=request)
                 proof = saved['native_section']
                 if (proof['status'] != 'geometry_checked' or proof['released'] is not False or
-                        any(proof[k] != analysis[k] for k in ('source', 'basis', 'cut_side'))):
+                        any(proof[k] != analysis[k] for k in ('source', 'basis', *options))):
                     raise ValueError('原生剖切结果与指定模型、方向或剖开侧不一致')
                 analysis['native'] = dict(report=str(path), **proof)
             return emit(analysis)

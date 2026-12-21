@@ -25,10 +25,10 @@ def _box(plan):
     return (*center, half)
 
 
-def _cutter(api, plan):
+def _cutter(api, box):
     """Extrude a square in a separate, unsaved blank document."""
     from turret_delivery import TEMPLATES
-    x, y, z, h = _box(plan)
+    x, y, z, h = box
     scratch = api.sw.NewDocument(str(TEMPLATES.part_template), 0, 0., 0.)
     require(scratch and not scratch.GetPathName, '创建临时切块的独立空白零件失败')
     try:
@@ -72,11 +72,11 @@ def _edge(edge, api):
     return row
 
 
-def _observe(api, doc, plan):
+def cut_copy(api, doc, box):
     """Only temporary copies can be consumed by Operations2."""
     body, = doc.GetBodies2(0, False)
     target = api.call(body.Copy)
-    tool = _cutter(api, plan)
+    tool = _cutter(api, box)
     require(target and tool and api.call(target.IsTemporaryBody) and api.call(tool.IsTemporaryBody),
             '未能建立两个临时实体')
     error = api.v()
@@ -84,7 +84,11 @@ def _observe(api, doc, plan):
     pieces = target.Operations2(15902, tool, error)  # swBodyOperationType_e.SWBODYCUT
     require(not error.value and pieces and len(pieces) == 1 and api.call(pieces[0].IsTemporaryBody),
             '临时切除未得到单个实体 '+str(error.value))
-    cut, = pieces
+    return pieces[0]
+
+
+def _observe(api, doc, plan):
+    cut = cut_copy(api, doc, _box(plan))
     faces = []
     for face in api.call(cut.GetFaces):
         n = api.call(face.Normal)

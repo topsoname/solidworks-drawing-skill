@@ -62,6 +62,29 @@ class EntryPointTests(unittest.TestCase):
             self.assertEqual(self.run_cli(*args, *bad).returncode, 2)
         self.assertFalse(self.home.exists())
 
+    def test_channel_requires_a_single_scan_and_the_matching_part(self):
+        from .test_process_channel import sample
+        path = self.work/'channel.json'
+        path.write_text(json.dumps(sample()), 'utf8')
+        args = ('project', str(path), '--channel-section', '--up=+Z', '--front=-Y')
+        result = self.run_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data['section'], 'channel')
+        self.assertEqual(data['rear_chord_mm'], 6)
+        self.assertEqual(len(data['rear_visible']), 9)
+        self.assertNotIn('native', data)
+        self.assertFalse(data['released'])
+        part = self.work/'different.SLDPRT'
+        part.write_bytes(b'wrong file')
+        for switches in (('--half-section', 'right'), ('--profile',), ('--bodies',),
+                         ('--bores',), ('--same-frame',), ('--six-views',),
+                         ('--native', str(part)), (str(path),)):
+            self.assertEqual(self.run_cli(*args, *switches).returncode, 2)
+        self.assertEqual(self.run_cli(*args[:-1], '--front=-X').returncode, 2)
+        self.assertEqual(part.read_bytes(), b'wrong file')
+        self.assertFalse(self.home.exists())
+
     def test_half_section_requires_a_longitudinal_view_and_a_matching_model(self):
         from .test_process_half_section import fixture
         path = self.work/'turned.json'

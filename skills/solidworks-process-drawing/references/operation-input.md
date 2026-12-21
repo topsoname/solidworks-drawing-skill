@@ -785,6 +785,18 @@ process.cmd project profile.json --profile --front=+Z --up=+Y --native profile.S
 - 坐标以模型原点为零，正向为主视图的右方与上方，背面也换回同一坐标系。每条边都能通过 `walls` 追到正背面各自的相邻面组合。仅有两个同类交点或仅有两个等径孔、且连线沿图面坐标轴时分别计算 `construction_span` 或 `opening_span`。两者同向时，`construction_minus_opening_center_mm` 给出沿该轴的交点中点坐标减孔组中点坐标。两侧有真实平直外缘才核算各自相对外缘中点的偏移。孔心到各实缘所在直线的垂距只供复核。孔的用途、加工次序、对称关系、定位基准与应标尺寸均须另外确定。
 - `--native` 生成无标注试图，默认主、右、俯、后四向。以正背面投影实边独立复算交点与孔心，侧向视图核实厚度。保存前、复开与换目录后均核对。需要时用 `--six-views` 补齐其余两向。保留待审状态。
 
+### 直槽与圆凹的中心纵剖
+
+```bat
+process.cmd project channel.json --channel-section --front=-Y --up=+Z
+process.cmd project channel.json --channel-section --front=-Y --up=+Z --native channel.SLDPRT
+```
+
+- 输入一份当前工序的 `inspect` 报告。矩形实心板有一条贯通两端的等深直槽和同侧一个平底圆凹。主视沿槽宽方向，图上竖直方向平行于圆凹轴线。剖切面通过轴线，沿槽长剖开。圆心在两壁之间，允许偏心。圆凹须跨过两壁或位于槽内且比槽深。相切、只跨一壁、附加孔、倒角、圆角、贯穿板底或其他未解释面需单独复核。
+- 先查 `opening_side` 和 `cut_plane_depth_mm`。坐标基于图面右、上、朝观察者三个方向，单位为模型毫米。按 `section_boundary` 顺序确定切到的材料，再查 `rear_visible` 的纸面端点、模型端点、曲线类型和两个相邻面。后方可见边不围成剖切材料。换向后 `near_chord_mm` 和 `rear_chord_mm` 对调，不能拿整圆直径代替后壁交线宽度。
+- 圆凹跨两壁且较深时，槽底与圆凹侧壁交线在剖后仅显出两小段。圆凹较浅时，后方还可见一段凹底直边。两底平齐时，不在材料边界上重复画线。圆凹完全位于槽内时，后壁连续。输出限于本视向的几何，不能由此判定加工先后或深度标注的起算面。
+- 附加 `--native` 时，按源件及相邻面回查每条后方边，在临时实体中去除前半部，核对剩余体积、剖切面积、切面轮廓及保留边的端点、中点和实长。通过朝向和深度共同区分剖切面和原槽壁。`native.rear_edge_lengths_mm` 为保留边实长，`native.rear_projected_lengths_mm` 为对应投影长度。此模式不保存改动，不创建图纸和标注。
+
 ### 同轴通孔件的轴向半剖
 
 ```bat
