@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from drawing_copies import digest
 from drawing_delivery import ensure
 from process_chain import identifier, require
-from process_compare import _read, geometry_signature
+from process_compare import _read, geometry_signature, opening_signature
 
 
 def binding(stage, report, source):
@@ -104,6 +104,7 @@ def build(api, req):
     from turret_delivery import ROOT
     from turret_native import layout, fast_mode
     from turret_scan import scan_model
+    from turret_production import feature_work
     source = Path(req['part']).resolve(strict=True)
     stage = req['stage']
     proof = req['operation']
@@ -128,6 +129,9 @@ def build(api, req):
             ensure(scan.config == req['config'], '配置变化，请重新提取本序模型')
             ensure(geometry_signature(scan.faces) == proof['geometry']['after']['geometry_signature'],
                    '所选模型的实际几何与工序证据不符，请重新提取')
+            physical, _, issues = feature_work(scan)
+            ensure(not issues and opening_signature(scan.wizards, physical['holes'])
+                   == proof['geometry']['after']['opening_signature'], '原生孔口与本序读回不一致')
             doc, views = layout(vars(api), model, scan, created,
                                 drawing_plan=view_plan(scan.span, proof['view_from']), sheet_name=title)
             # Only the new drawing's settings. swDisplayOrigins=6, swHIDDEN_GREYED=1.

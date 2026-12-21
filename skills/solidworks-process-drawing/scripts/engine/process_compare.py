@@ -94,9 +94,74 @@ def _slot(wall, box, planes):
     return candidates[0] if len(candidates) == 1 else None
 
 
+def _profiles(walls, flat, envelope):
+    """Resolve only an uninterrupted flat floor, or a through pilot with one annular step."""
+    merged, consumed = {}, set()
+    for index, top in enumerate(walls):
+        if top['side'] != 'inner' or not top['complete']:
+            continue
+        axis = top['axis']
+        i = AXES.index(axis)
+        ends = [abs(a-b) <= EPS for a, b in zip(top['span'], envelope[axis])]
+        if sum(ends) != 1:
+            continue
+        high = int(ends[1])
+        sign = 1 if high else -1
+        outer, stop = top['span'][high], top['span'][1-high]
+        radius = top['diameter']/2
+        radial = [k for k in range(3) if k != i]
+        floors = [p for p in flat[i] if p[7] == sign and abs(p[i]-stop) <= EPS
+                  and all(abs(p[k]-(v-radius)) <= EPS and abs(p[k+3]-(v+radius)) <= EPS
+                          for k, v in zip(radial, top['center']))]
+        if len(floors) != 1:
+            continue
+        peers = [(j, c) for j, c in enumerate(walls) if j != index and c['side'] == 'inner'
+                 and c['axis'] == axis and dist(c['center'], top['center']) <= EPS]
+        face = dict(entry=('-+'[high])+axis, depth=round(abs(outer-stop), 6), station=stop)
+        area = floors[0][6]
+        if not peers and abs(area - pi*radius**2) <= max(.0001, EPS*2*pi*radius):
+            top['flat_bottom'] = face
+        if len(peers) != 1:
+            continue
+        j, pilot = peers[0]
+        r = pilot['diameter']/2
+        if not (pilot['complete'] and r + EPS < radius
+                and abs(pilot['span'][high]-stop) <= EPS
+                and abs(pilot['span'][1-high]-envelope[axis][1-high]) <= EPS
+                and abs(area - pi*(radius**2-r**2)) <= max(.0001, EPS*2*pi*(radius+r))):
+            continue
+        # Keep both actual intervals. Only the logical opening spans the full thickness.
+        step = dict(**face, diameter=top['diameter'], span=top['span'], pilot_span=pilot['span'])
+        merged[j] = dict(pilot, counterbore=step, span=envelope[axis], area=pilot['area']+top['area'])
+        consumed.add(index)
+    return [merged.get(i, c) for i, c in enumerate(walls) if i not in consumed]
+
+
 def geometry_signature(faces):
     """Independent of enumeration order, coloring and localized feature labels."""
     return identity(sorted(identity([f['code'], f.get('props'), f.get('rev')]) for f in faces))
+
+
+def opening_signature(wizards, holes):
+    """Recheck model-derived hole facts without depending on feature/face enumeration order."""
+    def selected(item, keys):
+        return {key: item.get(key) for key in keys}
+
+    parameters = ('feature', 'type', 'Diameter', 'HoleDiameter', 'Depth', 'EndCondition')
+    facts = ('feature', 'entry', 'kind', 'diameter', 'axis', 'mouth_diameter', 'bore_depth',
+             'bore_through', 'bore_end', 'wall', 'nominal_bore_depth', 'issues', 'counterbore')
+    require(isinstance(wizards, list) and all(isinstance(w, dict) for w in wizards),
+            '缺少完整的孔特征清单')
+    records = []
+    for hole in holes:
+        segments = hole.get('segments', [])
+        require(isinstance(segments, list) and all(isinstance(s, dict) for s in segments),
+                '孔壁记录无效')
+        data = selected(hole, facts)
+        data['segments'] = sorted(identity(selected(s, ('diameter', 'endpoints', 'full', 'length')))
+                                  for s in segments)
+        records.append(identity(data))
+    return identity([sorted(identity(selected(w, parameters)) for w in wizards), sorted(records)])
 
 
 def _read(report):
@@ -124,7 +189,7 @@ def _read(report):
         if kind == 4001:
             index = _axis(_vector(f.get('props'), 3))
             if index is not None and box[index+3] - box[index] <= EPS:
-                flat[index].append([*box, area])
+                flat[index].append([*box, area, 1 if f['props'][index] > 0 else -1])
                 planes.append((AXES[index], round((box[index]+box[index+3])/2, 6)))
                 continue
         if kind == 4002:
@@ -143,10 +208,11 @@ def _read(report):
                 for i, axis in enumerate(AXES)}
     info = dict(config=config, model_digest=digest, envelope=envelope,
                 geometry_signature=geometry_signature(faces),
+                opening_signature=opening_signature(report.get('wizards', []), holes),
                 hole_records=len(holes), inner_cylindrical_faces=sum(
                     c['side'] == 'inner' for c in cylinders),
                 unsupported_faces=unknown, source_issues=len(issues))
-    return info, Counter(planes), cylinders
+    return info, Counter(planes), _profiles(cylinders, flat, envelope)
 
 
 def _overlap(a, b):
@@ -173,13 +239,16 @@ def _changes(old, new, issues):
         a, b = old[i], new[j]
         delta = b['diameter'] - a['diameter']
         span_change = any(abs(v-w) > EPS for v, w in zip(a['span'], b['span']))
-        if a.get('keyseat_candidate') == b.get('keyseat_candidate') and abs(delta) <= EPS and \
+        same_profile = all(a.get(k) == b.get(k) for k in ('keyseat_candidate', 'counterbore', 'flat_bottom'))
+        if same_profile and abs(delta) <= EPS and \
                 not span_change and a['complete'] == b['complete'] and \
                 isclose(a['area'], b['area'], abs_tol=.0001):
             continue
         row = dict(before=a, after=b)
         if not all(c['complete'] or 'keyseat_candidate' in c for c in (a, b)):
             issues.append('圆柱面被切断或范围不足，需按槽边和剩余弧段复核')
+        elif 'counterbore' in a and a.get('counterbore') != b.get('counterbore'):
+            issues.append('原沉孔台肩发生变化，核对层次和起算面')
         elif 'keyseat_candidate' in a and 'keyseat_candidate' not in b:
             issues.append('原键槽未能复核，请检查加工区间')
         elif span_change:
@@ -212,6 +281,11 @@ def compare(before, after, *, same_frame):
             if end[0] < start[0]-EPS or end[1] > start[1]+EPS:
                 issues.append('包围盒向外扩大，核对坐标系和工序次序')
             envelope[axis] = dict(before=start, after=end)
+    for description, items in ((a, old), (b, new)):
+        for item in items:
+            span = description['envelope'][item['axis']]
+            if 'flat_bottom' not in item and any(abs(x-y) > EPS for x, y in zip(item['span'], span)):
+                issues.append('轴向区间不完整，需核对平底、钻尖或同轴台肩')
     walls = _changes(old, new, issues)
     return dict(units='mm', status='hold' if issues else 'review_only', released=False,
                 before=a, after=b, envelope_changes=envelope,
