@@ -73,6 +73,10 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(guide['axis_drift'], '0.05321875')
                 else:
                     self.assertEqual(row['changes'][0]['radial_stock'], ['0.08', '0.18'])
+            elif name == 'chain' and 'statistics' in data:
+                self.assertEqual(result['closed'], ['27.2', '28.8'])
+                self.assertEqual(result['statistics']['interval'], ['27.61', '28.39'])
+                self.assertFalse(result['statistics']['guaranteed'])
             elif name == 'chain':
                 self.assertEqual(result['permitted'], ['27.9', '28.03'])
             elif result['method'] == 'repair':
@@ -80,7 +84,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review', 'review', 'review', 'chain', 'repair', 'shims'])
+        self.assertCountEqual(covered, ['review', 'review', 'review', 'chain', 'chain', 'repair', 'shims'])
         self.assertFalse(self.home.exists())
 
     def test_duplicate_keys_and_non_finite_data_fail_closed(self):

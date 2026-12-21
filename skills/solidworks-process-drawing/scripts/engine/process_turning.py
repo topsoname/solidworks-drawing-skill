@@ -119,7 +119,7 @@ class Bar:
         require(isinstance(items, list), '轴向校核项需为数组')
         records = []
         for item in items:
-            fields(item, ('from', 'to'), ('target',))
+            fields(item, ('from', 'to'), ('target', 'statistics'))
             a, b = identifier(item['from']), identifier(item['to'])
             result = self.dimension(a, b)
             if 'target' in item:
@@ -127,6 +127,9 @@ class Bar:
                 lo, hi = bounds(result['size'])
                 require(x <= lo and hi <= y, f'{a} 与 {b} 间距范围 {pair((lo, hi))} mm 超限')
                 result['target'] = pair((x, y))
+            if 'statistics' in item:
+                from process_statistics import estimate
+                result['statistics'] = estimate(result['terms'], item['statistics'])
             records.append(result)
         return records
 

@@ -88,10 +88,18 @@ def links(data):
 
 def chain(data):
     """Evaluate the closing link or solve one component to guarantee the whole target."""
-    fields(data, ('terms', 'ranges'), ('target', 'solve', 'increment'))
-    coefficients, ranges = links(data)
+    fields(data, ('terms',), ('ranges', 'target', 'solve', 'increment', 'statistics'))
+    require('ranges' in data or 'statistics' in data, '缺少组成环上下限或独立的统计输入')
+    coefficients, ranges = links({'ranges': {}, **data})
     unknown = identifier(data['solve']) if 'solve' in data else None
     result = dict(coefficients={n: fmt(v) for n, v in coefficients.items()})
+    if 'statistics' in data:
+        from process_statistics import estimate
+        require(unknown is None, '统计区间不能用于保证极限的反算')
+        result['statistics'] = estimate(coefficients, data['statistics'])
+        if 'ranges' not in data:
+            require('target' not in data and 'increment' not in data, '只有统计量不能核定极限')
+            return dict(result, status='estimate_only', released=False)
     increment = None
     if 'increment' in data:
         increment = number(data['increment'])
