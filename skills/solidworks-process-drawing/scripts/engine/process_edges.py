@@ -1,0 +1,214 @@
+"""Native operation edges, identified by model geometry and both adjacent surfaces."""
+from math import asin, degrees, isfinite, sqrt
+
+from process_chain import require
+from process_compare import AXES, EPS, _cylinder, geometry_signature
+
+
+def _center(wall, at):
+    point = list(wall['center'])
+    point.insert(AXES.index(wall['axis']), at)
+    return point
+
+
+def _slot_edges(info, slot, hole, station, extent):
+    """Three real edges at the actual entry plane of a centered through keyseat."""
+    origin = _center(hole, station)
+    i = AXES.index(hole['axis'])
+    j = AXES.index(slot['direction'][1])
+    require(i != j, '键槽径向与基孔轴线矛盾')
+    k = 3-i-j
+    side = 1 if slot['direction'][0] == '+' else -1
+    half = slot['width']/2
+    radius = hole['diameter']/2
+    require(0 < half < radius < slot['axis_to_floor'], '未核实直通键槽尺寸')
+    bottom = slot['axis_to_floor']
+    mouth = sqrt(radius**2-half**2)
+
+    def point(across, along):
+        p = origin.copy()
+        p[j] += side*along
+        p[k] += across
+        return p
+
+    a, b = point(-half, bottom), point(half, bottom)
+    for label, start, end in (('floor', a, b), ('side_minus', a, point(-half, mouth)),
+                              ('side_plus', b, point(half, mouth))):
+        yield dict(info, role=label, segment=[start, end], extent=extent)
+
+
+def edge_plan(row, measured, directions, envelope):
+    """Specify only the edges of this cut. Selection happens later in its facing view."""
+    plan = []
+    state = row['outgoing']
+    for key, methods in row['control'].items():
+        feature = state[key]
+        require(feature['kind'] in ('hole', 'keyseat') and key in directions,
+                f'{key} 目前只支持孔口与直通键槽的原生边强调')
+        direction = directions[key]
+        axis = direction[1]
+        info = dict(feature=key, entry=direction)
+        extent = envelope[axis]
+        at = extent[int(direction[0] == '+')]
+        if feature['kind'] == 'keyseat':
+            hole = measured[feature['bore']]
+            require(hole['axis'] == axis, '键槽视向与孔轴不一致')
+            plan.extend(_slot_edges(info, measured[key], hole, at, extent))
+            continue
+        wall = measured[key]
+        require(wall['axis'] == axis, '指定进刀面不正对实际孔口')
+        counter = wall.get('counterbore')
+        if counter:
+            require('counterbore' in methods, '沉孔层不是本序加工')
+            plan.append(dict(info, role='counterbore', center=_center(wall, at),
+                             diameter=counter['diameter'], sweep=360, extent=counter['span']))
+            at = counter['station']
+            extent = counter['pilot_span']
+        elif 'flat_bottom' in wall:
+            extent = sorted([at, wall['flat_bottom']['station']])
+        slots = [measured[k] for k, v in state.items() if v.get('bore') == key]
+        require(len(slots) <= 1, '同孔多槽的剩余圆弧需另核实')
+        sweep = 360.
+        if slots:
+            ratio = slots[0]['width']/wall['diameter']
+            require(0 < ratio < 1, '键槽开口超出内孔')
+            sweep -= degrees(2*asin(ratio))
+        plan.append(dict(info, role='shoulder' if counter else 'mouth', center=_center(wall, at),
+                         diameter=wall['diameter'], sweep=round(sweep, 3), extent=extent))
+    require(plan, '本序没有可强调的加工边')
+    return plan
+
+
+def _near(a, b):
+    return len(a) == len(b) and all(abs(x-y) <= EPS for x, y in zip(a, b))
+
+
+def _boundary(target, surface, other):
+    axis = AXES.index(target['entry'][1])
+    point = target['segment'][0] if 'segment' in target else target['center']
+    kind, _, box = surface['code']
+    if kind != 4001 or not _near([box[axis], box[axis+3]], [point[axis]]*2):
+        return False
+    kind, area, box = other['code']
+    if 'segment' in target:
+        if kind != 4001:
+            return False
+        a, b = target['segment']
+        lo = list(map(min, a, b))
+        hi = list(map(max, a, b))
+        lo[axis], hi[axis] = target['extent']
+        return _near(lo+hi, box)
+    if kind != 4002:
+        return False
+    wall = _cylinder(other, box, area)
+    return (wall and wall['side'] == 'inner' and wall['axis'] == AXES[axis]
+            and _near(wall['span'], target['extent'])
+            and _near(_center(wall, point[axis]), point)
+            and abs(wall['diameter']-target['diameter']) <= EPS
+            and wall['complete'] == (target['sweep'] == 360))
+
+
+def matches(target, geometry, adjacent):
+    if not geometry or len(adjacent) != 2:
+        return False
+    if 'segment' in target:
+        a, b = target['segment']
+        if geometry[1] != 'l' or not any(_near(geometry[8], p) and _near(geometry[9], q)
+                                         for p, q in ((a, b), (b, a))):
+            return False
+    elif (geometry[1] != 'c' or not _near(geometry[9], target['center'])
+          or abs(geometry[4]-target['diameter']) > EPS
+          or abs(geometry[5]-target['sweep']) > .002):
+        return False
+    return bool(_boundary(target, *adjacent) or _boundary(target, *adjacent[::-1]))
+
+
+def _faces(scan, ids):
+    if len(ids) != 2 or any(i < 0 or i >= len(scan.faces) for i in ids) or ids[0] == ids[1]:
+        return []
+    return [scan.faces[i] for i in ids]
+
+
+def resolve(plan, roles, visible, scan):
+    """Resolve all targets before changing any display property."""
+    found = {}
+    used = set()
+    for slot, target in enumerate(plan):
+        role = roles[target['feature']]
+        hits = [i for i, geom in visible.G[role].items()
+                if matches(target, geom, _faces(scan, visible.A[role][i]))]
+        require(len(hits) == 1 and (role, hits[0]) not in used,
+                f"{target['feature']} 的 {target['role']} 加工边不唯一或重复")
+        used.add((role, hits[0]))
+        found[slot] = (role, visible.E[role][hits[0]])
+    return found
+
+
+def _attributes(edges, values):
+    """GetPolylines7 stores variable-sized geometry before the display fields."""
+    def count(x):
+        require(isfinite(x) and x >= 0 and int(x) == x, '原生显示段计数无效')
+        return int(x)
+
+    n = 0
+    for edge in edges:
+        require(n+2 <= len(values), '原生显示段缺头')
+        start = n+2+count(values[n+1])
+        require(start+7 <= len(values), '原生显示段缺少线型')
+        color, _, _, weight, _, _, length = values[start:start+7]
+        n = start+7+3*count(length)
+        require(n <= len(values) and isfinite(color) and isfinite(weight), '原生显示段不完整')
+        yield edge, color, weight
+    require(n == len(values), '原生显示段与返回边数不一致')
+
+
+def apply(api, doc, views, scan, proof, roles):
+    from association_guard import select
+    from turret_scan import scan_views
+
+    wanted = proof['edge_plan']
+    subset = {roles[t['feature']] for t in wanted}
+    visible = scan_views({v: views[v] for v in subset}, scan, api.call, api.vector)
+    objects = resolve(wanted, roles, visible, scan)
+    try:
+        for role, edge in objects.values():
+            for change, value in ((doc.SetLineColor, 255), (doc.SetLineWidth, 3)):
+                doc.ClearSelection2(True)
+                select(doc, views[role], edge)
+                change(value)
+    finally:
+        doc.ClearSelection2(True)
+
+
+def readback(api, views, proof, roles):
+    """Check the saved edge, adjacent faces, view, line weight and color, not just a selection."""
+    import pythoncom
+    from turret_scan import _geometry, _projector, scan_model
+
+    wanted = proof['edge_plan']
+    part = views['F'].ReferencedDocument
+    scan = scan_model(part, api.call, api.vector)
+    require(geometry_signature(scan.faces) == proof['geometry']['after']['geometry_signature'],
+            '加工边复核时的实际模型几何发生变化')
+    seen = {}
+    for role, view in views.items():
+        data = api.v(pythoncom.VT_VARIANT, None)
+        edges = view.GetPolylines7(1, data)
+        require(edges and data.value, f'{role} 缺少原生线条记录')
+        project = _projector(view.ModelToViewTransform.ArrayData)
+        for edge, color, weight in _attributes(edges, data.value):
+            if color != 255 and weight != 3:
+                continue
+            require(color == 255 and weight == 3 and edge is not None, f'{role} 线宽与颜色不符')
+            adjacent = _faces(scan, scan.adj(edge))
+            shape = _geometry(0, edge, project, api.call, api.vector)
+            hits = [i for i, target in enumerate(wanted)
+                    if roles[target['feature']] == role and matches(target, shape, adjacent)]
+            require(len(hits) == 1, f'{role} 存在非本序的红色粗线或关联失效')
+            i = hits[0]
+            mark = dict(feature=wanted[i]['feature'], role=wanted[i]['role'], view=role,
+                        faces=geometry_signature(adjacent), color=int(color), line_weight=int(weight))
+            require(i not in seen or seen[i] == mark, '同一轮廓的显示段存在多个来源')
+            seen[i] = mark
+    require(len(seen) == len(wanted), '部分本序加工边样式未保存')
+    return [seen[i] for i in range(len(wanted))]

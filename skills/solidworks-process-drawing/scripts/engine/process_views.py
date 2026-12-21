@@ -125,7 +125,7 @@ def _align(api, doc, scan, views, plan):
     return center
 
 
-def _readback(api, doc, model, config, names, title, plan, center):
+def _readback(api, doc, model, config, names, title, plan, center, proof):
     api.check_path(doc, model)
     api.prepare_proof(doc)
     ensure(not doc.GetUserPreferenceToggle(6), '原点显示设置未保留')
@@ -152,6 +152,10 @@ def _readback(api, doc, model, config, names, title, plan, center):
         xy = api.project(xf, center)[:2]
         ensure(all(abs(a-b) < .02 for a, b in zip(xy, plan['centers'][k])),
                f'{k} 装夹后的投影对齐位置不符')
+    if 'edge_plan' in proof:
+        from process_edges import readback
+        for mark in readback(api, views, proof, plan['feature_views']):
+            result[mark['view']].setdefault('machined_edges', []).append(mark)
     return result
 
 
@@ -199,8 +203,12 @@ def build(api, req):
             doc.SetUserPreferenceToggle(6, False)
             for view in views.values():
                 view.SetDisplayMode4(False, 1, False, False, False)
+            if 'edge_plan' in proof:
+                from process_edges import apply
+                api.prepare_proof(doc)
+                apply(api, doc, views, scan, proof, plan['feature_views'])
             names = {k: v.GetName2 for k, v in views.items()}
-            first = _readback(api, doc, part, scan.config, names, title, plan, center)
+            first = _readback(api, doc, part, scan.config, names, title, plan, center, proof)
             err, warn = api.v(), api.v()
             ensure(not doc.GetPathName and not drawing.exists(), '只能新建待审工作副本')
             ok = doc.Extension.SaveAs(str(drawing), 0, 1, api.nul, err, warn)
@@ -210,7 +218,7 @@ def build(api, req):
             api.close_job(folder, created)
         try:
             saved = api.open_for_proof(drawing)
-            current = _readback(api, saved, part, scan.config, names, title, plan, center)
+            current = _readback(api, saved, part, scan.config, names, title, plan, center, proof)
             ensure(first == current, '复开后视图或变换不一致')
         finally:
             api.close_job(folder, [])
@@ -223,7 +231,7 @@ def build(api, req):
                     shutil.copyfile(file, other/file.name)
                 try:
                     doc = api.open_for_proof(other/drawing.name)
-                    moved = _readback(api, doc, other/part.name, scan.config, names, title, plan, center)
+                    moved = _readback(api, doc, other/part.name, scan.config, names, title, plan, center, proof)
                     ensure(moved == current, '异目录复开后视图或变换不一致')
                     if req.get('preview') is True:
                         image = Path(req['result']).with_suffix('.bmp')

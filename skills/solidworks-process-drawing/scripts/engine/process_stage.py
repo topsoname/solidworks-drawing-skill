@@ -295,6 +295,9 @@ def stage(route, stage_id, before, after, *, same_frame):
                 obj = row['outgoing'][obj['bore']]
             if obj['kind'] == 'hole':
                 view_from[key] = planes[obj['entry']]
+        if 'highlight' in row:
+            from process_edges import edge_plan
+            result['edge_plan'] = edge_plan(row, result['outgoing'], view_from, delta['after']['envelope'])
         hints = _depth_views(row['outgoing'], result['outgoing'], row['control'])
         if hints:
             result['depth_views'] = hints

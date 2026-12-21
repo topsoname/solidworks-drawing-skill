@@ -335,7 +335,8 @@ def _check_chain(spec, before, after):
 
 def _operation(before, op, planes):
     _depths(before, planes)
-    fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors', 'setup_view'))
+    fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors',
+           'setup_view', 'highlight'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
@@ -373,10 +374,16 @@ def _operation(before, op, planes):
               for key, spec in op.get('chains', {}).items()}
     blocked = [k for k, v in checks.items() if v.get('feasible') is False]
     require(not blocked, f'尺寸链不能保证 {blocked}')
+    display = {}
+    if 'highlight' in op:
+        require(op['highlight'] == 'red_thick', '加工边显示方式无效')
+        require(all(state[k]['kind'] in ('hole', 'keyseat') for k in controls),
+                '本序含未支持的加工轮廓，请单独复核')
+        display['highlight'] = op['highlight']
     return dict(id=op['id'], locate=locate, clamp=clamp, inspect_from=inspect_from,
                 incoming=before, changes=changes, control=controls, fixture=fixture, depths=depths,
                 context_only=[name for name in state if name not in controls],
-                outgoing=state, groups=groups, chains=checks)
+                outgoing=state, groups=groups, chains=checks, **display)
 
 
 def review(route):
