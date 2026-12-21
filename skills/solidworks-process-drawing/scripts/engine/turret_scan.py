@@ -203,6 +203,11 @@ def _wizards(part, lookup, call):
                         v = round(v*1000,6)
                     if type(v) in (float,int,str,bool):
                         row[field] = v
+                if typ == 'HoleWzd' and row.get('Type') == 22:
+                    # swHoleBlind uses HoleDiameter/HoleDepth. This property is angular.
+                    angle = _optional(definition, 'DrillAngle', call)
+                    if type(angle) == float and isfinite(angle):
+                        row['point_angle_deg'] = round(degrees(angle), 10)
                 if typ=='SketchHole':
                     # SimpleHole2 的 Type 表示终止条件，不是 Hole Wizard 的孔类别。
                     row['EndCondition']=row.pop('Type',None)

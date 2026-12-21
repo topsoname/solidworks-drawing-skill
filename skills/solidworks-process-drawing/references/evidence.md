@@ -18,9 +18,10 @@
 | 插槽、钻孔、去毛刺误合并到成品图上 | 对照路线分出本序、留给后续的要素和检验起点。工步划分还取决于本件设备和装夹 | [机械制造技术基础三套试题与参考解答](https://elearning.gdpepe.edu.cn/suite/portal/blob?key=18434687) |
 | 去料方向与垫片分级 | 先判明修去材料时封闭环的增减，保留最低刮研余量。选择垫片时核对未装片空位的连续覆盖。有讲义将非整数级数取小，所列分级之间存在空档 | [例 3-7 至 3-9](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111412038.pdf#page=40) · [溜板、床身和调整环的例题](https://fztr.file.gkfz.net/pdf/5a55103faddde778af77f1907c9aee70.pdf#page=5) |
 | 题库选项或走刀量被抄作图面数值 | 最近选项不能核准底孔直径。钻尖切入、越程与图上有效深度分开 | [钻孔与铰孔原解析](https://testbook.com/objective-questions/mcq-on-drilling-and-reaming--5eea6a0c39140f30f369e119) · [含钻尖与越程的计算题](https://testbook.com/question-answer/in-a-single-pass-drilling-operation-a-through-hol--565c4d4a995a2d0c5d4bf716) |
+| 把示意顶角当成刀具参数 | 从圆柱末端另算尖高，核对实体顶点与背面。验算攻丝空间时只用有效底孔深度 | [钻孔与牙深图示](https://courses.gdut.edu.cn/pluginfile.php/671534/mod_resource/content/0/7%E6%A0%87%E5%87%86%E4%BB%B6%E5%92%8C%E5%B8%B8%E7%94%A8%E4%BB%B6-%E7%AC%AC1%E8%8A%82%E8%9E%BA%E7%BA%B9.pdf#page=26) · [通孔进给原解析](https://testbook.com/question-answer/a-20-mm-diameter-through-hole-is-to-be-drilled-in--5fce7f8a1d87e89687cbfdb5) · [孔向导顶角属性](https://help.solidworks.com/2021/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IWizardHoleFeatureData2~DrillAngle.html) |
 
 ## 如何复核改动
 
-本模块覆盖工序状态、主轴方向上的简单圆柱及平面、具有完整台肩与独立原生孔记录的单层平底沉孔、平底盲孔和单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
+本模块覆盖工序状态、主轴方向上的简单圆柱及平面、具有完整台肩与独立原生孔记录的单层平底沉孔、平底盲孔、普通孔向导整圆锥底盲孔和单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
 
 在仓库根目录分两个进程执行 `python -m unittest discover -s tests` 和 `python -m unittest discover -s tests/process`。前者验证设计，后者验证工艺副本及新增检查。程序复核见 [工序测试](../../../tests/process/engine)。

@@ -40,13 +40,23 @@ def _wall(name, obj, planes, envelope, cylinders):
     require(len(matches) == 1, f'{name} 未能唯一匹配实际轴线和材料侧')
     n, c = matches[0]
     blind = bore and obj['end'] == 'blind'
-    require(blind == ('flat_bottom' in c) and ('counterbore' in c) == ('counterbore' in obj),
+    point = c.get('drill_point')
+    require(('point_angle' in obj) == bool(point), f'{name} 计划的钻尖与孔底形状不符')
+    require(blind == ('flat_bottom' in c or bool(point))
+            and ('counterbore' in c) == ('counterbore' in obj),
             f'{name} 实体与计划的孔层不符')
     if not blind:
         require(all(abs(a-b) <= EPS for a, b in zip(c['span'], envelope[axis])),
                 f'{name} 未覆盖指定的两端')
     if blind or 'counterbore' in c:
-        profile = c['flat_bottom'] if blind else c['counterbore']
+        profile = (point or c['flat_bottom']) if blind else c['counterbore']
+        if point:
+            lo, hi = bounds(obj['point_angle'])
+            require(lo <= number(point['angle_deg']) <= hi, f'{name} 实测钻尖顶角超限')
+        if blind and 'min_web' in obj:
+            web = abs(number(profile.get('apex', profile['station'])) -
+                      number(envelope[axis][int(profile['entry'][0] == '-')]))
+            require(web >= number(obj['min_web']), f'{name} 实际剩余壁厚不足')
         require(profile['entry'] == planes[obj['entry']], f'{name} 入口面与实体不一致')
         target = obj if blind else obj['counterbore']
         _in_range(profile['depth'], target['depth'], name+' 有效深度')
@@ -57,7 +67,27 @@ def _wall(name, obj, planes, envelope, cylinders):
     return n, c
 
 
-def _check_record(report, hole, axis, high, diameter, start, stop, through):
+def _point_faces(report, feature, hole, axis, stop, point):
+    """Reconcile face references in this scan only. Never carry indices across rebuilds."""
+    pair = hole.get('physical_faces')
+    require(isinstance(pair, list) and len(pair) == 2 and all(type(j) is int for j in pair)
+            and len(set(pair)) == 2 and isinstance(feature.get('codes'), list)
+            and all(feature['codes'].count(j) == 1 for j in pair), '未找到独立的孔壁和锥面')
+    matched = [f for f in report['faces'] if f.get('j') in pair]
+    require(len(matched) == 2 and {f['code'][0] for f in matched} == {4002, 4003}
+            and {f.get('j') for f in matched} == set(pair)
+            and all(f.get('ft') == feature['feature'] for f in matched), '锥底孔的特征和实体面不一致')
+    wall, cone = sorted(matched, key=lambda f: f['code'][0])
+    radial = [i for i in range(3) if i != axis]
+    require(hole.get('face') == hole.get('mouth_face') == wall['j']
+            and all(abs(f['props'][i]-hole['entry'][i]) <= EPS for i in radial for f in matched)
+            and abs(cone['props'][axis]-stop) <= EPS
+            and abs(wall['props'][6]*2-hole['diameter']) <= EPS
+            and abs(cone['code'][2][axis+3*int(point['entry'][0]=='-')]-point['apex']) <= EPS,
+            '记录未对应这一条轴线上的孔壁和实际钻尖')
+
+
+def _check_record(report, hole, axis, high, diameter, start, stop, through, point=None):
     """Verify one physical segment. A converted candidate depth is never treated as a limit."""
     inward = [0., 0., 0.]
     inward[axis] = 1.-2*high
@@ -84,9 +114,17 @@ def _check_record(report, hole, axis, high, diameter, start, stop, through):
         wizards = report.get('wizards')
         require(isinstance(wizards, list) and hole.get('feature'), '盲深缺少独立的特征参数')
         refs = [w for w in wizards if isinstance(w, dict) and w.get('feature') == hole['feature']]
-        require(len(refs) == 1 and refs[0].get('EndCondition') == 0 and
-                abs(number(refs[0].get('Diameter'))-number(diameter)) <= EPS and
-                abs(number(refs[0].get('Depth'))-number(length)) <= EPS, '孔特征参数与实测端点冲突')
+        require(len(refs) == 1 and refs[0].get('EndCondition') == 0, '盲孔的原生特征不唯一或终止条件有误')
+        feature = refs[0]
+        prefix = 'Hole' if point else ''
+        require(abs(number(feature.get(prefix+'Diameter'))-number(diameter)) <= EPS and
+                abs(number(feature.get(prefix+'Depth'))-number(length)) <= EPS, '孔特征参数与实测端点冲突')
+        if point:
+            require(feature.get('Type') == 22 and feature.get('type') == 'HoleWzd'
+                    and feature.get('point_angle_deg') == point['angle_deg']
+                    and not hole.get('issues') and hole.get('bore_through') is False
+                    and hole.get('bore_depth') is not None, '锥底孔的原生参数与实体不一致')
+            _point_faces(report, feature, hole, axis, stop, point)
     if not through or 'segments' in hole:
         segments = hole.get('segments')
         require(isinstance(segments, list) and len(segments) == 1, '缺少独立的孔壁段')
@@ -94,6 +132,9 @@ def _check_record(report, hole, axis, high, diameter, start, stop, through):
         require(isinstance(seg, dict) and seg.get('full') is True
                 and abs(number(seg.get('diameter'))-number(diameter)) <= EPS
                 and abs(number(seg.get('length'))-number(length)) <= EPS, '孔壁段和实测区间不符')
+        if point:
+            require(seg.get('face') == hole['face'] and seg.get('feature') == hole['feature']
+                    and seg.get('role') == 'drill', '孔壁段引用的钻孔特征不一致')
         points = seg.get('endpoints')
         tip = list(hole['entry'])
         tip[axis] = stop
@@ -109,7 +150,9 @@ def _mouths(report, plane, wall, envelope):
     outer = envelope[plane[1]][high]
     end = wall['span'][1-high]
     step = wall.get('counterbore')
-    layers = [(step['station'] if step else outer, end, wall['diameter'], 'flat_bottom' not in wall)]
+    tip = wall.get('drill_point')
+    blind = 'flat_bottom' in wall or bool(tip)
+    layers = [(step['station'] if step else outer, end, wall['diameter'], not blind)]
     if step:
         layers.append((outer, step['station'], step['diameter'], False))
     count = 0
@@ -125,10 +168,10 @@ def _mouths(report, plane, wall, envelope):
         if not match:
             continue
         require(len(match) == 1, '同一层有多个孔口记录')
-        _check_record(report, match[0], axis, high, diameter, start, stop, through)
+        _check_record(report, match[0], axis, high, diameter, start, stop, through, tip)
         count += 1
-    require(count == len(layers) or not count and not step and 'flat_bottom' not in wall,
-            '平底或台肩缺少对应的原生孔记录')
+    require(count == len(layers) or not count and not step and not blind,
+            '盲孔或台肩缺少对应的原生孔记录')
     return 'record' if count else 'route_only'
 
 
@@ -140,7 +183,8 @@ def _match(state, planes, report):
     # through keyseat contributes its floor and two side walls. Extra pockets must not pass.
     ends = 2 if any(x['kind'] == 'shaft' for x in state.values()) else 6
     slots = sum(x['kind'] == 'keyseat' for x in state.values())
-    floors = sum(x.get('end') == 'blind' or 'counterbore' in x for x in state.values())
+    floors = sum((x.get('end') == 'blind' and 'point_angle' not in x) or 'counterbore' in x
+                 for x in state.values())
     require(sum(stations.values()) == ends + 3*slots + floors, '出现额外或缺失的平面，需核对槽或局部台阶')
     for name, obj in state.items():
         if obj['kind'] == 'plane':
@@ -159,7 +203,7 @@ def _match(state, planes, report):
             record = dict(diameter=wall['diameter'], center=wall['center'], axis=wall['axis'])
             if obj['kind'] == 'hole':
                 record['entry_evidence'] = _mouths(report, planes[obj['entry']], wall, env)
-                for key in ('flat_bottom', 'counterbore'):
+                for key in ('flat_bottom', 'drill_point', 'counterbore'):
                     if key in wall:
                         record[key] = wall[key]
             if 'keyseat_candidate' in wall:
@@ -184,7 +228,7 @@ def _depth_views(state, measured, controls):
     peers = [key for key, obj in state.items() if obj['kind'] == 'hole']
     for name in controls:
         wall = measured[name]
-        if not {'flat_bottom', 'counterbore'}.intersection(wall):
+        if not {'flat_bottom', 'drill_point', 'counterbore'}.intersection(wall):
             continue
         axial = wall['axis']
         radial = [a for a in AXES if a != axial]

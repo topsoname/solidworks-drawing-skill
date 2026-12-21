@@ -64,8 +64,9 @@ def edge_plan(row, measured, directions, envelope):
                              diameter=counter['diameter'], sweep=360, extent=counter['span']))
             at = counter['station']
             extent = counter['pilot_span']
-        elif 'flat_bottom' in wall:
-            extent = sorted([at, wall['flat_bottom']['station']])
+        elif 'flat_bottom' in wall or 'drill_point' in wall:
+            bottom = wall.get('drill_point') or wall['flat_bottom']
+            extent = sorted([at, bottom['station']])
         slots = [measured[k] for k, v in state.items() if v.get('bore') == key]
         require(len(slots) <= 1, '同孔多槽的剩余圆弧需另核实')
         sweep = 360.

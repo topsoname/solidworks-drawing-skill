@@ -1,6 +1,6 @@
 """Conservative comparison of two aligned SOLIDWORKS inspect reports, in mm."""
 from collections import Counter
-from math import asin, dist, isclose, isfinite, pi, sqrt
+from math import asin, dist, isclose, isfinite, pi, radians, sqrt, tan
 from re import fullmatch
 
 from drawing_delivery import identity
@@ -94,11 +94,87 @@ def _slot(wall, box, planes):
     return candidates[0] if len(candidates) == 1 else None
 
 
+def _cone(terminal, face, wizard, wall, envelope):
+    """Join a full blind pilot to its native tip, excluding sinks and annular transitions."""
+    if wall['side'] != 'inner' or not wall['complete'] or terminal.get('rev') is not True:
+        return None
+    params = _vector(terminal.get('props'), 8)
+    axis = wall['axis']
+    i = AXES.index(axis)
+    ends = [abs(a-b) <= EPS for a, b in zip(wall['span'], envelope[axis])]
+    if sum(ends) != 1 or _axis(params[3:6]) != i:
+        return None
+    hi = int(ends[1])
+    sign = 1-2*hi
+    start, stop = wall['span'][hi], wall['span'][1-hi]
+    _, area, box = terminal['code']
+    radius = wall['diameter']/2
+    radial = [k for k in range(3) if k != i]
+    if (abs(params[i+3]-1000*sign) > EPS or abs(params[6]-radius) > EPS
+            or abs(params[i]-stop) > EPS or abs(box[i+3*hi]-stop) > EPS):
+        return None
+    if any(abs(params[k]-v) > EPS or abs(box[k]-(v-radius)) > EPS
+           or abs(box[k+3]-(v+radius)) > EPS for k, v in zip(radial, wall['center'])):
+        return None
+    angle = wizard.get('point_angle_deg')
+    if type(angle) not in (float, int) or not 0 < angle < 180:
+        return None
+    half = radians(angle/2)
+    # The scanner multiplies every surface parameter by 1000, including the half-angle.
+    if abs(params[7]-1000*half) > .000051:
+        return None
+    apex = box[i+3*(1-hi)]
+    height = (apex-stop)*sign
+    web = (envelope[axis][1-hi]-apex)*sign
+    if height <= EPS or web <= EPS or abs(height-radius/tan(half)) > EPS:
+        return None
+    slant = sqrt(radius**2+height**2)
+    if abs(area-pi*radius*slant) > max(.0001, pi*EPS*(radius+slant)):
+        return None
+    if (wizard.get('EndCondition') != 0 or wizard.get('Type') != 22
+            or wizard.get('type') != 'HoleWzd' or not face.get('ft')
+            or not (face['ft'] == terminal.get('ft') == wizard.get('feature'))):
+        return None
+    ids = wizard.get('codes')
+    a, b = face.get('j'), terminal.get('j')
+    if (type(a) is not int or type(b) is not int or a == b or not isinstance(ids, list)
+            or ids.count(a) != 1 or ids.count(b) != 1):
+        return None
+    return dict(entry=('-+'[hi])+axis, depth=round(abs(start-stop), 6), station=stop,
+                angle_deg=angle, point_height=round(height, 6), apex=apex,
+                apex_depth=round(abs(start-apex), 6), web=round(web, 6))
+
+
+def _tips(walls, faces, cones, wizards, envelope):
+    """Only consume unambiguous one-to-one matches. Any other cone stays unsupported."""
+    hits = []
+    for k, (wall, face) in enumerate(zip(walls, faces)):
+        if 'counterbore' in wall or 'flat_bottom' in wall:
+            continue
+        for j, cone in enumerate(cones):
+            if cone.get('ft') != face.get('ft'):
+                continue
+            for wizard in wizards:
+                if wizard.get('feature') != face.get('ft'):
+                    continue
+                point = _cone(cone, face, wizard, wall, envelope)
+                if point:
+                    hits.append((k, j, point))
+    left = Counter(k for k, _, _ in hits)
+    right = Counter(j for _, j, _ in hits)
+    unseen = len(cones)
+    for k, j, point in hits:
+        if left[k] == right[j] == 1:
+            walls[k]['drill_point'] = point
+            unseen -= 1
+    return unseen
+
+
 def _profiles(walls, flat, envelope):
     """Resolve only an uninterrupted flat floor, or a through pilot with one annular step."""
     merged, consumed = {}, set()
     for index, top in enumerate(walls):
-        if top['side'] != 'inner' or not top['complete']:
+        if 'drill_point' in top or top['side'] != 'inner' or not top['complete']:
             continue
         axis = top['axis']
         i = AXES.index(axis)
@@ -152,6 +228,12 @@ def opening_signature(wizards, holes):
              'bore_through', 'bore_end', 'wall', 'nominal_bore_depth', 'issues', 'counterbore')
     require(isinstance(wizards, list) and all(isinstance(w, dict) for w in wizards),
             '缺少完整的孔特征清单')
+    def feature(w):
+        data = selected(w, parameters)
+        if w.get('type') == 'HoleWzd' and w.get('Type') == 22:
+            data.update(selected(w, ('Type', 'HoleDepth', 'point_angle_deg')))
+        return identity(data)
+
     records = []
     for hole in holes:
         segments = hole.get('segments', [])
@@ -161,7 +243,7 @@ def opening_signature(wizards, holes):
         data['segments'] = sorted(identity(selected(s, ('diameter', 'endpoints', 'full', 'length')))
                                   for s in segments)
         records.append(identity(data))
-    return identity([sorted(identity(selected(w, parameters)) for w in wizards), sorted(records)])
+    return identity([sorted(feature(w) for w in wizards), sorted(records)])
 
 
 def _read(report):
@@ -177,7 +259,7 @@ def _read(report):
     require(isinstance(issues, list), '缺少读回问题清单')
     planes, cylinders, boxes, unknown = [], [], [], 0
     flat = [[], [], []]
-    interrupted = []
+    interrupted, sources, cones = [], [], []
     for f in faces:
         code = f.get('code') if isinstance(f, dict) else None
         require(isinstance(code, list) and len(code) == 3, '缺少面类型、面积或范围')
@@ -198,7 +280,11 @@ def _read(report):
                 if not wall["complete"] and wall["side"] == "inner":
                     interrupted.append((wall, box))
                 cylinders.append(wall)
+                sources.append(f)
                 continue
+        if kind == 4003:
+            cones.append(f)
+            continue
         unknown += 1
     for wall, box in interrupted:
         slot = _slot(wall, box, flat)
@@ -206,9 +292,13 @@ def _read(report):
             wall['keyseat_candidate'] = slot
     envelope = {axis: [min(b[i] for b in boxes), max(b[i+3] for b in boxes)]
                 for i, axis in enumerate(AXES)}
+    wizards = report.get('wizards', [])
+    signature = opening_signature(wizards, holes)
+    if cones:
+        unknown += _tips(cylinders, sources, cones, wizards, envelope)
     info = dict(config=config, model_digest=digest, envelope=envelope,
                 geometry_signature=geometry_signature(faces),
-                opening_signature=opening_signature(report.get('wizards', []), holes),
+                opening_signature=signature,
                 hole_records=len(holes), inner_cylindrical_faces=sum(
                     c['side'] == 'inner' for c in cylinders),
                 unsupported_faces=unknown, source_issues=len(issues))
@@ -239,7 +329,7 @@ def _changes(old, new, issues):
         a, b = old[i], new[j]
         delta = b['diameter'] - a['diameter']
         span_change = any(abs(v-w) > EPS for v, w in zip(a['span'], b['span']))
-        same_profile = all(a.get(k) == b.get(k) for k in ('keyseat_candidate', 'counterbore', 'flat_bottom'))
+        same_profile = all(a.get(k) == b.get(k) for k in ('keyseat_candidate', 'counterbore', 'flat_bottom', 'drill_point'))
         if same_profile and abs(delta) <= EPS and \
                 not span_change and a['complete'] == b['complete'] and \
                 isclose(a['area'], b['area'], abs_tol=.0001):
@@ -247,6 +337,8 @@ def _changes(old, new, issues):
         row = dict(before=a, after=b)
         if not all(c['complete'] or 'keyseat_candidate' in c for c in (a, b)):
             issues.append('圆柱面被切断或范围不足，需按槽边和剩余弧段复核')
+        elif a.get('drill_point') != b.get('drill_point'):
+            issues.append('钻尖或剩余壁厚改变，需复核实际终止条件')
         elif 'counterbore' in a and a.get('counterbore') != b.get('counterbore'):
             issues.append('原沉孔台肩发生变化，核对层次和起算面')
         elif 'keyseat_candidate' in a and 'keyseat_candidate' not in b:
@@ -284,7 +376,8 @@ def compare(before, after, *, same_frame):
     for description, items in ((a, old), (b, new)):
         for item in items:
             span = description['envelope'][item['axis']]
-            if 'flat_bottom' not in item and any(abs(x-y) > EPS for x, y in zip(item['span'], span)):
+            if not {'flat_bottom', 'drill_point'}.intersection(item) and any(
+                    abs(x-y) > EPS for x, y in zip(item['span'], span)):
                 issues.append('轴向区间不完整，需核对平底、钻尖或同轴台肩')
     walls = _changes(old, new, issues)
     return dict(units='mm', status='hold' if issues else 'review_only', released=False,

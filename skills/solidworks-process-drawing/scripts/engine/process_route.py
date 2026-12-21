@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from process_chain import bounds, chain, fields, fmt, identifier, number, pair, require
+from process_point import clearance
 from process_fixture import restraint, round_diamond, vector
 
 
@@ -34,6 +35,14 @@ def _hole(state, item):
     plane = _plane(state, item['entry'])
     result = dict(kind='hole', entry=plane, diameter=pair(bounds(item['diameter'], True)),
                   **_end(item))
+    if 'point_angle' in item or 'min_web' in item:
+        require(result['end'] == 'blind', '钻尖和剩余壁厚只用于盲孔')
+    if 'point_angle' in item:
+        result['point_angle'] = pair(bounds(item['point_angle'], True))
+    if 'min_web' in item:
+        value = number(item['min_web'])
+        require(value > 0, '最小剩余壁厚需为正')
+        result['min_web'] = fmt(value)
     if 'xy' in item:
         result['xy'] = pair(vector(item['xy'], 2))
     return result
@@ -59,7 +68,7 @@ def _stock(stock):
             require(info.get('kind') == 'hole', '未支持的来料类型')
     for feature, info in stock.items():
         if info['kind'] == 'hole':
-            fields(info, ('kind', 'entry', 'diameter', 'end'), ('depth', 'xy'))
+            fields(info, ('kind', 'entry', 'diameter', 'end'), ('depth', 'xy', 'point_angle', 'min_web'))
             state[feature] = _hole(state, info)
         elif 'size' in info:
             ref = _plane(state, info['from'])
@@ -99,12 +108,7 @@ def _depths(state, planes):
                 continue
             span = spans.get(obj['entry'])
             row = result.setdefault(name, {})
-            if span is None:
-                row[layer] = dict(status='wall_unknown')
-                continue
-            delta = span[0] - bounds(body['depth'])[1]
-            require(delta > 0, f'{name} 的 {layer} 深度可能贯穿最小壁厚 {fmt(span[0])} mm')
-            row[layer] = dict(wall=pair(span), min_clearance=fmt(delta))
+            row[layer] = clearance(name, layer, body, span)
     return result
 
 
@@ -216,7 +220,7 @@ def _cut(state, step):
     if method == 'face':
         return _face(state, feature, step)
     if method == 'drill':
-        fields(step, (*keys, 'entry', 'diameter', 'end'), ('depth', 'xy'))
+        fields(step, (*keys, 'entry', 'diameter', 'end'), ('depth', 'xy', 'point_angle', 'min_web'))
         require(not old, '已有孔不得按新孔重复钻入')
         state[feature] = _hole(state, step)
         return {}
@@ -243,6 +247,7 @@ def _cut(state, step):
                 require(delta2 <= number(step['max_offset'])**2, '最大偏移未计入实际移心量')
                 old['xy'] = pair(xy)
         require(not {'thread', 'counterbore'}.intersection(old), '复合层改径需复核全部交接位置')
+        require('point_angle' not in old, '锥底孔改径需另给精加工区间，不能按新直径重算原钻尖')
         extra = _allowance(old['diameter'], step['diameter'], step, True)
         extra['position_verified'] = False
         for name, slot in slots.items():
