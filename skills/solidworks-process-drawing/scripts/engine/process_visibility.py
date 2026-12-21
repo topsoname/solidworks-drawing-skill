@@ -6,10 +6,7 @@ from process_facets import cycle, dot, normal, shell
 from process_projection import frames
 from process_material import describe
 from process_face_projection import analyze
-
-
-def _project(p, basis):
-    return tuple(p['XYZ'.index(v[1])] * (1 if v[0] == '+' else -1) for v in basis)
+from process_edge_projection import analyze as edge_map, coords as _coords, project_point as _project
 
 
 def _sub(q, p):
@@ -94,19 +91,17 @@ def _strokes(lines, planes, cuts):
     return result
 
 
-def _coords(ends):
-    return [[fmt(x) for x in p] for p in ends]
-
-
 def _source(item):
     if item is not None:
         return dict(style=item[0], edge_mm=_coords(item[1]))
 
 
-def _view(shapes, basis):
+def _view(shapes, basis, *, snapshots=None):
     projected = [_projected(shape, basis) for shape in shapes]
     cuts = _split(line[0] for lines, _ in projected for line in lines)
     first, *others = [_strokes(lines, planes, cuts) for lines, planes in projected]
+    if snapshots is not None:
+        snapshots[basis] = cuts, others[-1] if others else first
     if not others:
         return dict(basis=basis, strokes=[dict(line_mm=_coords(span), **_source(item))
                                          for span, item in sorted(first.items())])
@@ -131,11 +126,12 @@ def project(report, setup, other=None, *, same_frame=False):
     if other is not None:
         require(same_frame is True, '两件对比前须核实原点、方向和单位一致')
         shapes.append(shell(other))
-    views = {key: _view(shapes, basis) for key, basis in axes.items()}
+    snapshots = {}
+    views = {key: _view(shapes, basis, snapshots=snapshots) for key, basis in axes.items()}
     sources = [{key: info[key] for key in ('model_digest', 'config', 'geometry_signature')}
                for info, _, _ in shapes]
     result = dict(status='review_only', released=False, units='mm', sources=sources, views=views,
-                  material=describe(shapes),
+                  material=describe(shapes), edge_projection=edge_map(shapes, axes, snapshots),
                   face_projection=analyze(other if other is not None else report, shapes[-1], axes))
     corrections = []
     for i, (_, edges, _) in enumerate(shapes):

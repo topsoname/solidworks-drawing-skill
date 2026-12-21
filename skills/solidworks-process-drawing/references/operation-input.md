@@ -633,6 +633,12 @@ process.cmd project before.json after.json --front=-Y --up=+Z --same-frame
 
 比较两件前必须核实原点、方向和单位相同。看图能区分的方向列入 `distinguishing_views`。`changes` 分别给出增加、消失、实虚线变化和仅来源边改变的区间。最后一种不会单独改变图面外观，这类视图列入 `only_source_changed`，不能沿用原边的关联。若 `same_lines` 为真，仍可能存在实虚线变化。结果仅供审查视向，不识别加工方法、推定尺寸、改变标注或代替 `stage` 及原生视图复开检查。
 
+在 `edge_projection.edges` 中按最后一件的实际直边查视图，先用 `edge_mm` 和相邻两面 `faces` 核实对象。三角斜面在三个方向上出现的斜线可能分别来自三条棱。
+
+- 各视图的 `line_mm` 保持三维首尾顺序。翻到另一侧后，第一个点可能在右侧。`kind` 分为实长 `true_length`、缩短 `foreshortened` 和积聚为点 `point`。长度给上下界。整条可见的方向在 `fully_visible`，其中保持实长的在 `true_and_visible`。
+- 每个 `runs` 区间的 `fraction` 都从三维首点 0 量到末点 1，可以跨视图对照。`visible` 和 `hidden` 分别是这条边的实线和虚线。`masked` 表示投影与更近的边重合，显示由 `nearer_edge_mm` 和 `nearer_style` 决定，不能据此认定远边可见。端视积聚成点时没有线段。
+- 比较两件时，`extent` 只比较三维直线段的重合范围。整条相同为 `same_extent`，完全落在较长旧边内为 `shorter`，由多条旧边连续覆盖为 `joined`，只覆盖一部分为 `partial`，没有正长度重合为 `new`。`before` 按本条成品边给共有比例和前件来源，`changed_before` 则反过来按发生变化的原边给留存范围。相同范围的边也要核实相邻面及实际绑定，不能当作同一模型引用。
+
 在 `material.solids` 中按输入顺序核对顶点、边、面数和体积。仅适用于经上述校核的封闭壳体。分析按读回坐标执行，不能把投影交点或虚线的断点算进实体。两份报告共用坐标系时，还给出以下空间比较。
 
 - `common_mm3` 是同时位于两实体内的体积。`removed_mm3` 只在前件内，`added_mm3` 只在后件内。即使两件等体积，后两项也可能均非零。若打算仅靠去料从前件获得后件，先排查后件超出来料的部分、模型坐标、读回精度和实际工序。零新增量也不能证明刀具可达或余量合格。

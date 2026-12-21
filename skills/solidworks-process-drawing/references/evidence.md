@@ -4,6 +4,7 @@
 
 | 审图时容易漏看的地方 | 核对方法 | 原资料 |
 |---|---|---|
+| 把相邻投影中的斜线配到同一条棱，或把竖直阶梯当作纵向平行边 | 从每条三维边的两端核对各视图，分清实长、积聚、缩短和与近边重合。前后状态按同一空间直线的实际交集核查 | [两道三视图题](https://tck.com.tw/sites/exam/102_4g/012/102-4y-01-2.pdf#page=7) · [原解立体图](https://tck.com.tw/sites/exam/102_4g/012/tck-102-4y-01-2.pdf#page=12) |
 | 两个视图相同就推断正面相同，或因交点小数舍入误报差异 | 对齐后按区间比较实虚线，保留各来源边。对孤立的舍入误差用各相邻实面独立复算并在原生显示回查。公告接受多个正面，交点复算是另建模型的实现校验 | [第 33 题原图](https://tck.com.tw/sites/exam/104_4g/012/104-4y-01-2.pdf#page=6) · [更正公告](https://web1.tcte.edu.tw/EXAM/104_4y/downloader.php?obj=MTA0LTR5LTAxLTItc3RhbmRhcmQucGRm) |
 | 斜面共边导致漏面，或把正对视向当成无遮挡 | 对每个面比较法向、在哪一组视图积聚成线、哪些面挡住它。用实形顶点反算三维边长与对角线。选视向和生成原生视图分开 | [第 40 题逐面解析](https://tck.com.tw/sites/exam/105_4g/012/tck-105-4y-01-2.pdf#page=13) · [三面投影分类](https://www.ylvs.chc.edu.tw/resource/openfid.php?id=48311#page=7) · [斜视图](https://jwc.zepc.edu.cn/__local/C/45/66/27A47A0D9A4B77020178D87769F_34E30AB6_FDBE40.pdf#page=64) |
 | 把投影分段数当成实体边数，或用净体积差代替加工前后的材料比较 | 先按各面闭环及公共边复核拓扑。对同坐标系实体独立求共有体积与各自多出的部分，以不同的切分方式和斜面交叉情形复核 | [第 33 题原解析的逐面计数](https://tck.com.tw/sites/exam/106_4g/012/tck-106-4y-01-2.pdf#page=10) · [第 34 题的槽与遮挡](https://tck.com.tw/sites/exam/107_4g/012/tck-107-4y-01-2.pdf#page=9) |
