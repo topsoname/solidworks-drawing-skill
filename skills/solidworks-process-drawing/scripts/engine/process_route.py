@@ -1,6 +1,7 @@
 """Plan current-operation content without importing dimensions from the finished part."""
 from copy import deepcopy
 
+from process_case import grind_case
 from process_chain import bounds, chain, fields, fmt, identifier, number, pair, require
 from process_coating import after_grind, apply_layer
 from process_point import clearance
@@ -165,7 +166,7 @@ def _keyseat(state, feature, step):
     name = identifier(step['bore'])
     hole = state.get(name, {})
     require(hole.get('kind') == 'hole' and hole['end'] == 'through'
-            and not {'thread', 'counterbore', 'coating'}.intersection(hole), '需要贯穿的单层基孔')
+            and not {'thread', 'counterbore', 'coating', 'hardened_case'}.intersection(hole), '需要贯穿的单层基孔')
     require(not any(obj.get('bore') == name for obj in state.values()), '同孔多槽需另核对')
     direction = identifier(step['direction'])
     require(direction in ('+X', '-X', '+Y', '-Y', '+Z', '-Z'), '键槽方向无效')
@@ -216,6 +217,8 @@ def _cut(state, step):
     feature = identifier(step.get('feature'))
     old = state.get(feature, {})
     keys = ('method', 'feature')
+    require('hardened_case' not in old or method in ('grind_od', 'grind_id'),
+            '已有有效硬化层的后续工步需单独核对，当前只支持磨削')
     if method == 'coat':
         return apply_layer(state, feature, step)
     if method == 'keyseat':
@@ -228,9 +231,10 @@ def _cut(state, step):
         state[feature] = _hole(state, step)
         return {}
     if method in ('turn', 'grind_od'):
-        fields(step, (*keys, 'max_offset', 'diameter'), ('allowance', 'remaining'))
+        fields(step, (*keys, 'max_offset', 'diameter'), ('allowance', 'remaining', 'case_depth', 'case_target'))
         require(old.get('kind') == 'shaft', '缺少前序外圆')
         extra = _allowance(old['diameter'], step['diameter'], step, False)
+        extra.update(grind_case(old, step))
         after_grind(old, step)
         old['diameter'] = pair(bounds(step['diameter'], True))
         return extra
@@ -240,7 +244,8 @@ def _cut(state, step):
     require('coating' not in old or method == 'grind_id', '已涂覆的孔需另查局部切除，当前仅支持磨削')
     slots = {name: obj for name, obj in state.items() if obj.get('bore') == feature}
     if method in ('bore', 'ream', 'grind_id'):
-        fields(step, (*keys, 'entry', 'max_offset', 'diameter'), ('allowance', 'xy', 'slot_target', 'remaining'))
+        fields(step, (*keys, 'entry', 'max_offset', 'diameter'),
+               ('allowance', 'xy', 'slot_target', 'remaining', 'case_depth', 'case_target'))
         require('slot_target' not in step or len(slots) == 1, '本序孔没有唯一可核对的原键槽')
         if 'xy' in step:
             require('xy' in old, '未确认原底孔轴线')
@@ -254,6 +259,7 @@ def _cut(state, step):
         require(not {'thread', 'counterbore'}.intersection(old), '复合层改径需复核全部交接位置')
         require('point_angle' not in old, '锥底孔改径需另给精加工区间，不能按新直径重算原钻尖')
         extra = _allowance(old['diameter'], step['diameter'], step, True)
+        extra.update(grind_case(old, step))
         after_grind(old, step)
         extra['position_verified'] = False
         for name, slot in slots.items():
