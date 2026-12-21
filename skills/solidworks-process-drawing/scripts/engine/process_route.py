@@ -514,11 +514,18 @@ def _operation(before, op, planes):
 
 def review(route):
     """Commit a stage only after all its checks succeed. Never release a drawing."""
-    fields(route, ('units', 'stock', 'operations'), ('planes',))
+    fields(route, ('units', 'stock', 'operations'), ('planes', 'ring_indexing'))
     require(route['units'] == 'mm', '当前工序分析只接受 mm')
     stock = route['stock']
     bar = None
-    if isinstance(stock, dict) and any(isinstance(v, dict) and v.get('kind') == 'bar' for v in stock.values()):
+    ring = isinstance(stock, dict) and any(isinstance(v, dict) and v.get('kind') == 'ring' for v in stock.values())
+    if 'ring_indexing' in route:
+        require(ring and isinstance(route['ring_indexing'], dict), '环件等分仅适用于已声明的直圆环')
+    if ring:
+        from process_ring_route import initial
+        require('planes' not in route, '环件按 axis 和 ends 指定轴线与端面')
+        current = initial(stock)
+    elif isinstance(stock, dict) and any(isinstance(v, dict) and v.get('kind') == 'bar' for v in stock.values()):
         from process_turning import Bar
         require('planes' not in route, '阶梯轴的两端按 ends 和 axis 定向')
         bar = Bar(stock)
@@ -547,7 +554,11 @@ def review(route):
             return dict(report, status='hold', reason=bar.parting['reason'], pending=ids)
     for i, op in enumerate(ops):
         try:
-            row = bar.operation(op, i+1) if bar else _operation(current, op, route.get('planes', {}))
+            if ring:
+                from process_ring_route import operation
+                row = operation(current, op, route.get('ring_indexing'), len(ops))
+            else:
+                row = bar.operation(op, i+1) if bar else _operation(current, op, route.get('planes', {}))
         except ValueError as exc:
             report.update(status='hold', failed=ids[i], reason=str(exc), pending=ids[i+1:])
             break

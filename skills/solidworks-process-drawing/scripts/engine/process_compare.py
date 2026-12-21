@@ -412,6 +412,10 @@ def _compare(before, after, *, same_frame, deposits, corrections=None, panels=Fa
                   plane_stations_added=sorted((planes_b - planes_a).elements()),
                   plane_stations_removed=sorted((planes_a - planes_b).elements()), issues=issues)
     if panels:
+        from process_ring import compare as compare_rings
+        ring = compare_rings(before, after, result)
+        if ring is not None:
+            return ring
         from process_angle import compare as compare_angles
         angle = compare_angles(before, after, result)
         if angle is not None:

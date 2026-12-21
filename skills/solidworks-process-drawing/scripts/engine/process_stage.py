@@ -338,6 +338,10 @@ def verify_stage(planes, op, row, before, after, *, same_frame, intermediate=())
             result.update(verify(planes, row, before, after, same_frame, intermediate))
             return result
         require(row.get('profile') == 'bar' or intermediate in ((), []), '此类工序暂不接收中间读回')
+        if row.get('profile') == 'ring':
+            from process_ring_stage import verify
+            result.update(verify(row, before, after, same_frame, op))
+            return result
         if row.get('profile') == 'angle':
             from process_angle_stage import verify
             result.update(verify(row, before, after, same_frame, op))

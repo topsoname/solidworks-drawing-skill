@@ -66,7 +66,13 @@ class EntryPointTests(unittest.TestCase):
             if name == 'review':
                 self.assertEqual(result['status'], 'review_only')
                 row = result['operations'][-1]
-                if row['id'] == 'A3':
+                if row['id'] == 'R2':
+                    self.assertEqual(row['profile'], 'ring')
+                    self.assertEqual(row['changes'][0]['index_station']['machine']['step_spaces'], 12)
+                    first = result['operations'][0]['changes'][0]['radial_travel']
+                    self.assertEqual(first['reference'], 'od_tangent')
+                    self.assertEqual(first['mandrel']['status'], 'unknown')
+                elif row['id'] == 'A3':
                     self.assertEqual(row['profile'], 'angle')
                     self.assertEqual(row['outgoing']['opening']['thickness'], ['8.98', '9.02'])
                     self.assertEqual(row['outgoing']['pivot']['root_distance'], ['23.96', '24.04'])
@@ -134,7 +140,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*7 + ['chain']*2 + ['limits', 'samples', 'repair', 'shims', 'recheck', 'parting'])
+        self.assertCountEqual(covered, ['review']*8 + ['chain']*2 + ['limits', 'samples', 'repair', 'shims', 'recheck', 'parting'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):
