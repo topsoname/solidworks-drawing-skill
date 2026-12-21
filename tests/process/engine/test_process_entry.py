@@ -61,6 +61,8 @@ class EntryPointTests(unittest.TestCase):
         self.assertEqual(report['material']['added_mm3'], '924')
         self.assertEqual(report['material']['removed_mm3'], '0')
         self.assertEqual(report['material']['solids'][1]['faces'], 9)
+        self.assertEqual(report['face_projection']['counts']['inclined'], 2)
+        self.assertEqual(len(report['face_projection']['faces']), 9)
         invalid = self.run_cli(*args, '--six-views')
         self.assertEqual(invalid.returncode, 2)
         part = self.work/'wrong.SLDPRT'

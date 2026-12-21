@@ -5,6 +5,7 @@ from process_chain import fmt, require
 from process_facets import cycle, dot, normal, shell
 from process_projection import frames
 from process_material import describe
+from process_face_projection import analyze
 
 
 def _project(p, basis):
@@ -134,7 +135,8 @@ def project(report, setup, other=None, *, same_frame=False):
     sources = [{key: info[key] for key in ('model_digest', 'config', 'geometry_signature')}
                for info, _, _ in shapes]
     result = dict(status='review_only', released=False, units='mm', sources=sources, views=views,
-                  material=describe(shapes))
+                  material=describe(shapes),
+                  face_projection=analyze(other if other is not None else report, shapes[-1], axes))
     if other is not None:
         result['distinguishing_views'] = [k for k, v in views.items() if v['distinguishable']]
         result['only_source_changed'] = [k for k, v in views.items()
