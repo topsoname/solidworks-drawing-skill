@@ -6,9 +6,17 @@ from process_compare import EPS, geometry_signature
 from process_projection import vector
 
 
+def rim(row, measured, envelope, key, entry):
+    from process_edges import edge_plan
+    methods = row['control'].get(key, [])
+    edges = edge_plan(dict(row, control={key: methods}), measured, {key: entry}, envelope)
+    selected = [e for e in edges if e['role'] in ('outside', 'mouth', 'counterbore')]
+    require(len(selected) == 1, f'{key} 孔口或定心外圆不唯一')
+    return selected[0]
+
+
 def index_edges(row, measured, directions, envelope):
     """Choose the actual datum and the entry rim for each indexed feature."""
-    from process_edges import edge_plan
     requested = {}
     for group in row['groups']:
         spec = group.get('indexing')
@@ -24,15 +32,11 @@ def index_edges(row, measured, directions, envelope):
             if (entry, key) in requested:
                 continue
             require(key == axis or directions.get(key) == entry, '分度孔口未正确对应进刀端')
-            methods = row['control'].get(key, [])
-            edges = edge_plan(dict(row, control={key: methods}), measured, {key: entry}, envelope)
-            rim = [e for e in edges if e['role'] in ('outside', 'mouth', 'counterbore')]
-            require(len(rim) == 1, '分度孔口或定心外圆不唯一')
-            requested[entry, key] = rim[0]
+            requested[entry, key] = rim(row, measured, envelope, key, entry)
     return list(requested.values())
 
 
-def capture(targets, shape, adjacent, matrix, project, found):
+def capture(targets, shape, adjacent, matrix, project, found, *, spatial=False):
     from process_edges import matches
     if not shape or shape[1] != 'c':
         return
@@ -44,8 +48,10 @@ def capture(targets, shape, adjacent, matrix, project, found):
         reference = project([x/1000 for x in rim['center']])[:2]
         require(dist(center, reference) <= EPS*matrix[12]+2e-6, f'{name} 圆心投影与实体不一致')
         item = dict(feature=name, xy_mm=center, faces=geometry_signature(adjacent))
+        if spatial:
+            item['model_center'] = shape[9]
         key = (entry, name)
-        require(key not in found or found[key] == item, f'{name} 分度圆边对应多个投影')
+        require(key not in found or found[key] == item, f'{name} 圆边对应多个投影')
         found[key] = item
 
 

@@ -373,7 +373,7 @@ def _check_chain(spec, before, after):
 def _operation(before, op, planes):
     _depths(before, planes)
     fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors',
-           'setup_view', 'highlight', 'shaft_view', 'slab'))
+           'setup_view', 'highlight', 'shaft_view', 'slab', 'hole_coordinates'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
@@ -422,6 +422,9 @@ def _operation(before, op, planes):
     if any('breakthrough' in c for c in changes):
         from process_through import check_sequence
         check_sequence(changes, controls, state)
+    if 'hole_coordinates' in op:
+        from process_coordinates import check as check_coordinates
+        fixture['hole_coordinates'] = check_coordinates(op['hole_coordinates'], state, controls, planes)
     if 'slab' in op:
         from process_milling import plan
         fixture['slab'] = plan(op['slab'], changes, planes, locate, clamp)

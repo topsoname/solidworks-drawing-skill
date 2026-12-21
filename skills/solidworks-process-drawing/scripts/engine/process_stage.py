@@ -414,6 +414,12 @@ def stage(route, stage_id, before, after, *, same_frame):
         elif 'highlight' in row:
             from process_edges import edge_plan
             result['edge_plan'] = edge_plan(row, result['outgoing'], view_from, delta['after']['envelope'])
+        if 'hole_coordinates' in op:
+            import process_coordinates
+            checked = process_coordinates.check(op['hole_coordinates'], actual, row['control'], planes)
+            result['hole_coordinates'] = checked
+            result['coordinate_edges'] = process_coordinates.bind(
+                row, result['outgoing'], checked, delta['after']['envelope'])
         if any('breakthrough' in c for c in row['changes']):
             from process_through import bind
             result.update(bind(row, op, result['outgoing'], view_from, delta['after']['envelope']))

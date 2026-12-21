@@ -233,6 +233,11 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     for g in proof['groups']:
         if 'indexing' in g:
             by_view[roles[g['members'][0]]] = g['indexing']['entry']
+    position = proof.get('hole_coordinates')
+    coordinate_role = roles[position['points'][0]['feature']] if position else None
+    if position:
+        require(all(roles[p['feature']] == coordinate_role for p in position['points']),
+                '同一组两向坐标需在同一投影核实')
     wanted = proof.get('edge_plan', []) + proof.get('end_edges', [])
     part = views['F'].ReferencedDocument
     scan = scan_model(part, api.call, api.vector)
@@ -243,6 +248,8 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     for role, view in views.items():
         inspect_depth = any(t['view'] == role for t in depth_targets.values())
         rims = [e for e in proof.get('index_edges', []) if e['entry'] == by_view.get(role)]
+        if role == coordinate_role:
+            rims.extend(proof['coordinate_edges'])
         ends = proof.get('profile_edges', []) if role == profile_role else []
         refs = proof.get('plate_references', {}) if role == profile_role else {}
         through = [t for t in proof.get('through_edges', []) if roles[t['feature']] == role]
@@ -256,6 +263,8 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         matrix = view.ModelToViewTransform.ArrayData
         matrices[role] = matrix
         project = _projector(matrix)
+        spatial = role == coordinate_role
+        convert = (lambda values: api.vector(values, 9)) if spatial else api.vector
         for edge, color, weight in _attributes(edges, data.value):
             styled = color == 255 or weight == 3
             if styled:
@@ -267,7 +276,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                     continue
             elif not (inspect_depth or rims or ends or refs or through) or edge is None or not hasattr(edge, 'GetCurveParams3'):
                 continue
-            shape = _geometry(0, edge, project, api.call, api.vector)
+            shape = _geometry(0, edge, project, api.call, convert)
             if not styled and not refs and (not shape or shape[1] != 'c'):
                 continue
             adjacent = _faces(scan, scan.adj(edge))
@@ -278,7 +287,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
             if entrances:
                 capture(entrances, shape, adjacent, matrix, project, visible)
             if rims:
-                capture(rims, shape, adjacent, matrix, project, indexed)
+                capture(rims, shape, adjacent, matrix, project, indexed, spatial=spatial)
             if inspect_depth:
                 record(role, depth_targets, shape, adjacent, matrix, project, found)
             if not styled:
@@ -305,6 +314,10 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     require(len(seen) == len(wanted), '部分本序加工边样式未保存')
     require(set(found) == set(depth_targets), '未能在选定视图复核所有孔深终止边')
     result = {role: {} for role in views}
+    if position:
+        from process_coordinates import on_paper as coordinate_readback
+        result[coordinate_role]['hole_coordinates'] = coordinate_readback(
+            position, indexed, matrices[coordinate_role], coordinate_role)
     if profile_role and 'profile_edges' in proof:
         matrix = matrices[profile_role]
         axial = lengths(proof, profile_role, matrix, profile)

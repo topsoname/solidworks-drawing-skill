@@ -216,6 +216,23 @@
 - `chains` 按名称保存本序的尺寸链。沿用 `chain` 输入，还可用 `bind` 从本序来料或出料提取区间。例如在上述 OP10 中加入 `"chains":{"removal":{"terms":[["a",1],["b",-1]],"bind":{"a":["incoming","top","size"],"b":["outgoing","top","size"]},"target":[0.88,1.12]}}`，改动任何一侧的尺寸都会重算去料区间。方向和系数须由测量关系确定。
 - `bind` 依次给出阶段 `incoming` 或 `outgoing`、要素名、测量量。支持 `size`、`diameter`、`depth`、`thread_depth`、`counterbore_depth`、`counterbore_diameter`、`width` 和 `across_bore`。同一测量在链内复用同名。外部给定量另放入 `ranges`，禁止手填覆盖已引用的区间。不要把已由其他环推得的结果再作为独立误差相加。
 
+### 以已有轴线核对孔心坐标
+
+可以在某一道工序中增加 `hole_coordinates`。以下片段表示从本序同一进刀端看，原点选已有的轴线 o，坐标 X 正向从 o 指向另一条已有的轴线 pin。
+
+```text
+"hole_coordinates":{
+  "origin":"o","positive_x":{"toward":"pin"},
+  "mode":"incremental","max_radial_error":0.01,
+  "points":[{"feature":"p","xy":[12,8]},{"feature":"q","xy":[-2,10]}]
+}
+```
+
+- `origin` 和 `toward` 取本序未改动、可见的直通孔或外圆轴线，均与孔轴平行。也可以直接给 `"positive_x":"+X"` 等带符号、平行于进刀面的模型方向。从进刀端正视，X 正向逆时针转 90° 为 Y 正向。已有装夹、定位销和检验依据仍各自保留。
+- `absolute` 以原点为共同起点。`incremental` 的首点起于原点，以后从前一指定点累加。示例中 p 的目标为 (12, 8)，q 为 (10, 18)。按输入次序逐个核对，保留零位移前的方向，`reversed_axes` 标记方向反转。该顺序仅用于坐标核实，不生成刀路。
+- `max_radial_error` 为本次输入与孔心的平面距离上限。先检查计划，再按实测模型重算基准与目标。该限值不替代位置度或机床精度。换向间隙不按累计行程折算。
+- 在 `views` 的同一视图内核实基准圆和进刀侧孔口，沉孔取大孔入口。原生模型圆心读至 10⁻⁹ mm 后重算 `native_mm` 并单独复核限值。按图面圆心、视图比例及纸面正向反算 `coordinate_mm`，只在核对投影时考虑读数舍入。数值精度仅描述计算，不能推定实物测量精度。工序图不添加孔位表。
+
 ### 圆周孔的角向起点与等分
 
 ```text
