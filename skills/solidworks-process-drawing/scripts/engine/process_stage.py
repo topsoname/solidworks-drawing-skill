@@ -312,16 +312,24 @@ def stage(route, stage_id, before, after, *, same_frame):
     """An evidence check only. Never turn a review result into manufacturing approval."""
     name = identifier(stage_id)
     plan = review(route)
+    row = next((item for item in plan['operations'] if item['id'] == name), None)
+    if row is None:
+        return dict(stage=name, units='mm', status='hold', released=False,
+                    reason=plan.get('reason', '工序不存在'))
+    op = next(item for item in route['operations'] if item['id'] == name)
+    return verify_stage(route.get('planes'), op, row, before, after, same_frame=same_frame)
+
+
+def verify_stage(planes, op, row, before, after, *, same_frame):
+    """Use the same checks for a single operation and a complete ordered run."""
+    name = row['id']
     result = dict(stage=name, units='mm', status='hold', released=False)
     try:
-        row = next((item for item in plan['operations'] if item['id'] == name), None)
-        require(row is not None, plan.get('reason', '工序不存在'))
         if row.get('profile') == 'bar':
             from process_turning_stage import verify
             result.update(verify(row, before, after, same_frame))
             return result
-        require('planes' in route, '需提供平面与模型端面的对应关系')
-        planes = route['planes']
+        require(planes, '需提供平面与模型端面的对应关系')
         from process_removal import verify as verify_stock
         require(same_frame is True, '需要先确认相同的坐标系、方向和单位')
         result['incoming'] = _match(row['incoming'], planes, before)
@@ -385,7 +393,6 @@ def stage(route, stage_id, before, after, *, same_frame):
         for key, obj in actual.items():
             if 'xy' in obj:
                 obj['xy'] = result['outgoing'][key]['center']
-        op = next(item for item in route['operations'] if item['id'] == name)
         groups = _groups(op.get('groups', []), actual, row['control'], planes)
         require(all(a['circle']['uniform'] == b['circle']['uniform'] for a, b in zip(groups, row['groups'])),
                 '实测分度与本序计划不一致')
@@ -430,6 +437,9 @@ def stage(route, stage_id, before, after, *, same_frame):
         hints = _depth_views(row['outgoing'], result['outgoing'], row['control'])
         if hints:
             result['depth_views'] = hints
+        if any('bind' in x for x in row['chains'].values()):
+            from process_measurements import measure_chains
+            result['measured_chains'] = measure_chains(op, row, result)
         result.update(status='review_only', control=row['control'], context_only=row['context_only'],
                       view_from=view_from,
                       changes=row['changes'], depths=row['depths'],

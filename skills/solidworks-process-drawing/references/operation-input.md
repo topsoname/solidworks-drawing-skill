@@ -373,7 +373,7 @@
 
 ## 命令与边界
 
-在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`fit`、`compare`、`stage` 无需启动 CAD。
+在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`fit`、`compare`、`stage`、`sequence` 无需启动 CAD。
 
 ```text
 python process.py review route.json
@@ -383,10 +383,22 @@ python process.py inspect OP20.SLDPRT
 python process.py inspect OP30.SLDPRT
 python process.py compare before.json after.json --same-frame
 python process.py stage route.json OP30 before.json after.json --same-frame
+python process.py sequence route.json stock.json OP10.json OP20.json OP30.json --same-frame
 python process.py views route.json OP30 before.json after.json OP30.SLDPRT --same-frame
 ```
 
 `before.json`、`after.json` 分别代指两次 `inspect` 给出的报告路径。先核实坐标原点、方向和单位，再传 `--same-frame`。没有配准时不自动平移或旋转。主轴为 Z 时孔心坐标取 X、Y，主轴为 X 时取 Y、Z，主轴为 Y 时取 X、Z。
+
+### 连续核对
+
+`sequence` 依次接受路线、来料报告和每道工序结束后的 `inspect` 报告。示例对应三道工序。实际顺序以路线为准，跳过中间状态会失去对应依据。每一份中间报告既是本序完成状态又是下一序来料，只输入一次。先按 `stage` 的同一套规则核实相邻两序，再对照交接处的要素和记录。未能核实时返回 `hold`、首个受影响工序和原因，保留已核实的部分。
+
+- `states` 从 0 开始记录来料、各序模型摘要、配置和模型读回量。`operations` 用 `incoming`、`outgoing` 引用对应序号，列本序控制项和可复算的去料量。同一模型摘要和配置不能给出互相矛盾的几何证据。
+- `stage` 与 `sequence` 都在 `measured_chains` 中按模型量复算已绑定的尺寸链。实测环在 `readings`，未绑定的独立区间列为 `assumed`。反算时只重算其余环的合计，不凭一件的读数放宽允许极限。原有设计或工序极限继续由 `review` 核对。
+- `layers` 按工件的原始基体或热后磨前模型追踪，核对起止轴心的合成偏移。涂层剩余厚度来自直径差与偏移。有效硬化层只能用给定或反算的初值减去累计去料量，保留条件说明。缺少中间基准模型时单列。模型无法证明实际材料、硬度和层厚检验已经合格。
+- 只读核对不生成图纸，不开启 SOLIDWORKS。仍需用 `views` 对指定工序核对真实边、视图和两次复开。
+
+### 实体支持范围
 
 `planes` 将已命名的平面绑定到模型外端，如 `+Z` 是 Z 最大处。实心阶梯轴按上节的 `bar` 路线单独核实。其他自动联查和建视图目前限主轴方向的简单板或直套，支持完整单层直通圆柱、具有独立孔特征的平底盲孔、普通孔向导的完整锥底盲孔、通孔入口的一层平底沉孔和有两侧壁、平槽底、剩余圆弧证据的单个居中直通键槽。斜孔、截锥或螺纹孔、多重台阶、局部缺面以及未能唯一配对的移心孔先留待复核。工序计划可表达的范围大于几何自动核对范围。几何提取的精度只用于候选匹配，不能代替制造或计量公差。
 

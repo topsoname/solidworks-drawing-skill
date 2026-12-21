@@ -1,0 +1,104 @@
+"""Read the stock once and carry the same inspected model into the next operation."""
+from process_chain import bounds, fmt, number, pair, require, sqrt_interval
+from process_route import review
+from process_stage import verify_stage
+
+
+def _state(index, prior, scan, measured):
+    identity = {k: scan[k] for k in ('model_digest', 'config', 'geometry_signature',
+                                     'opening_signature')}
+    return dict(index=index, after=prior, **identity, features=measured)
+
+
+def _layers(row, states, new, origins):
+    """Follow an original substrate or pre-grind case through later changes in diameter."""
+    layers = {}
+    for key in row['control']:
+        obj = row['outgoing'][key]
+        kind = next((k for k in ('coating', 'hardened_case') if k in obj), None)
+        if not kind:
+            continue
+        before = row['incoming'].get(key, {})
+        spec = obj[kind]
+        if kind not in before:
+            first = next(c for c in row['changes'] if c['feature'] == key)
+            origins[key] = len(states)-1 if kind in first['result'] and key in row['incoming'] else None
+        index = origins.get(key)
+        item = dict(layer=kind, source_state=index, inspection_verified=False)
+        layers[key] = item
+        if index is None:
+            item['evidence'] = 'no_intermediate_scan'
+            continue
+        initial = states[index]['features'][key]
+        final = new[key]
+        sign = 1 if obj['kind'] == 'shaft' else -1
+        build = sign*(number(final['diameter'])-number(initial['diameter']))/2
+        shift2 = sum((number(x)-number(y))**2 for x, y in zip(initial['center'], final['center']))
+        d0, d1 = sqrt_interval(shift2)
+        item.update(net_radial_change=fmt(build), center_offset=pair((d0, d1)))
+        if kind == 'coating':
+            low = high = build
+            item['evidence'] = 'model_difference'
+        else:
+            # Geometry can establish removal, not a metallurgical measurement.
+            lo, hi = bounds(spec['initial'])
+            low, high = lo+build, hi+build
+            item.update(evidence='conditional', initial=spec['initial'], inferred=spec['inferred'])
+        a, b = bounds(spec['remaining'])
+        margin = min(low-a, b-high)
+        require(margin >= 0 and margin*margin >= shift2, f'{key} 累计去料与计划剩余层厚矛盾')
+        item['remaining'] = pair((low-d1, high+d1))
+    return layers
+
+
+def sequence(route, reports, *, same_frame):
+    """Pair each neighboring state, stop at the first gap, and retain only verified prefixes."""
+    plan = review(route)
+    ops = route['operations']
+    ids = [op['id'] for op in ops]
+    states, rows, origins, models = [], [], {}, {}
+    result = dict(units='mm', status='hold', released=False, states=states, operations=rows)
+    if same_frame is not True:
+        return dict(result, reason='需核实全部模型的坐标系、方向和单位', pending=ids)
+    require(isinstance(reports, (list, tuple)), '读回报告应按来料和工序顺序排列')
+    if len(reports) > len(ops)+1:
+        return dict(result, reason='模型读回数量超过来料和工序总数', pending=ids)
+    for i, op in enumerate(ops):
+        name = op['id']
+        try:
+            require(i < len(plan['operations']), plan.get('reason', '缺少工序计划'))
+            require(i < len(reports), '缺少来料读回')
+            require(i+1 < len(reports), '缺少本序完成后的读回')
+            row = plan['operations'][i]
+            proof = verify_stage(route.get('planes'), op, row, reports[i], reports[i+1],
+                                 same_frame=same_frame)
+            require(proof['status'] == 'review_only', proof.get('reason', '前后模型未能核实'))
+            curves = proof['geometry']
+            previous = _state(i, ids[i-1] if i else None, curves['before'], proof['incoming'])
+            if i:
+                require(previous == states[-1], '前序结果与本序来料不一致')
+            else:
+                states.append(previous)
+                models[previous['model_digest'], previous['config']] = previous
+            current = _state(i+1, name, curves['after'], proof['outgoing'])
+            key = current['model_digest'], current['config']
+            if key in models:
+                prior = models[key]
+                require(all(current[k] == prior[k] for k in ('geometry_signature', 'opening_signature')),
+                        '同一模型及配置的读回记录矛盾')
+            record = dict(id=name, incoming=i, outgoing=i+1, control=row['control'],
+                          locate=row['locate'], clamp=row['clamp'], inspect_from=row['inspect_from'],
+                          actual=curves.get('actual', []))
+            for field in ('measured_chains', 'hole_coordinates', 'breakthrough'):
+                if field in proof:
+                    record[field] = proof[field]
+            layers = _layers(row, states, proof['outgoing'], origins)
+            if layers:
+                record['layers'] = layers
+            states.append(current)
+            models[key] = current
+            rows.append(record)
+        except ValueError as exc:
+            return dict(result, reason=str(exc), failed=name, pending=ids[i+1:])
+    result['status'] = 'review_only'
+    return result

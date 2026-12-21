@@ -89,6 +89,11 @@ def execute(argv=None):
                        ('fit', '核对单环修配或按实测间隙选择垫片')):
         p = actions.add_parser(name, help=desc)
         p.add_argument('input', type=Path, metavar="FILE.json")
+    p = actions.add_parser('sequence', help='按来料及每序结果连续核对整条路线')
+    p.add_argument('route', type=Path, metavar='ROUTE.json')
+    p.add_argument('reports', type=Path, nargs='+', metavar='SCAN.json')
+    p.add_argument('--same-frame', action='store_true', required=True,
+                   help='已核实全部模型的坐标系、方向和单位一致')
     p = actions.add_parser('compare', help="比较两份已对齐的工序模型读回报告")
     p.add_argument('before', type=Path)
     p.add_argument('after', type=Path)
@@ -126,6 +131,10 @@ def execute(argv=None):
     if cmd == 'fit':
         from process_fitting import fit
         return emit(fit(load(args.input, exact=True)))
+    if cmd == 'sequence':
+        from process_sequence import sequence
+        return emit(sequence(load(args.route, exact=True), [load(p) for p in args.reports],
+                             same_frame=args.same_frame))
     if cmd == 'compare':
         from process_compare import compare
         return emit(compare(load(args.before), load(args.after), same_frame=args.same_frame))

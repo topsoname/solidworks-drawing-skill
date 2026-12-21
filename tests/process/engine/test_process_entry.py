@@ -91,6 +91,25 @@ class EntryPointTests(unittest.TestCase):
         self.assertCountEqual(covered, ['review']*4 + ['chain']*2 + ['repair', 'shims'])
         self.assertFalse(self.home.exists())
 
+    def test_sequence_consumes_stock_once_and_stops_on_missing_result(self):
+        from .test_process_stage import plan, bore, plate
+        args = ['sequence']
+        for n, item in enumerate([plan(), plate(), plate(bore(4.87)),
+                                  plate(bore(4.87), bore(4.87, x=14))]):
+            path = self.work/f'state-{n}.json'
+            path.write_text(json.dumps(item), encoding='utf8')
+            args.append(str(path))
+        self.assertEqual(self.run_cli(*args).returncode, 2)
+        short = self.run_cli(*args[:-1], '--same-frame')
+        self.assertEqual(short.returncode, 3, short.stderr)
+        self.assertEqual(json.loads(short.stdout)['failed'], 'B')
+        complete = self.run_cli(*args, '--same-frame')
+        self.assertEqual(complete.returncode, 0, complete.stderr)
+        out = json.loads(complete.stdout)
+        self.assertEqual([s['after'] for s in out['states']], [None, 'A', 'B'])
+        self.assertFalse(out['released'])
+        self.assertFalse(self.home.exists())
+
     def test_duplicate_keys_and_non_finite_data_fail_closed(self):
         src = self.work/'in.json'
         for data in ('{"units":"mm","units":"in"}', '{"units":NaN}', 'null', '[]', '{'):
