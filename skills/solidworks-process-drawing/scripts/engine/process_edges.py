@@ -43,13 +43,19 @@ def edge_plan(row, measured, directions, envelope):
     state = row['outgoing']
     for key, methods in row['control'].items():
         feature = state[key]
-        require(feature['kind'] in ('hole', 'keyseat') and key in directions,
-                f'{key} 目前只支持孔口与直通键槽的原生边强调')
+        require(feature['kind'] in ('hole', 'keyseat', 'shaft') and key in directions,
+                f'{key} 未找到可核实的孔口、外圆或直通键槽视图')
         direction = directions[key]
         axis = direction[1]
         info = dict(feature=key, entry=direction)
         extent = envelope[axis]
         at = extent[int(direction[0] == '+')]
+        if feature['kind'] == 'shaft':
+            wall = measured[key]
+            require(wall['axis'] == axis, '外圆端视图的轴向与模型不符')
+            plan.append(dict(info, role='outside', center=_center(wall, at),
+                             diameter=wall['diameter'], sweep=360, extent=extent))
+            continue
         if feature['kind'] == 'keyseat':
             hole = measured[feature['bore']]
             require(hole['axis'] == axis, '键槽视向与孔轴不一致')
@@ -102,7 +108,8 @@ def _boundary(target, surface, other):
     if kind != 4002:
         return False
     wall = _cylinder(other, box, area)
-    return (wall and wall['side'] == 'inner' and wall['axis'] == AXES[axis]
+    side = 'outer' if target.get('role') == 'outside' else 'inner'
+    return (wall and wall['side'] == side and wall['axis'] == AXES[axis]
             and _near(wall['span'], target['extent'])
             and _near(_center(wall, point[axis]), point)
             and abs(wall['diameter']-target['diameter']) <= EPS

@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from process_chain import bounds, chain, fields, fmt, identifier, number, pair, require
+from process_coating import after_grind, apply_layer
 from process_point import clearance
 from process_fixture import restraint, round_diamond, vector
 
@@ -164,7 +165,7 @@ def _keyseat(state, feature, step):
     name = identifier(step['bore'])
     hole = state.get(name, {})
     require(hole.get('kind') == 'hole' and hole['end'] == 'through'
-            and not {'thread', 'counterbore'}.intersection(hole), '需要贯穿的单层基孔')
+            and not {'thread', 'counterbore', 'coating'}.intersection(hole), '需要贯穿的单层基孔')
     require(not any(obj.get('bore') == name for obj in state.values()), '同孔多槽需另核对')
     direction = identifier(step['direction'])
     require(direction in ('+X', '-X', '+Y', '-Y', '+Z', '-Z'), '键槽方向无效')
@@ -215,6 +216,8 @@ def _cut(state, step):
     feature = identifier(step.get('feature'))
     old = state.get(feature, {})
     keys = ('method', 'feature')
+    if method == 'coat':
+        return apply_layer(state, feature, step)
     if method == 'keyseat':
         return _keyseat(state, feature, step)
     if method == 'face':
@@ -225,17 +228,19 @@ def _cut(state, step):
         state[feature] = _hole(state, step)
         return {}
     if method in ('turn', 'grind_od'):
-        fields(step, (*keys, 'max_offset', 'diameter'), ('allowance',))
+        fields(step, (*keys, 'max_offset', 'diameter'), ('allowance', 'remaining'))
         require(old.get('kind') == 'shaft', '缺少前序外圆')
         extra = _allowance(old['diameter'], step['diameter'], step, False)
+        after_grind(old, step)
         old['diameter'] = pair(bounds(step['diameter'], True))
         return extra
     require(method in ('bore', 'ream', 'grind_id', 'tap', 'counterbore'), '未支持的加工方法')
     require(old.get('kind') == 'hole', '缺少前序底孔')
     require(old['entry'] == step.get('entry'), '进刀端不同，需按真实轴向区间核对')
+    require('coating' not in old or method == 'grind_id', '已涂覆的孔需另查局部切除，当前仅支持磨削')
     slots = {name: obj for name, obj in state.items() if obj.get('bore') == feature}
     if method in ('bore', 'ream', 'grind_id'):
-        fields(step, (*keys, 'entry', 'max_offset', 'diameter'), ('allowance', 'xy', 'slot_target'))
+        fields(step, (*keys, 'entry', 'max_offset', 'diameter'), ('allowance', 'xy', 'slot_target', 'remaining'))
         require('slot_target' not in step or len(slots) == 1, '本序孔没有唯一可核对的原键槽')
         if 'xy' in step:
             require('xy' in old, '未确认原底孔轴线')
@@ -249,6 +254,7 @@ def _cut(state, step):
         require(not {'thread', 'counterbore'}.intersection(old), '复合层改径需复核全部交接位置')
         require('point_angle' not in old, '锥底孔改径需另给精加工区间，不能按新直径重算原钻尖')
         extra = _allowance(old['diameter'], step['diameter'], step, True)
+        after_grind(old, step)
         extra['position_verified'] = False
         for name, slot in slots.items():
             _update_slot(slot, step)
@@ -341,7 +347,7 @@ def _check_chain(spec, before, after):
 def _operation(before, op, planes):
     _depths(before, planes)
     fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors',
-           'setup_view', 'highlight'))
+           'setup_view', 'highlight', 'shaft_view'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
@@ -373,7 +379,9 @@ def _operation(before, op, planes):
             if method == 'keyseat':
                 require(step['bore'] not in locate + clamp, '插槽区域与基孔装夹可能干涉')
             changes.append(dict(feature=name, method=method, result=deepcopy(state[name]), **extra))
-            controls.setdefault(name, []).append(method)
+            methods = controls.setdefault(name, [])
+            require(not methods or 'coat' not in methods + [method], '涂覆与该面的切削须分序核对实际层厚')
+            methods.append(method)
         except ValueError as exc:
             raise ValueError(f'工步 {i} · {exc}') from exc
     if 'location_errors' in op:
@@ -388,9 +396,16 @@ def _operation(before, op, planes):
     blocked = [k for k, v in checks.items() if v.get('feasible') is False]
     require(not blocked, f'尺寸链不能保证 {blocked}')
     display = {}
+    if 'shaft_view' in op:
+        end = _plane(state, op['shaft_view'])
+        shafts = [state[k] for k in controls if state[k]['kind'] == 'shaft']
+        require(shafts and end in planes and all(obj.get('axis') == planes[end][1] for obj in shafts),
+                '外圆端视图需指定与本序外圆同轴的实际端面')
+        display['shaft_view'] = end
     if 'highlight' in op:
         require(op['highlight'] == 'red_thick', '加工边显示方式无效')
-        require(all(state[k]['kind'] in ('hole', 'keyseat') for k in controls),
+        require(all(state[k]['kind'] in ('hole', 'keyseat') or
+                    state[k]['kind'] == 'shaft' and 'shaft_view' in display for k in controls),
                 '本序含未支持的加工轮廓，请单独复核')
         display['highlight'] = op['highlight']
     return dict(id=op['id'], locate=locate, clamp=clamp, inspect_from=inspect_from,

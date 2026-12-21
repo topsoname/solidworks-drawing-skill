@@ -3,7 +3,7 @@ from copy import deepcopy
 from math import dist
 
 from process_chain import bounds, identifier, number, require
-from process_compare import AXES, EPS, _read, compare
+from process_compare import AXES, EPS, _compare, _read
 from process_route import review, _groups
 
 
@@ -262,6 +262,27 @@ def _record_count(rows):
                if row.get('entry_evidence') == 'record')
 
 
+def _deposits(row, result):
+    """Only offer individually verified material additions to the model comparison."""
+    keys = {}
+    for name, methods in row['control'].items():
+        if methods != ['coat']:
+            continue
+        a, b = result['incoming'][name], result['outgoing'][name]
+        require(a['center'] == b['center'] and a['axis'] == b['axis'],
+                f'{name} 涂覆前后轴线不一致')
+        require(a.get('entry_evidence') == b.get('entry_evidence'), f'{name} 涂覆后入口记录改变')
+        obj = row['outgoing'][name]
+        outside = obj['kind'] == 'shaft'
+        amount = (number(b['diameter'])-number(a['diameter']))*(1 if outside else -1)/2
+        lo, hi = bounds(obj['coating']['as_applied'], True)
+        require(lo <= amount <= hi, f'{name} 实体半径变化未落在指定层厚范围内')
+        key = (a['axis'], 'outer' if outside else 'inner', *a['center'])
+        require(key not in keys, '同一圆柱重复涂覆')
+        keys[key] = name
+    return keys
+
+
 def stage(route, stage_id, before, after, *, same_frame):
     """An evidence check only. Never turn a review result into manufacturing approval."""
     name = identifier(stage_id)
@@ -272,13 +293,20 @@ def stage(route, stage_id, before, after, *, same_frame):
         require(row is not None, plan.get('reason', '工序不存在'))
         require('planes' in route, '需提供平面与模型端面的对应关系')
         planes = route['planes']
-        delta = compare(before, after, same_frame=same_frame)
+        deposits = {}
+        if any('coat' in methods for methods in row['control'].values()):
+            require(same_frame is True, '需要先确认相同的坐标系、方向和单位')
+            result['incoming'] = _match(row['incoming'], planes, before)
+            result['outgoing'] = _match(row['outgoing'], planes, after)
+            deposits = _deposits(row, result)
+        delta = _compare(before, after, same_frame=same_frame, deposits=deposits)
         result['geometry'] = delta
         require(not delta['issues'], '、'.join(delta['issues']))
         require(delta['before']['model_digest'] != delta['after']['model_digest']
                 or delta['before']['config'] != delta['after']['config'], '两序模型及配置完全相同')
-        result['incoming'] = _match(row['incoming'], planes, before)
-        result['outgoing'] = _match(row['outgoing'], planes, after)
+        if not deposits:
+            result['incoming'] = _match(row['incoming'], planes, before)
+            result['outgoing'] = _match(row['outgoing'], planes, after)
         require(_record_count(result['incoming'])
                 == len(before['holes']), '来料有未对应的孔口记录')
         require(_record_count(result['outgoing'])
@@ -290,7 +318,7 @@ def stage(route, stage_id, before, after, *, same_frame):
                     shifted.add(('-+'[i])+axis)
         expected = {planes[k] for k, methods in row['control'].items() if 'face' in methods}
         for key, methods in row['control'].items():
-            if not set(methods).intersection(('turn', 'grind_od')):
+            if row['outgoing'][key]['kind'] != 'shaft':
                 continue
             # Turning changes both radial extrema, not either end face.
             for side in ('incoming', 'outgoing'):
@@ -314,7 +342,7 @@ def stage(route, stage_id, before, after, *, same_frame):
                         f'{feature} 槽底或侧壁出现计划以外的变化')
             if 'diameter' not in a:
                 continue
-            changed = set(row['control'].get(feature, [])) & {'bore', 'ream', 'grind_id', 'grind_od', 'turn'}
+            changed = set(row['control'].get(feature, [])) & {'bore', 'ream', 'grind_id', 'grind_od', 'turn', 'coat'}
             if changed:
                 require(abs(b['diameter']-a['diameter']) > EPS, f'{feature} 没有可辨认的改径')
             else:
@@ -335,6 +363,8 @@ def stage(route, stage_id, before, after, *, same_frame):
             obj = row['outgoing'][key]
             if obj['kind'] == 'plane':
                 view_from[key] = planes[key]
+            if obj['kind'] == 'shaft' and 'shaft_view' in row:
+                view_from[key] = planes[row['shaft_view']]
             if obj['kind'] == 'keyseat':
                 obj = row['outgoing'][obj['bore']]
             if obj['kind'] == 'hole':

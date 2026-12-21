@@ -311,7 +311,7 @@ def _overlap(a, b):
             max(a['span'][0], b['span'][0]) + EPS < min(a['span'][1], b['span'][1]))
 
 
-def _changes(old, new, issues):
+def _changes(old, new, issues, deposits):
     # Do not resolve competing candidates by enumeration order or nearest distance.
     pairs = [(i, j) for i, a in enumerate(old) for j, b in enumerate(new) if _overlap(a, b)]
     left = Counter(i for i, _ in pairs)
@@ -347,7 +347,11 @@ def _changes(old, new, issues):
             issues.append('轴向范围变化，需复核入口和终止位置')
         elif abs(delta) > EPS:
             radial = (delta if a['side'] == 'inner' else -delta) / 2
-            if radial > 0:
+            deposit = deposits.get((a['axis'], a['side'], *a['center']))
+            if deposit and radial < 0 and a['complete'] and b['complete'] and same_profile:
+                row['coating'] = deposit
+                row['nominal_radial_build'] = round(-radial, 8)
+            elif radial > 0:
                 row['nominal_radial_change'] = round(radial, 8)
             else:
                 issues.append('直径变化不符合普通去料方向')
@@ -358,6 +362,11 @@ def _changes(old, new, issues):
 
 
 def compare(before, after, *, same_frame):
+    """Unplanned growth always remains on hold for a bare comparison."""
+    return _compare(before, after, same_frame=same_frame, deposits={})
+
+
+def _compare(before, after, *, same_frame, deposits):
     require(same_frame is True, '需要先确认相同的坐标系、方向和单位')
     a, planes_a, old = _read(before)
     b, planes_b, new = _read(after)
@@ -366,11 +375,12 @@ def compare(before, after, *, same_frame):
         issues.append('原始报告仍有未处理项')
     if a['unsupported_faces'] or b['unsupported_faces']:
         issues.append('存在曲面、斜面或斜孔，需另核实')
+    growth_axes = {d for axis, side, *_ in deposits if side == 'outer' for d in AXES if d != axis}
     envelope = {}
     for axis in AXES:
         start, end = a['envelope'][axis], b['envelope'][axis]
         if any(abs(x-y) > EPS for x, y in zip(start, end)):
-            if end[0] < start[0]-EPS or end[1] > start[1]+EPS:
+            if axis not in growth_axes and (end[0] < start[0]-EPS or end[1] > start[1]+EPS):
                 issues.append('包围盒向外扩大，核对坐标系和工序次序')
             envelope[axis] = dict(before=start, after=end)
     for description, items in ((a, old), (b, new)):
@@ -379,7 +389,9 @@ def compare(before, after, *, same_frame):
             if not {'flat_bottom', 'drill_point'}.intersection(item) and any(
                     abs(x-y) > EPS for x, y in zip(item['span'], span)):
                 issues.append('轴向区间不完整，需核对平底、钻尖或同轴台肩')
-    walls = _changes(old, new, issues)
+    walls = _changes(old, new, issues, deposits)
+    if sorted(row['coating'] for row in walls['changed'] if 'coating' in row) != sorted(deposits.values()):
+        issues.append('未能逐项对应本序涂覆圆柱')
     return dict(units='mm', status='hold' if issues else 'review_only', released=False,
                 before=a, after=b, envelope_changes=envelope,
                 plane_stations_added=sorted((planes_b - planes_a).elements()),
