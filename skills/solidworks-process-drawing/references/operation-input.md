@@ -701,6 +701,24 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 
 ## 孔轴直径配合
 
+### 单独核实一个孔或轴
+
+已有明确的公称尺寸、公差带和适用版次时，用 `process.cmd fit zone.json` 单独查表。无需补造配对件或间隙。下面是一个轴的查表与复核示例。
+
+```json
+{
+  "method": "zone", "role": "shaft", "nominal": 36,
+  "table": {"reference": "GB/T 1800.2-2020 表 23", "zone": "js7"},
+  "limits_mm": [35.9875, 36.0125]
+}
+```
+
+- `role` 用 `hole` 或 `shaft`。`JS` 与 `js` 分别按表 7 和表 23，公差带对称于零线。上例的全宽为 25 μm，两端相对公称尺寸各偏 12.5 μm。不要把 `j`、`J` 当成 `js`、`JS`。
+- 只查表可省去 `limits_mm` 和 `deviations_um`。此时 `reference_only` 表示已取得表中范围，没有验证外来数值。若另有摘录的分段，在 `table` 同时写入 `over` 和 `through`。
+- 核对原有尺寸时，`supplied` 保留输入的尺寸和偏差，`table.expected_limits_mm` 和 `table.expected_deviations_um` 是查表结果。版次、表号、分段或偏差不符以及不在支持范围时单项核对暂停。不得用查到的数值覆盖原图，也不能据此放行。
+
+### 孔与轴的配合
+
 用 `process.cmd fit fit.json` 复算明确给出的孔径与轴径极限。统一按孔径减轴径记录有符号差，负值表示过盈。下例的配合要求为演算数据。
 
 ```json
@@ -719,7 +737,7 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 
 - `nominal` 为共同公称尺寸，单位 mm。孔和轴分别给出极限尺寸 `limits_mm` 或相对公称尺寸的极限偏差 `deviations_um`，从小到大排列。两者同时给出时，换算后须一致。
 - 可在任一方附上所用表的出处及版本、代号、尺寸分段。检查 `over < nominal ≤ through`、孔轴大小写及部分代号的偏差方向。
-- 明确填写 `reference` 为 `GB/T 1800.2-2020`，可附表号，如 `GB/T 1800.2-2020 表 6`。在 0 < 公称尺寸 ≤ 500 mm 的 H、f、g、h 公差带中，现核对 5 至 8 级的分段、表号及上下偏差。核对相符的一侧标记 `table_values_verified: true`。其他版次、来源、代号或范围保留为未核表值。
+- 明确填写 `reference` 为 `GB/T 1800.2-2020`，可附表号，如 `GB/T 1800.2-2020 表 6`。在 0 < 公称尺寸 ≤ 500 mm 的 H、JS、f、g、h、js 公差带中，现核对 5 至 8 级的分段、表号及上下偏差。核对相符的一侧标记 `table_values_verified: true`。其他版次、来源、代号或范围保留为未核表值。
 - 分段包含公称尺寸但与表不符、表号或偏差不符时，`check` 为 `conflict`。保留所给值计算的 `gap_um` 及各侧的 `expected_deviations_um`，双方都能查表时另列 `reference_gap_um`，暂停判定。工序中的同类冲突也须先解决。程序不自动指定版本、改写图样或选配。
 - 最小差用最小孔减最大轴，最大差用最大孔减最小轴。例中为 19～60 μm。可用 `reported_gap_mm` 对照原资料的结果。两端颠倒或数值不符时保留所报值和复算值，暂停判定。
 - `target_mm` 是要求区间。两端余量分别为 0.004 和 0.005 mm，总带宽有余仍需两端都能满足。反算的 `permitted_lower_deviations_um` 假定另一方不变、本方公差带宽度不变。本例只调整轴时允许下偏差 −40～−31 μm。孔和轴的反算结果不能同时套用，也不表示存在对应的标准代号。

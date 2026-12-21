@@ -4,24 +4,29 @@ from re import fullmatch
 from process_chain import bounds, fields, fmt, identifier, inverse, number, pair, require
 
 
-def _table(row, role, nominal, deviations):
-    fields(row, ('reference', 'zone', 'over', 'through'))
+def _table(row, role, nominal, deviations, *, lookup=False):
+    fields(row, ('reference', 'zone'), ('over', 'through'))
     source, code = identifier(row['reference']), identifier(row['zone'])
-    a, b = number(row['over']), number(row['through'])
-    require(0 <= a < nominal <= b, f'{code} 查表段须满足 {fmt(a)} < 公称尺寸 ≤ {fmt(b)} mm')
+    result = dict(reference=source, zone=code, table_values_verified=False)
+    a = b = None
+    if not lookup or 'over' in row or 'through' in row:
+        require('over' in row and 'through' in row, '查表尺寸段需同时给出 over 和 through')
+        a, b = number(row['over']), number(row['through'])
+        require(0 <= a < nominal <= b, f'{code} 查表段须满足 {fmt(a)} < 公称尺寸 ≤ {fmt(b)} mm')
+        result.update(over=fmt(a), through=fmt(b))
     hole = role == 'hole'
     require(code == (code.upper() if hole else code.lower()), '孔公差带用大写，轴公差带用小写')
     match = fullmatch(r'(CD|EF|FG|JS|ZA|ZB|ZC|[A-HJKMNPRSTUVXYZ])(01|[0-9]|1[0-8])', code.upper())
     require(match and code.isascii(), '线性尺寸公差带代号格式错误')
-    letter = match[1]
-    lo, hi = deviations
-    require(lo < hi, '公差带宽度须为正')
-    if letter == 'H':
-        require((lo if hole else hi) == 0, f'{code} 的基本偏差应为零')
-    elif letter in ('A', 'B', 'C', 'CD', 'D', 'E', 'EF', 'F', 'FG', 'G'):
-        require(lo > 0 if hole else hi < 0, f'{code} 所给偏差方向与代号不符')
+    if deviations is not None:
+        letter = match[1]
+        lo, hi = deviations
+        require(lo < hi, '公差带宽度须为正')
+        if letter == 'H':
+            require((lo if hole else hi) == 0, f'{code} 的基本偏差应为零')
+        elif letter in ('A', 'B', 'C', 'CD', 'D', 'E', 'EF', 'F', 'FG', 'G'):
+            require(lo > 0 if hole else hi < 0, f'{code} 所给偏差方向与代号不符')
     from process_fit_table import verify
-    result = dict(reference=source, zone=code, over=fmt(a), through=fmt(b), table_values_verified=False)
     result.update(verify(source, code, nominal, a, b, deviations))
     return result
 
@@ -66,6 +71,27 @@ def _nominal(spec):
     value = number(spec['nominal'])
     require(value > 0, '公称尺寸应为正')
     return value
+
+
+def zone(spec):
+    """Read one specified diameter without inventing a mate or changing a supplied limit."""
+    fields(spec, ('method', 'role', 'nominal', 'table'), ('limits_mm', 'deviations_um'))
+    role = spec['role']
+    require(spec['method'] == 'zone' and role in ('hole', 'shaft'), '明确核对孔或轴公差带')
+    nominal = _nominal(spec)
+    output = dict(method='zone', role=role, nominal=fmt(nominal), units='mm',
+                  scope='single_diameter', released=False)
+    given = {k: spec[k] for k in ('limits_mm', 'deviations_um') if k in spec}
+    deviations = None
+    if given:
+        diam, item = _band(given, role, nominal)
+        deviations = tuple((x-nominal)*1000 for x in diam)
+        output['supplied'] = item
+    table = _table(spec['table'], role, nominal, deviations, lookup=True)
+    ok = table.get('check') in ('matched', 'reference_only')
+    if not ok:
+        output['reason'] = table.get('reason', '所给版本、尺寸段或代号未核表，需单独确认')
+    return dict(output, table=table, feasible=ok, status='review_only' if ok else 'hold')
 
 
 def _placement(hole, shaft, nominal, target):

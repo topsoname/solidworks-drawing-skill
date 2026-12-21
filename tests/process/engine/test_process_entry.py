@@ -187,6 +187,10 @@ class EntryPointTests(unittest.TestCase):
                 blocked = self.run_cli(name, str(f))
                 self.assertEqual(blocked.returncode, 3)
                 self.assertFalse(json.loads(blocked.stdout)['gap_checked'])
+            elif result['method'] == 'zone':
+                self.assertEqual(result['table']['expected_deviations_um'], ['-12.5', '12.5'])
+                self.assertTrue(result['table']['table_values_verified'])
+                self.assertNotIn('gap_um', result)
             elif result['method'] == 'limits':
                 self.assertEqual(result['gap_um'], ['19', '60'])
                 self.assertEqual(result['permitted_lower_deviations_um']['shaft'], ['-40', '-31'])
@@ -196,7 +200,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*12 + ['chain']*2 + ['limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
+        self.assertCountEqual(covered, ['review']*12 + ['chain']*2 + ['zone', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

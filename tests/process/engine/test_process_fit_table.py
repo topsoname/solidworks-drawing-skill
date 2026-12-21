@@ -101,3 +101,84 @@ class TableTests(TestCase):
         self.assertEqual(review(data)['status'], 'review_only')
         item['shaft'] = dict(deviations_um=[-21, 0], table=table('h7', 50, 80))
         self.assertIn('h7', review(data)['reason'])
+
+
+class SingleZoneTests(TestCase):
+    def test_symmetric_shaft_query_does_not_invent_a_hole(self):
+        spec = dict(method='zone', nominal=38, role='shaft', table=table('js6', 30, 50))
+        data = fit(spec)
+        self.assertEqual(data['status'], 'review_only')
+        self.assertFalse(data['released'])
+        self.assertNotIn('gap_mm', data)
+        self.assertNotIn('supplied', data)
+        self.assertEqual(data['table']['check'], 'reference_only')
+        self.assertFalse(data['table']['table_values_verified'])
+        self.assertEqual(data['table']['table_number'], 23)
+        self.assertEqual(data['table']['expected_limits_mm'], ['37.992', '38.008'])
+        del spec['table']['over'], spec['table']['through']
+        spec['table']['reference'] += ' 表 23'
+        self.assertEqual(fit(spec)['table']['expected_over'], '30')
+        spec['limits_mm'] = [37.992, 38.008]
+        self.assertTrue(fit(spec)['table']['table_values_verified'])
+
+    def test_bad_decimal_and_nonsymmetric_endpoints_remain_reported(self):
+        for given in ([-80, 80], [-8, 9], [-9, 8], [-10, 6]):
+            spec = dict(method='zone', nominal=41, role='shaft',
+                        table=table('js6', 30, 50), deviations_um=given)
+            original = deepcopy(spec)
+            result = fit(spec)
+            self.assertEqual(result['status'], 'hold')
+            self.assertEqual(result['table']['expected_deviations_um'], ['-8', '8'])
+            self.assertEqual(result['supplied']['deviations_um'], list(map(str, given)))
+            self.assertEqual(original, spec)
+            self.assertNotIn('gap_mm', result)
+
+    def test_exact_half_microns_and_both_size_boundaries(self):
+        for d, code, role, a, b, low, high in [
+                (6, 'js5', 'shaft', 3, 6, '5.9975', '6.0025'),
+                (30, 'JS7', 'hole', 18, 30, '29.9895', '30.0105'),
+                ('30.00001', 'JS7', 'hole', 30, 50, '29.98751', '30.01251'),
+                (50, 'js8', 'shaft', 30, 50, '49.9805', '50.0195'),
+                (500, 'JS5', 'hole', 400, 500, '499.9865', '500.0135')]:
+            q = fit(dict(method='zone', nominal=d, role=role,
+                         table=table(code, a, b), limits_mm=[low, high]))
+            self.assertEqual(q['table']['check'], 'matched')
+            self.assertEqual(q['table']['table_number'], 7 if role == 'hole' else 23)
+            self.assertEqual(q['table']['expected_limits_mm'], [low, high])
+
+    def test_unknown_edition_is_not_silently_upgraded(self):
+        spec = dict(method='zone', nominal=12, role='hole', table=table('JS6'),
+                    limits_mm=[11.9945, 12.0055])
+        for title in ('GB/T 1800.2-2009', '样本', 'ISO 286-2:2010'):
+            spec['table']['reference'] = title
+            d = fit(spec)
+            self.assertEqual(d['status'], 'hold')
+            self.assertNotIn('expected_limits_mm', d['table'])
+            self.assertEqual(d['supplied']['limits_mm'], ['11.9945', '12.0055'])
+        for symbol in ('J6', 'JS9'):
+            self.assertEqual(fit(dict(spec, table=table(symbol)))['status'], 'hold')
+        spec['table']['reference'] = 'GB/T 1800.2-2020 表 23'
+        self.assertIn('表号应为 7', fit(spec)['reason'])
+
+    def test_direction_role_size_and_units(self):
+        data = dict(method='zone', nominal=15, role='hole', table=table('JS6'))
+        for update in (dict(role='shaft'), dict(role='unknown'), dict(nominal=10),
+                       dict(table=table('Js6')), dict(limits_mm=[15, 15.01], deviations_um=[0, 9]),
+                       dict(table=dict(reference='GB/T 1800.2-2020', zone='JS6', over=10))):
+            with self.assertRaises(ValueError):
+                fit(dict(data, **update))
+        d = fit(dict(data, nominal='0.002', table=table('JS6', 0, 3)))
+        self.assertEqual(d['status'], 'hold')
+        self.assertIn('直径下限', d['reason'])
+
+    def test_pair_reuses_the_same_reference_without_changing_the_calculation(self):
+        data = dict(method='limits', nominal=38,
+                    shaft=dict(deviations_um=[-80, 80], table=table('js6', 30, 50)),
+                    hole=dict(deviations_um=[0, 25], table=table('H7', 30, 50)))
+        result = fit(data)
+        self.assertEqual(result['status'], 'hold')
+        self.assertEqual(result['gap_um'], ['-80', '105'])
+        self.assertEqual(result['reference_gap_um'], ['-8', '33'])
+        data['shaft']['deviations_um'] = [-8, 8]
+        self.assertEqual(fit(data)['kind'], 'transition')
+        self.assertEqual(fit(data)['status'], 'review_only')
