@@ -427,7 +427,7 @@ def verify_stage(planes, op, row, before, after, *, same_frame):
             result['hole_coordinates'] = checked
             result['coordinate_edges'] = process_coordinates.bind(
                 row, result['outgoing'], checked, delta['after']['envelope'])
-        if any('breakthrough' in c for c in row['changes']):
+        if 'ball_gauge' in op or any('breakthrough' in c for c in row['changes']):
             from process_through import bind
             result.update(bind(row, op, result['outgoing'], view_from, delta['after']['envelope']))
         if any('indexing' in g for g in groups):

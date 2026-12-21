@@ -318,6 +318,10 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         from process_coordinates import on_paper as coordinate_readback
         result[coordinate_role]['hole_coordinates'] = coordinate_readback(
             position, indexed, matrices[coordinate_role], coordinate_role)
+    if 'ball_gauge' in proof:
+        from process_ball_gauge import on_paper as gauge_readback
+        checked = gauge_readback(proof['ball_gauge'], openings)
+        result[checked['view']]['ball_gauge'] = checked
     if profile_role and 'profile_edges' in proof:
         matrix = matrices[profile_role]
         axial = lengths(proof, profile_role, matrix, profile)

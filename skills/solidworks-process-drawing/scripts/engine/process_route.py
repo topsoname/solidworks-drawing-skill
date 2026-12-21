@@ -373,7 +373,7 @@ def _check_chain(spec, before, after):
 def _operation(before, op, planes):
     _depths(before, planes)
     fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors',
-           'setup_view', 'highlight', 'shaft_view', 'slab', 'hole_coordinates'))
+           'setup_view', 'highlight', 'shaft_view', 'slab', 'hole_coordinates', 'ball_gauge'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
@@ -433,6 +433,10 @@ def _operation(before, op, planes):
         fixture['location_errors'] = check(op['location_errors'], before, locate, controls, planes,
                                            op.get('pins'))
     inspect_from = _references(op['inspect_from'], state, '检验起点')
+    if 'ball_gauge' in op:
+        from process_ball_gauge import check as check_balls
+        fixture['ball_gauge'] = check_balls(op['ball_gauge'], state, controls, planes, inspect_from,
+                                            _distances(state, planes))
     groups = _groups(op.get('groups', []), state, controls, planes)
     require(isinstance(op.get('chains', {}), dict), '尺寸链需按名称提供')
     checks = {identifier(key): _check_chain(spec, before, state)

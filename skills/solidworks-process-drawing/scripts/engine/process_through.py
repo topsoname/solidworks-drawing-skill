@@ -73,15 +73,18 @@ def check_sequence(changes, controls, state):
 def bind(row, op, measured, directions, envelope):
     from process_edges import _center, edge_plan
     result, targets = {}, []
-    for step in op['steps']:
-        if 'breakthrough' not in step:
-            continue
-        name = step['feature']
+    specs = {s['feature']: s['breakthrough'] for s in op['steps'] if 'breakthrough' in s}
+    names = list(specs)
+    gauge = row['fixture'].get('ball_gauge')
+    if gauge and gauge['feature'] not in specs:
+        names.append(gauge['feature'])
+    for name in names:
         entry = directions[name]
         extent = envelope[entry[1]]
-        thick = number(extent[1])-number(extent[0])
-        result[name] = check(step['breakthrough'], row['outgoing'][name], (thick, thick))
-        mouths = edge_plan(dict(row, control={name: ['drill']}), measured, directions, envelope)
+        if name in specs:
+            thick = number(extent[1])-number(extent[0])
+            result[name] = check(specs[name], row['outgoing'][name], (thick, thick))
+        mouths = edge_plan(dict(row, control={name: row['control'][name]}), measured, directions, envelope)
         require(len(mouths) == 1 and mouths[0]['role'] == 'mouth' and mouths[0]['sweep'] == 360,
                 f'{name} 需单层完整通孔')
         mouth = mouths[0]
@@ -90,7 +93,13 @@ def bind(row, op, measured, directions, envelope):
         targets.extend([dict(mouth, is_exit=False),
                         dict(mouth, entry=opposite, role='exit', is_exit=True,
                              center=_center(measured[name], at))])
-    return dict(breakthrough=result, through_edges=targets)
+    proof = dict(through_edges=targets)
+    if result:
+        proof['breakthrough'] = result
+    if gauge:
+        from process_ball_gauge import bind as bind_gauge
+        proof['ball_gauge'] = bind_gauge(gauge, measured, envelope)
+    return proof
 
 
 def _record(targets, ids, adjacent, shape, model):
@@ -144,7 +153,7 @@ def verify(api, part, scan, targets, project, displayed, role, scale):
     from turret_scan import _geometry
 
     bodies = part.GetBodies2(0, False)
-    require(bodies and len(bodies) == 1, '钻通复核需单一实体')
+    require(bodies and len(bodies) == 1, '通孔复核需单一实体')
     model = {}
     for edge in api.call(bodies[0].GetEdges) or ():
         shape = _geometry(0, edge, project, api.call, api.vector)
