@@ -24,17 +24,26 @@ def _locate(shape, limits, planes, envelope):
         x, y = map(number, shape['spans'][axis])
         width = y-x
         distances = x-a, b-y
-        _check(width, spec['width'], axis+' 向宽度')
         high = int(planes[spec['origin']][0] == '+')
         shift = (distances[high]-distances[1-high])/2
-        if 'margin' in spec:
+        position = {}
+        if 'wall_positions' in spec:
+            near, far = distances[high], distances[high]+width
+            _check(near, spec['wall_positions'][0], axis+' 向近壁位置')
+            _check(far, spec['wall_positions'][1], axis+' 向远壁位置')
+            position.update(origin_side=high, wall_positions=pair((near, far)))
+            if 'opposite_margin' in spec:
+                _check(distances[1-high], spec['opposite_margin'], axis+' 向对侧边距')
+                position['opposite_margin'] = fmt(distances[1-high])
+        elif 'margin' in spec:
             _check(distances[high], spec['margin'], axis+' 向单边定位')
         else:
             _check(shift, spec['center_shift'], axis+' 向中心偏移')
+        _check(width, spec['width'], axis+' 向宽度')
         for d, interval in zip(distances, spec['margins']):
             _check(d, interval, axis+' 向边距')
         dimensions[axis] = dict(origin=spec['origin'], width=fmt(width),
-                                margins=pair(distances), center_shift=fmt(shift))
+                                margins=pair(distances), center_shift=fmt(shift), **position)
     return dict(shape, dimensions=dimensions)
 
 

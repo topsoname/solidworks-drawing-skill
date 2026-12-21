@@ -100,7 +100,7 @@ class Operations(TestCase):
         del second['highlight']
         data = stage(plan, 'P2', b, c, same_frame=True)
         self.assertNotIn('edge_plan', data)
-        self.assertEqual(len(data['panel_views']['plan']), 8)
+        self.assertEqual(len(data['panel_views']['plan']), 12)
         self.assertTrue(all(not x['mark'] for x in data['panel_views']['plan']))
         self.assertIn('reason', stage(plan, 'P2', b, c, same_frame=False))
         self.assertIn('reason', stage(plan, 'P2', b, b, same_frame=True))

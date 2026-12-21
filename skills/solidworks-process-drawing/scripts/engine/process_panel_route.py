@@ -7,22 +7,52 @@ from process_projection import DIRECTIONS, frames
 METHODS = {'mill_land': 'land', 'mill_channel': 'channel', 'mill_pocket': 'pocket'}
 
 
+def _positions(item, lo, hi):
+    fields(item, ('from', 'wall_positions'), ('opposite_margin',))
+    stations = item['wall_positions']
+    require(isinstance(stations, list) and len(stations) == 2, '需从同一外侧面依次给出近壁、远壁位置')
+    near, far_wall = [bounds(v, True) for v in stations]
+    a, b = near
+    c, d = far_wall
+    require(b < c, '给定两壁位置可能重叠')
+    controls = dict(wall_positions=[pair(near), pair(far_wall)], station_difference=pair((c-b, d-a)))
+    if 'opposite_margin' in item:
+        left, right = bounds(item['opposite_margin'], True)
+        # For each admitted blank width W the far station v and remaining
+        # margin m must satisfy W = v + m. They are not independent widths.
+        require(c+left <= lo <= hi <= d+right, '部分料宽下远壁位置和对侧边距不能同时满足')
+        tail = max(left, lo-d), min(right, hi-c)
+        c, d = max(c, lo-right), min(d, hi-left)
+        controls.update(opposite_margin=pair((left, right)), feasible_far_wall=pair((c, d)))
+    else:
+        tail = lo-d, hi-c
+    require(tail[0] > 0, '远壁位置超出料宽')
+    width = c-b, d-a
+    return width, near, tail, controls
+
+
 def _span(item, planes, sizes, axis):
-    fields(item, ('from', 'width'), ('margin', 'center_shift'))
-    ref = identifier(item['from'])
+    require(isinstance(item, dict), '需声明侧壁定位')
+    stations = 'wall_positions' in item
+    if not stations:
+        fields(item, ('from', 'width'), ('margin', 'center_shift'))
+    ref = identifier(item.get('from'))
     require(ref in sizes and planes[ref][1] != axis, '侧壁起点须在已知横向尺寸的外侧面')
     lo, hi = sizes[ref]
-    a, b = bounds(item['width'], True)
-    require(('margin' in item) != ('center_shift' in item), '需选用单边定位或相对于毛坯中心的偏移')
-    if 'margin' in item:
-        near = bounds(item['margin'], True)
-        far = lo-b-near[1], hi-a-near[0]
-        place = dict(margin=pair(near))
+    if stations:
+        (a, b), near, far, place = _positions(item, lo, hi)
     else:
-        left, right = bounds(item['center_shift'])
-        near = (lo-b)/2+left, (hi-a)/2+right
-        far = (lo-b)/2-right, (hi-a)/2-left
-        place = dict(center_shift=pair((left, right)))
+        a, b = bounds(item['width'], True)
+        require(('margin' in item) != ('center_shift' in item), '需选用单边定位或相对于毛坯中心的偏移')
+        if 'margin' in item:
+            near = bounds(item['margin'], True)
+            far = lo-b-near[1], hi-a-near[0]
+            place = dict(margin=pair(near))
+        else:
+            left, right = bounds(item['center_shift'])
+            near = (lo-b)/2+left, (hi-a)/2+right
+            far = (lo-b)/2-right, (hi-a)/2-left
+            place = dict(center_shift=pair((left, right)))
     require(min(near[0], far[0]) > 0, f'{ref} 两侧不能保证有完整的保留区或切除区')
     margins = [pair(near), pair(far)]
     if planes[ref][0] == '+':

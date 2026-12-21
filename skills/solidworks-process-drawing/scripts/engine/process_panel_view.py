@@ -58,6 +58,12 @@ def bind(proof, row, patches):
             key = 'wall'+axis+str(i)
             add(plan, key, [key, land], changed[axis, i],
                 segment=segment({axis: position, z: top}, other, (lo+radius, hi-radius)))
+            # A land's outside rim sits at the lower level, unlike a channel.
+            outer = 'outer'+axis+str(i)
+            support = 'floor'+str(i) if form == 'land' else land
+            level = floor if form == 'land' else top
+            add(plan, outer, [outer, support],
+                segment=segment({axis: env[axis][i], z: level}, other, env[other]))
     if form == 'pocket':
         # Corner names on the solid are always in model axis order, even in a rotated view.
         first, second = sorted(spans)
@@ -149,7 +155,16 @@ def _measure(shape, targets, seen, profile, scale):
     if not profile:
         widths = {axis: gap('wall'+axis+'0', 'wall'+axis+'1', size['width'])
                   for axis, size in shape['dimensions'].items()}
-        return dict(widths=widths, edges_mm=seen)
+        margins, positions = {}, {}
+        for axis, spec in shape['dimensions'].items():
+            walls = ['wall'+axis+str(i) for i in (0, 1)]
+            ends = ['outer'+axis+str(i) for i in (0, 1)]
+            margins[axis] = [gap(ends[i], walls[i], value) for i, value in enumerate(spec['margins'])]
+            if 'wall_positions' in spec:
+                k = spec['origin_side']
+                positions[axis] = [gap(ends[k], walls[i], pos)
+                                   for i, pos in zip((k, 1-k), spec['wall_positions'])]
+        return dict(widths=widths, margins=margins, wall_positions=positions, edges_mm=seen)
     floors = sorted(k for k in seen if k.startswith('floor'))
     top = sorted(k for k in seen if k.startswith('top'))
     require(top and floors, '侧视图缺少底面或上表面')
