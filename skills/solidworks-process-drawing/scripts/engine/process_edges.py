@@ -2,7 +2,7 @@
 from math import asin, degrees, isfinite, sqrt
 
 from process_chain import require
-from process_compare import AXES, EPS, _cylinder, geometry_signature
+from process_compare import AXES, EPS, _axis, _cylinder, geometry_signature
 
 
 def _center(wall, at):
@@ -108,6 +108,11 @@ def _boundary(target, surface, other):
     kind, _, box = surface['code']
     if kind != 4001 or not _near([box[axis], box[axis+3]], [point[axis]]*2):
         return False
+    if 'is_exit' in target:
+        normal = surface.get('props')
+        sign = 1 if target['entry'][0] == '+' else -1
+        if not normal or _axis(normal) != axis or normal[axis]*sign <= 0:
+            return False
     kind, area, box = other['code']
     if 'segment' in target:
         if kind != 4001:
@@ -218,6 +223,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     import pythoncom
     import process_milling
     import process_outline
+    import process_through
     from turret_scan import _geometry, _projector, scan_model
 
     from process_depth import record
@@ -233,13 +239,16 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     require(geometry_signature(scan.faces) == proof['geometry']['after']['geometry_signature'],
             '加工边复核时的实际模型几何发生变化')
     outlines = proof.get('outline_plan', [])
-    seen, found, lines, plate = {}, {}, {}, {}
+    seen, found, lines, plate, openings = {}, {}, {}, {}, []
     for role, view in views.items():
         inspect_depth = any(t['view'] == role for t in depth_targets.values())
         rims = [e for e in proof.get('index_edges', []) if e['entry'] == by_view.get(role)]
         ends = proof.get('profile_edges', []) if role == profile_role else []
         refs = proof.get('plate_references', {}) if role == profile_role else {}
-        if not wanted and not inspect_depth and not rims and not ends and not refs:
+        through = [t for t in proof.get('through_edges', []) if roles[t['feature']] == role]
+        entrances = [t for t in through if not t['is_exit']]
+        visible = {}
+        if not wanted and not inspect_depth and not rims and not ends and not refs and not through:
             continue
         data = api.v(pythoncom.VT_VARIANT, None)
         edges = view.GetPolylines7(1, data)
@@ -256,7 +265,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                     process_outline.record(api, edge, role, view, scan, outlines,
                                            project, lines, color, weight)
                     continue
-            elif not (inspect_depth or rims or ends or refs) or edge is None or not hasattr(edge, 'GetCurveParams3'):
+            elif not (inspect_depth or rims or ends or refs or through) or edge is None or not hasattr(edge, 'GetCurveParams3'):
                 continue
             shape = _geometry(0, edge, project, api.call, api.vector)
             if not styled and not refs and (not shape or shape[1] != 'c'):
@@ -266,6 +275,8 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                 process_milling.capture(refs, shape, adjacent, project, matrix[12], plate)
             if ends:
                 capture(ends, shape, adjacent, matrix, project, profile)
+            if entrances:
+                capture(entrances, shape, adjacent, matrix, project, visible)
             if rims:
                 capture(rims, shape, adjacent, matrix, project, indexed)
             if inspect_depth:
@@ -286,6 +297,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                 mark['xy_mm'] = process_milling.projected(wanted[i], shape, project, matrix[12])
             require(i not in seen or seen[i] == mark, '同一轮廓的显示段存在多个来源')
             seen[i] = mark
+        if through:
+            openings.extend(process_through.verify(api, part, scan, through, project, visible,
+                                                   role, matrix[12]))
         if ends:
             profile = journal_edges(api, part, scan, ends, matrix, project, profile)
     require(len(seen) == len(wanted), '部分本序加工边样式未保存')
@@ -301,7 +315,8 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     if 'plate_references' in proof:
         result[profile_role]['milled_section'] = process_milling.on_paper(
             proof['slab'], matrices[profile_role][12], plate)
-    for label, records in (('indexed_patterns', on_paper(proof, roles, matrices, indexed)),
+    for label, records in (('through_openings', openings),
+                           ('indexed_patterns', on_paper(proof, roles, matrices, indexed)),
                            ('machined_edges', [seen[i] for i in range(len(wanted))]),
                            ('depth_edges', [found[k] for k in sorted(found)])):
         for item in records:

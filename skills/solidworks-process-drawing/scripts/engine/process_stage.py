@@ -414,6 +414,9 @@ def stage(route, stage_id, before, after, *, same_frame):
         elif 'highlight' in row:
             from process_edges import edge_plan
             result['edge_plan'] = edge_plan(row, result['outgoing'], view_from, delta['after']['envelope'])
+        if any('breakthrough' in c for c in row['changes']):
+            from process_through import bind
+            result.update(bind(row, op, result['outgoing'], view_from, delta['after']['envelope']))
         if any('indexing' in g for g in groups):
             from process_index_view import index_edges
             result['index_edges'] = index_edges(row, result['outgoing'], view_from,

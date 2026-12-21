@@ -170,7 +170,7 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
         xy = api.project(xf, center)[:2]
         ensure(all(abs(a-b) < .02 for a, b in zip(xy, plan['centers'][k])),
                f'{k} 装夹后的投影对齐位置不符')
-    if any(k in proof for k in ('edge_plan', 'index_edges', 'profile_edges', 'plate_references')) or plan['depth_targets']:
+    if any(k in proof for k in ('edge_plan', 'index_edges', 'profile_edges', 'plate_references', 'through_edges')) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view
         side = proof.get('plate_profile') or profile_view(proof, plan['basis'])

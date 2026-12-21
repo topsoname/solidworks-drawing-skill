@@ -1,4 +1,4 @@
-"""Blind drills. Depth to the end of the full diameter excludes the point."""
+"""Conical drill geometry. Full-diameter depth always excludes the point."""
 from fractions import Fraction
 from functools import lru_cache
 from math import ceil, floor
@@ -35,13 +35,18 @@ def _cot_half(included):
     return (1/high, 1/low) if included < 90 else (low, high)
 
 
-def point_limits(body):
-    """Enclose the tip for independent diameter, included angle and full-depth limits."""
-    d0, d1 = bounds(body['diameter'], True)
-    a0, a1 = bounds(body['point_angle'], True)
-    z0, z1 = bounds(body['depth'], True)
+def point_heights(diameter, included):
+    d0, d1 = bounds(diameter, True)
+    a0, a1 = bounds(included, True)
     h0 = Fraction(floor(d0*_cot_half(a1)[0]*_SCALE/2), _SCALE)
     h1 = Fraction(ceil(d1*_cot_half(a0)[1]*_SCALE/2), _SCALE)
+    return h0, h1
+
+
+def point_limits(body):
+    """Enclose the tip for independent diameter, included angle and full-depth limits."""
+    h0, h1 = point_heights(body['diameter'], body['point_angle'])
+    z0, z1 = bounds(body['depth'], True)
     return dict(point_height=pair((h0, h1)), apex_depth=pair((z0+h0, z1+h1)))
 
 

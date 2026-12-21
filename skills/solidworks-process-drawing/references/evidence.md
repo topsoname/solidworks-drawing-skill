@@ -28,6 +28,7 @@
 | 把几段轴径当成通长圆柱，或两次累加共用基准误差 | 轴段分开追踪，保留各次起点与有向尺寸。只突出本序直径和轴端，校验前后材料区间、轴肩法向与相邻圆边 | [换基准示例](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111576013.pdf#page=16) · [六道工序与公差图表](https://theses.lib.polyu.edu.hk/bitstream/200/2530/1/b16927291.pdf#page=31) |
 | 把统计全宽当单侧偏差，或把相关量当成独立项 | 单列均值、标准差、单侧倍数，按有符号系数和协方差计算方差。保证极限仍用原有尺寸链 | [检测例题 Q53](https://gate2025.iitr.ac.in/doc/download/2023/me_2023.pdf#page=48) · [NIST 误差传播](https://www.itl.nist.gov/div898/handbook/ppc/section1/ppc133.htm) · [NIST 过程能力](https://itl.nist.gov/div898/handbook/pmc/section1/pmc16.htm) |
 | 按来料高度判断夹爪避让，或忽略进给换向对刀宽与行程的影响 | 以铣后高度下限检查装夹件，横向覆盖扣除对中误差。分开核对切入、超越量、铣面和支承面的实际投影 | [图 10.2，周铣行程](https://egyankosh.ac.in/bitstream/123456789/27238/1/Unit-10.pdf#page=6) · [夹具高度题](https://gate2026.iitg.ac.in/doc/download/2026/QPs/ME.pdf#page=26) · [进给时间算例](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/machining-and-machine-tool-operation/7/) |
+| 把钻尖行程标为通孔深度，或按最厚壁判断背面避让 | 用厚壁验全径切出，下限壁厚验定深钻削的背面净空。模型核对进出口两圆与同一实测孔壁 | [钻削行程图](https://gcekbpatna.ac.in/assets/documents/lecturenotes/1793110774_efe54fbd6d382be366c0.pdf#page=63) · [接近与切出算例](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/machining-and-machine-tool-operation/19/) · [指定切出量算例](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/machining-and-machine-tool-operation/26/) |
 
 ## 如何复核改动
 

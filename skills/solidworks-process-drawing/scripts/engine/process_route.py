@@ -390,10 +390,16 @@ def _operation(before, op, planes):
     state, controls, changes = deepcopy(before), {}, []
     for i, step in enumerate(op['steps'], 1):
         try:
-            guided = isinstance(step, dict) and 'guide' in step
-            cut = {k: v for k, v in step.items() if k != 'guide'} if guided else step
+            require(isinstance(step, dict), '工步需要对象')
+            cut = {k: v for k, v in step.items() if k not in ('guide', 'breakthrough')}
             extra = _cut(state, cut)
-            if guided:
+            if 'breakthrough' in step:
+                from process_through import check as check_through
+                require(step['method'] == 'drill', '越程核对只适用于钻孔工步')
+                wall = state[step['feature']]
+                span = _distances(state, planes).get(wall['entry'])
+                extra['breakthrough'] = check_through(step['breakthrough'], wall, span)
+            if 'guide' in step:
                 from process_guide import guide_check
                 require(step['method'] in ('drill', 'ream'), '仅钻孔与铰孔工步支持直导向套')
                 wall = state[step['feature']]
@@ -413,6 +419,9 @@ def _operation(before, op, planes):
             methods.append(method)
         except ValueError as exc:
             raise ValueError(f'工步 {i} · {exc}') from exc
+    if any('breakthrough' in c for c in changes):
+        from process_through import check_sequence
+        check_sequence(changes, controls, state)
     if 'slab' in op:
         from process_milling import plan
         fixture['slab'] = plan(op['slab'], changes, planes, locate, clamp)
