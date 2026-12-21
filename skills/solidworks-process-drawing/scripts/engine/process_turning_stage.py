@@ -42,7 +42,7 @@ def _plane(flat, i, center, radii, sign, position):
     return abs(area-pi*(high**2-low**2)) <= max(.0001, 2*pi*(high+low)*EPS)
 
 
-def match(state, report):
+def match(state, report, *, changes=(), retained=None):
     info, planes, cylinders = _read(report)
     require(not info['source_issues'] and not info['unsupported_faces'], '阶梯轴存在额外或未识别表面')
     require(not report['holes'] and not report.get('wizards'), '轴类模型出现额外孔口或孔特征')
@@ -79,6 +79,18 @@ def match(state, report):
         flat.remove(item)
         coord = item['code'][2][i]
         result[name] = dict(coordinate=coord, normal=state[name]['normal'])
+    for name, value in (retained or {}).items():
+        actual = result[name]['coordinate']
+        require(value == actual, f'{name} 非本序加工，位置由 {value} 变为 {actual} mm')
+    # Diagnose a shifted groove group at its controlling datum before
+    # reporting a derived leftover length at the opposite end.
+    for c in changes:
+        if 'far_shoulder' in c:
+            near, far, ref = c['shoulder'], c['far_shoulder'], c['reference']
+            sign = 1 if c['direction'][0] == '+' else -1
+            x, y, z = (_position(result, k) for k in (ref, near, far))
+            _check(sign*(y-x), c['size'], f"{c['feature']} 槽定位 {ref} 到 {near}")
+            _check(sign*(z-y), c['width'], f"{c['feature']} 槽宽 {near} 到 {far}")
     for journal in journals:
         a, b = state[journal]['ends']
         width = number(result[b]['coordinate'])-number(result[a]['coordinate'])
@@ -153,6 +165,11 @@ def _transition(row, incoming, outgoing):
             if 'removal' in c:
                 _check(stock, c['removal'], name+' 指定去量')
                 record.update(controlled_removal=True)
+        if 'far_shoulder' in c:
+            from process_groove import measure
+            measure(c, prior, outgoing, record)
+            for key in ('far_shoulder', 'land'):
+                prior[c[key]] = outgoing[c[key]]
         if 'shoulder' in c:
             prior[c['shoulder']] = outgoing[c['shoulder']]
         prior[name] = outgoing[name]
@@ -206,7 +223,8 @@ def contour(row, measured):
 def verify(row, before, after, same_frame, intermediate=()):
     require(same_frame is True, '阶梯轴需确认相同坐标系、方向和单位')
     a, old = match(row['incoming'], before)
-    b, new = match(row['outgoing'], after)
+    fixed = {k: v['coordinate'] for k, v in old.items() if 'coordinate' in v and k not in row['control']}
+    b, new = match(row['outgoing'], after, changes=row['changes'], retained=fixed)
     require(a['model_digest'] != b['model_digest'] or a['config'] != b['config'], '两序模型及配置完全相同')
     from process_intermediate import verify as verify_steps
     records, snapshots = verify_steps(row, old, new, a, b, intermediate,

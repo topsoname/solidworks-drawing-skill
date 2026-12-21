@@ -26,8 +26,7 @@ def verify(row, first, last, before, after, reports, *, match, transition):
                 states.append(dict(step=i+1, features=current, **{k: scan[k] for k in (
                     'model_digest', 'config', 'geometry_signature', 'opening_signature')}))
             control = [change['feature']]
-            if 'shoulder' in change:
-                control.append(change['shoulder'])
+            control.extend(change[k] for k in ('shoulder', 'far_shoulder') if k in change)
             partial = dict(incoming=old, outgoing=new, changes=[change], control=control,
                            distances=row.get('distances', []) if final else [])
             records.extend(transition(partial, prior, current))

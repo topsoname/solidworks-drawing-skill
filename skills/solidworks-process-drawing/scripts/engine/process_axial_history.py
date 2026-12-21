@@ -48,6 +48,14 @@ def step(stock, index, proof, prior):
             register(c['term'], 'distance', ref, index+int(changed), face, index+1,
                      length, c['size'])
             updated.add(face)
+        if 'far_shoulder' in c:
+            far = c['far_shoulder']
+            width = abs(_station(new, far)-_station(new, face))
+            require(observed['far_shoulder'] == far and width == number(observed['width']),
+                    '槽宽实测与槽壁位置不符')
+            register(c['width_term'], 'groove_width', face, index+1, far, index+1,
+                     width, c['width'])
+            updated.add(far)
         if 'stock' in c:
             sign = 1 if new[face]['normal'][0] == '+' else -1
             quantity = sign*(_station(old, face)-_station(new, face))

@@ -201,6 +201,8 @@ class Bar:
         require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
         controls, changes, fixture, display = {}, [], {}, {}
         snapshots = []
+        divided = set()
+        recut = False
         if 'grip' in op:
             from process_grip import begin, advance
             fixture['grip'] = begin(op['grip'], clamp, before)
@@ -218,16 +220,21 @@ class Bar:
                     require(all(c.get('reference') != name for c in changes),
                             f'{name} 已作本序轴向起点，后续再加工该面需分开核实')
                     change = self.face(name, step, term)
+                elif method == 'turn_groove':
+                    from process_groove import cut
+                    change = cut(self, name, step, term)
+                    divided.update((change['source'], change['land']))
                 elif method in ('drill', 'enlarge', 'bore', 'ream', 'grind_id'):
                     change = self.internal(name, step, term)
                 else:
                     require(method in ('turn_step', 'turn', 'grind_od'), '未支持的阶梯轴工步')
+                    if name in divided:
+                        recut = True
                     change = self.radial(name, step, term)
                 state = self.describe()
                 require(all(normals[k] == self.normal(k) for k in normals), '原轴肩方向发生逆转')
                 targets = [name]
-                if 'shoulder' in change:
-                    targets.append(change['shoulder'])
+                targets.extend(change[k] for k in ('shoulder', 'far_shoulder') if k in change)
                 for target in targets:
                     require(target not in locate+clamp, f'{target} 与本次装夹面重叠')
                     require(target not in controls or target == self.bore,
@@ -250,6 +257,10 @@ class Bar:
                     '轴端观察方向须能正视最后一次孔加工的进刀端')
             if len(cuts) > 1:
                 display['intermediate_states'] = snapshots[:-1]
+        if recut:
+            # Once a split land is re-turned, the last scan no longer proves
+            # the diameter that originally survived on both sides of the groove.
+            display['intermediate_states'] = snapshots[:-1]
         if 'highlight' in op:
             require(op['highlight'] == 'red_thick' and 'shaft_view' in display,
                     '阶梯轴突出加工边需指定轴端及 red_thick')

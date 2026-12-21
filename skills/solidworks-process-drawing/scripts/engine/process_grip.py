@@ -69,6 +69,9 @@ def measured(spec, changes, incoming, outgoing):
             key = change.get('shoulder', change['feature'])
             if 'coordinate' in outgoing[key]:
                 positions[key] = number(outgoing[key]['coordinate'])
+            if 'far_shoulder' in change:
+                far_face = change['far_shoulder']
+                positions[far_face] = number(outgoing[far_face]['coordinate'])
         stop = check['stop']
         require(check['step'] == i and stop in positions, '夹持端面工步次序错误')
         length = sign*(positions[stop]-start)

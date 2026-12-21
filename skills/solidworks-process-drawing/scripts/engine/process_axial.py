@@ -34,6 +34,8 @@ def measure(row, state):
     for c in row['changes']:
         if 'reference' in c:
             add(c['reference'], c.get('shoulder', c['feature']), 'cut', c['size'])
+        if 'far_shoulder' in c:
+            add(c['shoulder'], c['far_shoulder'], 'cut', c['width'])
     for check in row['distances']:
         add(check['origin'], check['to'], 'check_only', check['size'])
     return result
