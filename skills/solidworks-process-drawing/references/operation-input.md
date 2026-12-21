@@ -81,6 +81,35 @@
 - `to_far_tangent` 表示从开始切入到远端相切的长度。超越量 `overtravel` 可给独立上下限，明确与切入等长时用 `equal_entry`。给出超越量才记录 `total_travel`。另给工作台进给速度 `table_feed`（mm/min）后，按恒速估计 `feed_seconds`，不包括准备、空回和加减速时间。
 - `views` 从能看清厚度及进给全长的视图读回铣面、支承面及对应的两条真实模型边。检查图上板厚、长度和进给两端，记录在 `milled_section`。选择 `red_thick` 时仅突出铣面正视图四条外边和纵向图近侧上缘，底面仍保持原样。未指定颜色也要校核。换向后重新辨认近侧。
 
+### 已有端面测量记录
+
+在加工外端面的工序中可选填 `surface_measurements`，每条记录有独立名称。以下为两种格式的演算数据，坐标和高度为 mm。每条测线、每组面测点单独计算。
+
+```text
+"surface_measurements": {
+  "L1": {
+    "method":"level","feature":"top","start":[10,20],"travel":"+X",
+    "pitch":20,"mm_per_m":0.05,"sense":"rise","forward":[2,-2,3,-1],
+    "return_pass":{"same_orientation":true,"readings":[-1,3,-2,2],
+                   "max_difference_div":0.25}
+  },
+  "M1": {
+    "method":"heights","feature":"top","basis":"distance","datum":"bottom",
+    "points":[[10,10,32.001],[90,10,32.003],[10,60,31.999],[90,60,32.005]],
+    "basic_height":32,"three_points":[0,1,2],"diagonals":[0,3,1,2],
+    "limits":{"parallel_span":0.008}
+  }
+}
+```
+
+- `feature` 对应本序 `face` 加工面。面内两个坐标按模型 X、Y、Z 删除法向轴后的顺序填写。测点编号从 0 起。模型核对时逐一检查完整矩形面、测点范围和所用基准面。坐标须已换算到该模型坐标系。
+- `level` 按去程从 `start` 出发，沿 `travel` 每段走一个桥板跨距 `pitch`。每格分度值 `mm_per_m` 以 mm/m 给出。沿去程方向，读数增大对应上升用 `rise`，下降用 `fall`。有仪器零点时用 `zero` 给格数。至少两段，N 段得到 N+1 个累计高度。
+- 回测保持朝向。按采集时间填写 `return_pass.readings`，按实际测段逆序配对求平均。可给往返差限值 `max_difference_div`，单位为格。按实测高度计算两端点连线的极差 `endpoint_span`，另求允许调整斜率时的 `minimum_span`。
+- `heights` 的 `points` 每行依次为两个面内坐标和读数，测点至少四个且不能共线。以相对端面为基准、沿加工面外法向测得的高度用 `basis: "distance"`。相对表读数用 `basis: "indicator"`，允许正负值。需保证所有点的仪器方向及零点一致。
+- `minimum_span` 沿给定测量方向计算离散点最小包容宽度。`minimum_zone` 给出斜率、上下截距及决定两侧位置的测点编号。两侧支承点按所列权重加权后，在测量方向的投影重合。可另用 `three_points` 指定三个不共线基准点，或用 `diagonals` 依次指定同一矩形两条对角线的端点，分别得到 `three_point_span` 和 `diagonal_span`。
+- 给出 `datum` 时，该面应在 `inspect_from` 中，方向与加工面相反。按该基准得到的读数极差为 `parallel_span`。绝对高度必须给出基准，另指定理论高度 `basic_height` 才计算 `centered_span`，等于相对理论高度的最大绝对偏差的两倍。例中分别为 0.006 和 0.010 mm。仅按 `limits` 中明确给出的对应上限逐项复核。
+- 程序不从理想 CAD 面生成实物读数。测量点的投影宽度只适用于所给方向和测点，不能代替全表面或空间轴线的检验。测量装置、支承、滤波、采样覆盖和不确定度需按实际检验方案另核。`inspection_verified` 保持为 `false`。
+
 ### 棒料切断与末件夹持
 
 同一根棒料重复下料，装夹以同一夹爪前端为起点，每件开始时再次伸出到规定范围。适用这种安排时，用 `process.cmd parting stock.json` 单独核对。以下为虚构条件。

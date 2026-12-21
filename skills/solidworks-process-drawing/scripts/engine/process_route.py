@@ -389,7 +389,8 @@ def _operation(before, op, planes):
     require(all(obj['kind'] != 'taper' for obj in before.values()),
             '锥镗后的后续工序需另核接触和剩余锥面')
     fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors',
-           'setup_view', 'highlight', 'shaft_view', 'slab', 'hole_coordinates', 'ball_gauge', 'taper_gauge'))
+           'setup_view', 'highlight', 'shaft_view', 'slab', 'hole_coordinates', 'ball_gauge', 'taper_gauge',
+           'surface_measurements'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
@@ -465,6 +466,10 @@ def _operation(before, op, planes):
                 from process_vee import check_angles
                 check_angles(state[feature], fixture['location_errors'])
     inspect_from = _references(op['inspect_from'], state, '检验起点')
+    if 'surface_measurements' in op:
+        from process_surface import plan as measure_faces
+        fixture['surface_measurements'] = measure_faces(op['surface_measurements'], controls,
+                                                       planes, inspect_from)
     if 'taper_gauge' in op:
         require(tapered, '内锥测量只用于本序锥镗')
         from process_taper_gauge import check as check_taper

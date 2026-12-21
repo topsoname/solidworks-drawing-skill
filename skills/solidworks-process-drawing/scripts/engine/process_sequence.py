@@ -114,7 +114,7 @@ def sequence(route, reports, *, same_frame, intermediate=None):
                           locate=row['locate'], clamp=row['clamp'], inspect_from=row['inspect_from'],
                           actual=curves.get('actual', []))
             for field in ('measured_chains', 'hole_coordinates', 'breakthrough', 'ball_gauge', 'taper_gauge',
-                          'axial_paths', 'grip', 'intermediate'):
+                          'axial_paths', 'grip', 'intermediate', 'surface_measurements'):
                 if field in proof:
                     record[field] = proof[field]
             if row.get('profile') == 'bar':

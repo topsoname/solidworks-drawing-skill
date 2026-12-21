@@ -432,6 +432,10 @@ def verify_stage(planes, op, row, before, after, *, same_frame, intermediate=())
                 obj = row['outgoing'][obj['bore']]
             if obj['kind'] == 'hole':
                 view_from[key] = planes[obj['entry']]
+        if 'surface_measurements' in row['fixture']:
+            from process_surface import bind as bind_measurements
+            result['surface_measurements'] = bind_measurements(
+                row, after, delta['after']['envelope'], result['outgoing'])
         if 'slab' in row['fixture']:
             from process_milling import bind
             result.update(bind(row, before, after, delta))
