@@ -140,6 +140,10 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(row['profile'], 'bar')
                     self.assertEqual(row['distances'][0]['size'], ['18.92', '19.08'])
                     self.assertEqual(row['outgoing']['s']['ends'], ['A', 'C'])
+                    item = row['fixture']['surface_texture']['j1']
+                    self.assertEqual(item['requirement']['upper']['rule'], 'maximum')
+                    self.assertEqual(item['requirement']['lower']['rule'], '16_percent')
+                    self.assertFalse(item['copy_checked'])
                 elif row['id'] == 'drill-H':
                     self.assertEqual(row['depths']['H']['pilot']['min_clearance'], '28.492668839')
                     guide = row['changes'][0]['guide']

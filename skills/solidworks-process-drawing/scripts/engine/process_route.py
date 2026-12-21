@@ -405,7 +405,7 @@ def _operation(before, op, planes):
             '锥镗后的后续工序需另核接触和剩余锥面')
     fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors',
            'setup_view', 'highlight', 'shaft_view', 'slab', 'hole_coordinates', 'ball_gauge', 'taper_gauge',
-           'surface_measurements', 'diameter_fits'))
+           'surface_measurements', 'diameter_fits', 'surface_texture'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
@@ -583,6 +583,10 @@ def review(route):
                 row = operation(current, op, route.get('ring_indexing'), len(ops))
             else:
                 row = bar.operation(op, i+1) if bar else _operation(current, op, route.get('planes', {}))
+            if 'surface_texture' in op:
+                from process_texture import plan as check_texture
+                row['fixture']['surface_texture'] = check_texture(
+                    op['surface_texture'], row['outgoing'], row['control'])
         except ValueError as exc:
             report.update(status='hold', failed=ids[i], reason=str(exc), pending=ids[i+1:])
             break

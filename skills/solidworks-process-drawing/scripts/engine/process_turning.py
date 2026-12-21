@@ -202,7 +202,7 @@ class Bar:
     def operation(self, op, ordinal):
         from process_route import _references
         fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'),
-               ('distances', 'setup_view', 'shaft_view', 'highlight', 'grip'))
+               ('distances', 'setup_view', 'shaft_view', 'highlight', 'grip', 'surface_texture'))
         before = self.describe()
         locate = _references(op['locate'], before, '装夹定位')
         clamp = _references(op['clamp'], before, '夹紧接触')

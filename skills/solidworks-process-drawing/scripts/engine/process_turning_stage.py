@@ -273,6 +273,8 @@ def verify(row, before, after, same_frame, intermediate=()):
         result['intermediate'] = snapshots
     from process_axial import measure
     result['axial_paths'] = measure(row, new)
+    from process_texture import bind as bind_texture
+    bind_texture(result, row)
     if 'grip' in row['fixture']:
         from process_grip import measured
         result['grip'] = measured(row['fixture']['grip'], row['changes'], old, new)

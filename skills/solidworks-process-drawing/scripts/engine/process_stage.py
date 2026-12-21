@@ -456,6 +456,8 @@ def verify_stage(planes, op, row, before, after, *, same_frame, intermediate=())
                 obj = row['outgoing'][obj['bore']]
             if obj['kind'] == 'hole':
                 view_from[key] = planes[obj['entry']]
+        from process_texture import bind as bind_texture
+        bind_texture(result, row)
         if 'diameter_fits' in row['fixture']:
             from process_diameter_fit import readback as read_fits
             result['diameter_fits'] = read_fits(row['fixture']['diameter_fits'], result['outgoing'])

@@ -81,6 +81,23 @@
 - `to_far_tangent` 表示从开始切入到远端相切的长度。超越量 `overtravel` 可给独立上下限，明确与切入等长时用 `equal_entry`。给出超越量才记录 `total_travel`。另给工作台进给速度 `table_feed`（mm/min）后，按恒速估计 `feed_seconds`，不包括准备、空回和加减速时间。
 - `views` 从能看清厚度及进给全长的视图读回铣面、支承面及对应的两条真实模型边。检查图上板厚、长度和进给两端，记录在 `milled_section`。选择 `red_thick` 时仅突出铣面正视图四条外边和纵向图近侧上缘，底面仍保持原样。未指定颜色也要校核。换向后重新辨认近侧。
 
+### 逐面核对表面结构
+
+在普通孔、外圆、端面及下文阶梯轴工序中，可加 `surface_texture`。每个键只指一个在本序形成的面。下文车削示例给出 `j1` 的要求。在同一项内可选加 `copy`，另录工序卡或已有标注中的指向及内容。例如
+
+```text
+"copy": {
+  "feature":"j1",
+  "indication":{"standard":"GB/T 131-2006","removal":"required",
+                "upper":["Ramax",1.25],"lower":["Ra",0.2]}
+}
+```
+
+- `basis` 写清适用于该工序和表面的依据。`requirement` 与 `copy.indication` 各自写明版次、去料要求和至少一个极限，独立读图后录入。禁止由工序名称推测图样要求。只核对明确指定 GB/T 131-2006 的单面简单标注。其他版本、附带特殊滤波或评定长度、复合孔和跨槽要求另核。
+- `removal` 分 `required`、`prohibited` 和 `unspecified`。分清基本符号内的小圆和封闭轮廓各面共用的圆。前者表示禁止去料，后者限定作用范围。涂层外表面、涂前基体和磨后表面分别对应各自形成工序。若本序切削与禁止去料冲突，或把涂覆当成本序去料，保留待核。
+- `upper` 与 `lower` 各为 [原代号, 极限值]，单位 **μm**。同一参数支持 `Ra`、`Rz` 及各自的 `max` 后缀。这里逐行识别 16% 规则与最大规则，不把一行的后缀补到另一行。未写的另一端不补零。转录至相邻面、变动极限、去料要求或规则都会暂缓。
+- `stage` 和 `sequence` 在 `model_geometry` 回显本序已匹配的端面、轴肩或圆柱壁。孔壁不包含孔底，轴肩与轴颈分开。下一工序重新指定。`copy_checked` 只表示两份录入数据已核对。模型几何不能证明粗糙度，程序没有创建或验证原生标注，也未作测量验收。
+
 ### 已有端面测量记录
 
 在加工外端面的工序中可选填 `surface_measurements`，每条记录有独立名称。以下为两种格式的演算数据，坐标和高度为 mm。每条测线、每组面测点单独计算。
@@ -140,6 +157,11 @@
                 "length":[69.88,70.12],"diameter":[21.98,22.02]}},
   "operations":[{
     "id":"T","locate":["A"],"clamp":["s"],"inspect_from":["E"],
+    "surface_texture":{"j1":{
+      "basis":"工序示例 T 的轴颈 j1",
+      "requirement":{"standard":"GB/T 131-2006","removal":"required",
+                     "upper":["Ramax",1.25],"lower":["Ra",0.2]}
+    }},
     "setup_view":{"front":"-Y","up":"-X"},"shaft_view":"E","highlight":"red_thick",
     "steps":[
       {"method":"turn_step","feature":"j2","source":"s","end":"E","shoulder":"D",
