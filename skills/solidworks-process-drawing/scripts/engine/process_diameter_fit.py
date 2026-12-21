@@ -118,7 +118,7 @@ def _sample_check(data, role, work, external, target):
 
 
 def limits(spec):
-    fields(spec, ('method', 'nominal', 'hole', 'shaft'), ('target_mm', 'reported_gap_mm', 'samples'))
+    fields(spec, ('method', 'nominal', 'hole', 'shaft'), ('target_mm', 'reported_gap_mm', 'samples', 'angular_locator'))
     require(spec['method'] == 'limits', '直径配合计算方式无效')
     nominal = _nominal(spec)
     hole, h = _band(spec['hole'], 'hole', nominal)
@@ -155,9 +155,18 @@ def limits(spec):
         if all('expected_deviations_um' in t for t in tables):
             (a, b), (c, d) = [bounds(t['expected_deviations_um']) for t in tables]
             result['reference_gap_um'] = pair((a-d, b-c))
+    scope = 'diameters_only'
+    if 'angular_locator' in spec:
+        from process_angular_pin import locate
+        check = result['angular_locator'] = locate(spec['angular_locator'], hole, shaft,
+                                                   blocked=not result['feasible'])
+        if result['feasible']:
+            scope = 'diameters_and_ideal_angular_locator'
+            if not check['feasible']:
+                result.update(feasible=False, reason=check['reason'])
     return dict(result, nominal=fmt(nominal), units='mm', method='limits',
                 status='review_only' if result['feasible'] else 'hold',
-                released=False, scope='diameters_only', hole=h, shaft=s)
+                released=False, scope=scope, hole=h, shaft=s)
 
 
 def _check(spec, state, controls):
