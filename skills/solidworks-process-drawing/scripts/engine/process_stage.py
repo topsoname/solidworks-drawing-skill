@@ -2,15 +2,33 @@
 from copy import deepcopy
 from math import dist, sqrt
 
-from process_chain import bounds, identifier, number, require
+from process_chain import bounds, fmt, identifier, number, require
 from process_compare import AXES, EPS, _compare, _read
 from process_route import review, _groups
 
 
-def _in_range(value, limits, label):
+def _range_issue(value, limits, label):
     lo, hi = bounds(limits)
     # EPS is for matching only. Do not silently widen a manufacturing limit.
-    require(lo <= number(value) <= hi, f'{label} 读回 {value} 不在 {limits} mm 内')
+    x = number(value)
+    if lo <= x <= hi:
+        return ''
+    error = f'低于下限 {fmt(lo-x)}' if x < lo else f'高于上限 {fmt(x-hi)}'
+    return f'{label} 读回 {value} 不在 {limits} mm 内，{error} mm'
+
+
+def _in_range(value, limits, label):
+    error = _range_issue(value, limits, label)
+    require(not error, error)
+
+
+def _shaft_slot(name, slot, evidence):
+    # Show all three linked readings, starting with the original control.
+    labels = {'depth': '槽深', 'across_shaft': '对侧母线跨距', 'axis_to_floor': '轴心至槽底'}
+    order = sorted(labels, key=lambda key: key != slot['original_measure'])
+    issues = [_range_issue(evidence[k], slot[k], f'{name} {labels[k]}') for k in order]
+    if any(issues):
+        raise ValueError('，'.join(filter(None, issues)))
 
 
 def _surface(planes, envelope, stations, name):
@@ -217,9 +235,7 @@ def _match(state, planes, report):
         require(evidence and evidence['direction'] == slot['direction'], f'{name} 的实际槽向或轮廓不符')
         _in_range(evidence['width'], slot['width'], name+' 槽宽')
         if 'shaft' in slot:
-            for metric, label in (('depth', ' 槽深'), ('across_shaft', ' 对侧母线跨距'),
-                                  ('axis_to_floor', ' 轴心至槽底')):
-                _in_range(evidence[metric], slot[metric], name+label)
+            _shaft_slot(name, slot, evidence)
             shaft = slot['shaft']
             if 'vee_setting' in slot and state[shaft]['diameter'] == slot['at_diameter']:
                 from process_vee import verify_floor

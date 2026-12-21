@@ -116,7 +116,7 @@ def inverse(k, other, target):
 
 def chain(data, *, evaluate=spread):
     """Evaluate the closing link or solve one component to guarantee the whole target."""
-    fields(data, ('terms',), ('ranges', 'target', 'solve', 'increment', 'statistics'))
+    fields(data, ('terms',), ('ranges', 'target', 'solve', 'increment', 'statistics', 'reported'))
     require('ranges' in data or 'statistics' in data, '缺少组成环上下限或独立的统计输入')
     coefficients, ranges = links({'ranges': {}, **data})
     unknown = identifier(data['solve']) if 'solve' in data else None
@@ -126,7 +126,7 @@ def chain(data, *, evaluate=spread):
         require(unknown is None, '统计区间不能用于保证极限的反算')
         result['statistics'] = estimate(coefficients, data['statistics'], target=data.get('target'))
         if 'ranges' not in data:
-            require('target' not in data and 'increment' not in data, '只有统计量不能核定极限')
+            require(not {'target', 'increment', 'reported'}.intersection(data), '只有统计量不能核定极限')
             return dict(result, status='estimate_only', released=False)
     increment = None
     if 'increment' in data:
@@ -138,16 +138,27 @@ def chain(data, *, evaluate=spread):
         k = coefficients.pop(unknown)
         require(k, '待求环合并后系数为零')
     require(set(ranges) == set(coefficients), '已知量与组成环未逐一匹配')
-    lo, hi = evaluate(coefficients, ranges)
+    from process_chain_review import compare, margins
+    span = evaluate(coefficients, ranges)
+    lo, hi = span
+    target = None
     if 'target' in data:
-        tlo, thi = bounds(data['target'])
+        target = bounds(data['target'])
+        tlo, thi = target
         result['target'] = pair((tlo, thi))
         result['budget'] = fmt((thi - tlo) - (hi - lo))
+
+    def finish():
+        if 'reported' in data:
+            return compare(data['reported'], result, span, target, k if unknown else None, increment)
+        return result
+
     if unknown:
-        permit, _ = inverse(k, (lo, hi), (tlo, thi))
+        permit, _ = inverse(k, span, target)
         result.update(solve=unknown, other_links=pair((lo, hi)), feasible=permit is not None)
         if permit is None:
-            return result
+            result['reason'] = '其余组成环的变动范围已超出目标宽度'
+            return finish()
         result['permitted'] = pair(permit)
         if increment is not None:
             # Choose only values fully contained in the interval, including negative offsets.
@@ -155,13 +166,13 @@ def chain(data, *, evaluate=spread):
             result.update(increment=fmt(increment), feasible=a <= b)
             if a > b:
                 result['reason'] = '当前步距下没有满足极限要求的数值'
-                return result
+                return finish()
             permit = (a, b)
             result['on_grid'] = pair(permit)
         # The solved variable is independent of the already closed terms.
         a, b = (k*x for x in permit)
         lo, hi = lo+min(a, b), hi+max(a, b)
     result['closed'] = pair((lo, hi))
-    if 'target' in data:
-        result['feasible'] = tlo <= lo and hi <= thi
-    return result
+    if target is not None:
+        result.update(margins((lo, hi), target))
+    return finish()

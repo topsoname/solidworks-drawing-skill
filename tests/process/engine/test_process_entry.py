@@ -338,6 +338,16 @@ class EntryPointTests(unittest.TestCase):
                 self.assertFalse(result['statistics']['guaranteed'])
             elif name == 'chain':
                 self.assertEqual(result['permitted'], ['27.9', '28.03'])
+                self.assertEqual(result['reported']['recomputed_closed'], ['28.02', '28.18'])
+                self.assertTrue(result['reported']['decision_matches'])
+                data['reported']['component'][1] = 28.04
+                f.write_text(json.dumps(data), encoding='utf8')
+                trial = self.run_cli(name, str(f))
+                self.assertEqual(trial.returncode, 3)
+                q = json.loads(trial.stdout)
+                self.assertEqual(q['reported']['upper_margin'], '-0.01')
+                self.assertTrue(q['calculated_feasible'])
+                self.assertFalse(q['feasible'])
             elif result.get('chart') == 'Xbar-S':
                 self.assertEqual(result['screening']['mean_std_mm'], ['0.01', '0.01'])
                 self.assertEqual(result['screening']['historical_groups'], 3)

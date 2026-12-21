@@ -118,6 +118,8 @@ def sequence(route, reports, *, same_frame, intermediate=None):
                           'diameter_fits', 'surface_texture'):
                 if field in proof:
                     record[field] = proof[field]
+            if row.get('chains'):
+                record['chains'] = row['chains']
             if row.get('profile') == 'bar':
                 from process_axial_history import step
                 stock, = route['stock'].values()

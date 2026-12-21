@@ -517,7 +517,9 @@ def _operation(before, op, planes):
     checks = {identifier(key): _check_chain(spec, before, state)
               for key, spec in op.get('chains', {}).items()}
     blocked = [k for k, v in checks.items() if v.get('feasible') is False]
-    require(not blocked, f'尺寸链不能保证 {blocked}')
+    if blocked:
+        details = '，'.join(f"{k} {checks[k]['reason']}" for k in blocked if 'reason' in checks[k])
+        raise ValueError(f'尺寸链不能保证 {blocked}' + (f'，{details}' if details else ''))
     display = {'profile': 'taper'} if tapered else {}
     if 'shaft_view' in op:
         end = _plane(state, op['shaft_view'])
