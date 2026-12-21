@@ -56,7 +56,8 @@ def _axis(body, planes):
 
 def single(spec, state, locate, controls, planes, pins=None):
     fields(spec, ('work', 'on', 'locator', 'datum', 'point'),
-           ('included_deg', 'direction_deg', 'pin_diameter', 'axis_span', 'max_variation'))
+           ('included_deg', 'direction_deg', 'pin_diameter', 'axis_span', 'max_variation',
+            'max_axis_offset'))
     work, on, ref = map(identifier, (spec['work'], spec['on'], spec['datum']))
     require(work in controls, f'{work} 不属于本序加工要素')
     require(on in locate and on not in controls, f'{on} 未用作本序来料定位')
@@ -81,10 +82,18 @@ def single(spec, state, locate, controls, planes, pins=None):
     if kind == 'vee':
         require(base['kind'] == 'shaft' and 'pin_diameter' not in spec,
                 'V 形块仅适用于已指定的外圆')
-        included, angle = number(spec.get('included_deg')), number(spec.get('direction_deg'))
-        coeff, exact = _vee(angle, included)
-        projections = [coeff]
-        result.update(included_deg=fmt(included), direction_deg=fmt(angle))
+        require('max_axis_offset' not in spec, '圆销轴线偏移限值不适用于 V 形块')
+        angle = number(spec.get('direction_deg'))
+        included = spec.get('included_deg')
+        # Independent included-angle limits are about one fixed bisector.
+        # At fixed diameter the projected ordinate is monotone in the angle.
+        interval = isinstance(included, (tuple, list))
+        angles = bounds(included, True) if interval else [number(included)]
+        coeffs = [_vee(angle, v) for v in angles]
+        projections = [v for v, _ in coeffs]
+        exact = all(flag for _, flag in coeffs)
+        result.update(included_deg=pair(angles) if interval else fmt(angles[0]),
+                      direction_deg=fmt(angle))
     else:
         require(kind in ('free_pin', 'seated_pin') and base['kind'] == 'hole'
                 and 'included_deg' not in spec, '单销定位须指定任意边接触或固定方向接触')
@@ -119,14 +128,27 @@ def single(spec, state, locate, controls, planes, pins=None):
                   other_radius_variation=fmt(independent), relative_axis_variation=fmt(extra),
                   variation=display(span), estimated_trig=not exact,
                   scope='radial_translation_only')
-    if 'max_variation' in spec:
-        limit = number(spec['max_variation'])
+    def enforce(key, value, label):
+        if key not in spec:
+            return
+        limit = number(spec[key])
         require(limit >= 0, '定位误差限值不能为负')
         if not exact:
-            require(abs(limit-span) > max(abs(span), 1)*Fraction(1, 10**12),
+            require(abs(limit-value) > max(abs(value), 1)*Fraction(1, 10**12),
                     '三角投影在判定边界，需用更高精度复核')
-        require(span <= limit, f'{work} 的定位误差 {display(span)} mm 超出本序限值 {fmt(limit)} mm')
-        result['max_variation'] = fmt(limit)
+        require(value <= limit, f'{work} 的{label} {display(value)} mm 超出本序限值 {fmt(limit)} mm')
+        result[key] = fmt(limit)
+
+    if kind != 'vee':
+        # Signed displacement of the hole axis relative to the pin. This
+        # excludes other-axis and tangent contributions to the work dimension.
+        offsets = [k*(d-p)/2 for k in projections for d in diam for p in pin]
+        lo, hi = min(offsets), max(offsets)
+        peak = max(abs(lo), abs(hi))
+        result['axis_projection'] = dict(minimum=display(lo), maximum=display(hi),
+                                         peak_abs=display(peak), span=display(hi-lo))
+        enforce('max_axis_offset', peak, '圆销处轴线最大绝对偏移')
+    enforce('max_variation', span, '定位误差')
     return result
 
 

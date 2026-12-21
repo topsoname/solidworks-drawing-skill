@@ -134,3 +134,48 @@ class LocationTests(TestCase):
                      pin(locator='seated_pin', direction_deg=45)):
             step['location_errors']['k'] = spec
             self.assertEqual(review(data)['status'], 'hold')
+
+    def test_axis_extrema_distinguish_single_offset_from_batch_spread(self):
+        seat = pin(locator='seated_pin', direction_deg=0, pin_diameter=[29.98, 29.993])
+        d = setup(stable=seat, same=dict(seat, pin_diameter=[29.98]*2),
+                  free=pin(pin_diameter=seat['pin_diameter']), reverse=dict(seat, direction_deg=180),
+                  step=dict(seat, datum='large', point='minus', axis_span=.015))
+        d['stock']['b']['diameter'] = [30, 30.021]
+        d['stock']['large'] = shaft(49.984, 50)
+        rows = result(d)
+        self.assertEqual(rows['stable']['axis_projection'],
+                         dict(minimum='0.0035', maximum='0.0205', peak_abs='0.0205', span='0.017'))
+        self.assertEqual(rows['same']['axis_projection'],
+                         dict(minimum='0.01', maximum='0.0205', peak_abs='0.0205', span='0.0105'))
+        self.assertEqual(rows['free']['axis_projection']['span'], '0.041')
+        self.assertEqual(rows['reverse']['axis_projection'],
+                         dict(minimum='-0.0205', maximum='-0.0035', peak_abs='0.0205', span='0.017'))
+        self.assertEqual(rows['step']['axis_projection'], rows['stable']['axis_projection'])
+        self.assertEqual(rows['step']['variation'], '0.04')
+
+    def test_axis_offset_and_dimension_variation_can_be_checked_independently(self):
+        k = pin(locator='seated_pin', direction_deg=0, max_axis_offset=.05, max_variation=.04)
+        self.assertEqual(result(setup(k=k))['k']['max_axis_offset'], '0.05')
+        self.assertIn('最大绝对偏移', review(setup(k=dict(k, max_axis_offset=.045)))['reason'])
+        self.assertIn('定位误差', review(setup(k=dict(k, max_variation=.0399)))['reason'])
+        self.assertEqual(review(setup(k=vee(max_axis_offset=.1)))['status'], 'hold')
+
+    def test_varying_vee_included_angle_with_fixed_bisector(self):
+        for direction in (0, 30, 45, 85, 90, 120, 180):
+            for sign, point in ((-1, 'minus'), (0, 'axis'), (1, 'plus')):
+                k = vee(direction, point, included_deg=[89.5, 90.5])
+                row = result(setup(k=k))['k']
+                self.assertEqual(row['included_deg'], ['89.5', '90.5'])
+                ordinates = [d/2*(cos(radians(direction))/sin(radians(a/2))+sign)
+                             for d in (31.92, 31.95, 32) for a in (89.5, 89.9, 90., 90.3, 90.5)]
+                self.assertAlmostEqual(float(row['variation']), max(ordinates)-min(ordinates), places=11)
+        for angles in ([90, 89], [0, 80], [45, 180], [30], []):
+            self.assertEqual(review(setup(k=vee(included_deg=angles)))['status'], 'hold')
+
+    def test_axis_and_upper_generatrix_are_distinct_even_with_one_nominal_cut(self):
+        d = setup(center=vee(point='axis'), upper=vee(point='plus'), lower=vee(point='minus'))
+        d['stock']['od'] = shaft(79.88, 80)
+        values = result(d)
+        for key, expected in [('center', .084852813742), ('upper', .144852813742),
+                              ('lower', .024852813742)]:
+            self.assertAlmostEqual(float(values[key]['variation']), expected, places=11)
