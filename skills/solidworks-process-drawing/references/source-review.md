@@ -1,0 +1,33 @@
+# 工艺资料复核
+
+## 先确定问题和证据
+
+| 要判断什么 | 回到哪份资料 | 遇到分歧时 |
+|---|---|---|
+| 这件产品要求什么 | 有效图样、变更、图签引用、检验约定和已确认的本件要求 | 记下版本、适用工序、要素及受影响的尺寸。旧题不改写本件要求 |
+| 当前装夹加工什么 | 工序卡、工步图、前后模型、实际接触和刀具 | 将工步逐一对应到来料和结果。相同孔径可能由多种方法获得，不能用孔径反推刀具 |
+| 符号和判定规则用哪一版 | 文件指定的标准、适用范围、正式条文和勘误 | 同名、同题或年份较新都不足以证明替代关系。遇到历史版本，分别说明原图含义和本次适用性 |
+| 计算和软件是否可靠 | 先独立计算，再读原解，另用不同尺寸复算并核对 CAD 实体和投影 | 保留初答。先查小数、上下偏差、半径与直径、单位和方向，再查缺失工步、条件差异、原解矛盾及程序错误 |
+
+## 标准查阅入口
+
+下表于 2026-12-21 核对全国标准信息公共服务平台的题名、状态和已列明的代替关系。除标明废止者外，平台查询时列为现行。新任务要复查适用版本，特别是修订计划和实施日期。以下是查阅范围。涉及具体符号、数值或验收结论时还需核对适用条文，不能只依据目录。
+
+| 查阅目的 | 标准与版本提示 |
+|---|---|
+| 机械制造工艺术语 | [GB/T 4863-2008](https://std.samr.gov.cn/gb/search/gbDetailed?id=IEGG5x%2BpVZ8%3D&mode=p)，页面同时列有修订计划，计划号不能当作已实施版本 |
+| 工艺规程设计 | [GB/T 24737.5-2009](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7F65AD3A7E05397BE0A0AB82A)。旧资料引用的 [JB/T 9169.5-1998](https://std.samr.gov.cn/hb/search/stdHBDetailed?id=8B1827F19818BB19E05397BE0A0AB44A) 于 2024-08-09 废止，两者的题名相近，未据此认定直接替代 |
+| 文件完整性与工艺规程格式 | 查完整性见 [GB/T 24738-2009](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7D448D3A7E05397BE0A0AB82A)、[JB/T 9165.1-1998](https://std.samr.gov.cn/hb/search/stdHBDetailed?id=8B1827F1DD15BB19E05397BE0A0AB44A)。查格式见 [JB/T 9165.2-1998](https://std.samr.gov.cn/hb/search/stdHBDetailed?id=8B1827F176E3BB19E05397BE0A0AB44A)。同为 1998 年发布的标准，状态可能不同 |
+| 定位与夹紧符号 | [JB/T 5061-2006](https://std.samr.gov.cn/hb/search/stdHBDetailedCNF?id=8B1827F1EA68BB19E05397BE0A0AB44A) 全部代替已废止的 [JB/T 5061-1991](https://std.samr.gov.cn/hb/search/stdHBDetailedCNF?id=8B1827F25E81BB19E05397BE0A0AB44A)。另有 [GB/T 24740-2009](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7D2C4D3A7E05397BE0A0AB82A)。按本件指定的体系查图例 |
+| 加工方法与三维工艺 | [JB/T 12393-2015](https://std.samr.gov.cn/hb/search/stdHBDetailed?id=8B1827F23CF0BB19E05397BE0A0AB44A) 涉及加工方法图形符号。三维工艺模型构建和工艺符号标注分别见 [GB/T 41923.3-2022](https://std.samr.gov.cn/gb/search/gbDetailed?id=DAB8B40046DC896BE05397BE0A0A0B32)、[GB/T 41923.4-2022](https://std.samr.gov.cn/gb/search/gbDetailed?id=DAB8B40046C6896BE05397BE0A0A0B32)。从三维转二维时再核对目标图样的表示要求 |
+| 尺寸、配合、几何公差和表面结构 | 尺寸注法查 [GB/T 4458.4-2003](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7A185D3A7E05397BE0A0AB82A)，孔轴极限偏差查 [GB/T 1800.2-2020](https://std.samr.gov.cn/gb/search/gbDetailed?id=A47A713B760C14ABE05397BE0A0ABB25)，几何公差标注查 [GB/T 1182-2018](https://std.samr.gov.cn/gb/search/gbDetailed?id=DVMKUN38EEg%3D&mode=p)，表面结构表示查 [GB/T 131-2006](https://std.samr.gov.cn/gb/search/gbDetailed?id=d4TgI8ZvHQA%3D&mode=p) |
+| 检测与判定 | 几何公差检测与验证查 [GB/T 1958-2017](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D8223FD3A7E05397BE0A0AB82A)。测量检验判定查 [GB/T 18779.1-2022](https://std.samr.gov.cn/gb/search/gbDetailedCNF?id=EB58F4DA90BAB2A2E05397BE0A0A7D33)，已全部代替 [2002 版](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7C446D3A7E05397BE0A0AB82A)。尺寸链区间计算只说明几何关系，实际验收还需计及测量不确定度和约定的判定规则 |
+
+## 用工序卡和图样反查答案
+
+- [工艺基准](https://www.tup.tsinghua.edu.cn/upload/books/yz/088877-01.pdf#page=15)与[工序卡示例](https://www.tup.tsinghua.edu.cn/upload/books/yz/088877-01.pdf#page=23)对照读。分别说明图上尺寸从哪里量、工件靠哪里、夹在哪里、用什么面检验。视图朝向和本序加工面的表达还要和实际装夹核对。
+- [导套端面加工](https://oss0-cdn.changxianggu.com/book/chapter/35_9787121344886.pdf#page=7)与[孔加工工步](https://oss0-cdn.changxianggu.com/book/chapter/35_9787121344886.pdf#page=17)分开看。中心孔、钻通、扩孔、粗镗各自保留顺序。按前后直径差核算同轴单边去料，首钻另列。只有首尾模型时，中间工步仍需路线或过程记录证明。
+- [联接套工艺分析](https://fztr.file.gkfz.net/pdf/710c710817488630e3376dbc23aa58ec.pdf#page=4)先核对短孔的有效接触长度，再看后序使用的定位孔。临时工艺基准只作用于对应装夹，不能顺带改写设计基准。
+- [车削案例的同页文字与图示](https://www.msvtc.edu.cn/__local/6/7C/1E/0806E918654F223E8340EAFADFF_6933C2C8_860B8C.pdf?e=.pdf#page=163)出现不同钻孔直径。先查图号、工步、刀具和后续扩孔量。无法排除矛盾时，保留两处出处，暂缓采用争议孔径。其余能够独立验证的项目照常核对。
+
+复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。
