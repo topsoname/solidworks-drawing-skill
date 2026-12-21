@@ -20,8 +20,10 @@ def _table(row, role, nominal, deviations):
         require((lo if hole else hi) == 0, f'{code} 的基本偏差应为零')
     elif letter in ('A', 'B', 'C', 'CD', 'D', 'E', 'EF', 'F', 'FG', 'G'):
         require(lo > 0 if hole else hi < 0, f'{code} 所给偏差方向与代号不符')
-    return dict(reference=source, zone=code, over=fmt(a), through=fmt(b),
-                table_values_verified=False)
+    from process_fit_table import verify
+    result = dict(reference=source, zone=code, over=fmt(a), through=fmt(b), table_values_verified=False)
+    result.update(verify(source, code, nominal, a, b, deviations))
+    return result
 
 
 def _band(spec, role, nominal):
@@ -145,6 +147,14 @@ def limits(spec):
         if check['status'] == 'hold':
             result['feasible'] = False
             result['reason'] = '，'.join(filter(None, (result.get('reason'), check['reason'])))
+    tables = [item.get('table', {}) for item in (h, s)]
+    conflicts = [t['reason'] for t in tables if t.get('check') == 'conflict']
+    if conflicts:
+        result.update(feasible=False, gap_basis='supplied_limits',
+                      reason='，'.join(filter(None, [result.get('reason'), *conflicts])))
+        if all('expected_deviations_um' in t for t in tables):
+            (a, b), (c, d) = [bounds(t['expected_deviations_um']) for t in tables]
+            result['reference_gap_um'] = pair((a-d, b-c))
     return dict(result, nominal=fmt(nominal), units='mm', method='limits',
                 status='review_only' if result['feasible'] else 'hold',
                 released=False, scope='diameters_only', hole=h, shaft=s)
@@ -162,6 +172,8 @@ def _check(spec, state, controls):
     nominal = _nominal(spec)
     work = bounds(body['diameter'], True)
     external, other = _band(spec[mate], mate, nominal)
+    if other.get('table', {}).get('check') == 'conflict':
+        raise ValueError(other['table']['reason'])
     target = bounds(spec['target_mm']) if 'target_mm' in spec else None
     hole, shaft = (work, external) if role == 'hole' else (external, work)
     check = _gap(hole, shaft, target)
@@ -177,6 +189,8 @@ def _check(spec, state, controls):
         report['permitted_lower_deviation_um'] = _placement(hole, shaft, nominal, target)[role]
     if role in spec:
         declared, item = _band(spec[role], role, nominal)
+        if item.get('table', {}).get('check') == 'conflict':
+            raise ValueError(item['table']['reason'])
         require(declared[0] <= work[0] and work[1] <= declared[1],
                 f'{name} 工序直径 {pair(work)} 超出指定的 {pair(declared)} mm')
         design = _gap(declared, external, target) if role == 'hole' else _gap(external, declared, target)
