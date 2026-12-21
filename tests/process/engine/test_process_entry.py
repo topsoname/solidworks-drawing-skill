@@ -58,6 +58,9 @@ class EntryPointTests(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertNotIn('native', report)
         self.assertEqual(report['distinguishing_views'], ['R'])
+        self.assertEqual(report['material']['added_mm3'], '924')
+        self.assertEqual(report['material']['removed_mm3'], '0')
+        self.assertEqual(report['material']['solids'][1]['faces'], 9)
         invalid = self.run_cli(*args, '--six-views')
         self.assertEqual(invalid.returncode, 2)
         part = self.work/'wrong.SLDPRT'

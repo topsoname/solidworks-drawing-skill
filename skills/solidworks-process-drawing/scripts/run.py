@@ -99,7 +99,7 @@ def execute(argv=None):
                    help='同一装夹内按工步顺序重复给出工序号与中间读回')
     p.add_argument('--same-frame', action='store_true', required=True,
                    help='已核实全部模型的坐标系、方向和单位一致')
-    p = actions.add_parser('project', help='核对直边实体投影的遮挡、来源或交叉孔外口和相贯边')
+    p = actions.add_parser('project', help='核对直边实体投影、共有体积和保留面，或交叉孔外口和相贯边')
     p.add_argument('scan', type=Path, metavar='SCAN.json')
     p.add_argument('--bores', action='store_true', help='核对单件两个相贯孔的外口和侧向投影')
     p.add_argument('--native', type=Path, metavar='MODEL.SLDPRT',
