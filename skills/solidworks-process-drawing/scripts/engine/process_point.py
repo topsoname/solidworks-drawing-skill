@@ -35,11 +35,17 @@ def _cot_half(included):
     return (1/high, 1/low) if included < 90 else (low, high)
 
 
+def point_height_upper(radius, included):
+    """Outward bound at a remaining radial distance from the cone rim, in mm."""
+    require(radius >= 0, '钻尖有效半径不能为负')
+    return Fraction(ceil(radius*_cot_half(included)[1]*_SCALE), _SCALE)
+
+
 def point_heights(diameter, included):
     d0, d1 = bounds(diameter, True)
     a0, a1 = bounds(included, True)
     h0 = Fraction(floor(d0*_cot_half(a1)[0]*_SCALE/2), _SCALE)
-    h1 = Fraction(ceil(d1*_cot_half(a0)[1]*_SCALE/2), _SCALE)
+    h1 = point_height_upper(d1/2, a0)
     return h0, h1
 
 

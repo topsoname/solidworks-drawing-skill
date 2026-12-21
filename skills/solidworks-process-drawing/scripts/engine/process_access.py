@@ -1,7 +1,8 @@
-"""Static access through a straight pilot bore to a circular undercut. No toolpath output."""
+"""Static access and blind-hole geometry checks. No toolpath output."""
 from itertools import product
 
 from process_chain import bounds, fields, fmt, identifier, number, pair, require, sqrt_interval
+from process_drill_web import drill_web
 
 
 def _offset(radius, lip, orbit, side, up):
@@ -112,4 +113,6 @@ def undercut(spec):
 
 def access(spec):
     require(isinstance(spec, dict), '需要刀具通过性参数')
+    if spec.get('method') == 'drill_web':
+        return drill_web(spec)
     return undercut(spec)
