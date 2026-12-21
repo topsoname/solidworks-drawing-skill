@@ -358,7 +358,15 @@ def _operation(before, op, planes):
     state, controls, changes = deepcopy(before), {}, []
     for i, step in enumerate(op['steps'], 1):
         try:
-            extra = _cut(state, step)
+            guided = isinstance(step, dict) and 'guide' in step
+            cut = {k: v for k, v in step.items() if k != 'guide'} if guided else step
+            extra = _cut(state, cut)
+            if guided:
+                from process_guide import guide_check
+                require(step['method'] in ('drill', 'ream'), '仅钻孔与铰孔工步支持直导向套')
+                wall = state[step['feature']]
+                span = _distances(state, planes).get(wall['entry'])
+                extra['guide'] = guide_check(step['guide'], wall, span)
             depths = _depths(state, planes)
             name, method = step['feature'], step['method']
             require(name not in locate + clamp, f'加工面 {name} 与装夹接触重合，需核实接触区域或分装夹')

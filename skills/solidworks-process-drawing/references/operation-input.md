@@ -62,7 +62,9 @@
   "operations":[{
     "id":"drill-H","locate":["base","side","stop"],"clamp":["pad"],"inspect_from":["top"],
     "steps":[{"method":"drill","feature":"H","entry":"top","xy":[12,25],"end":"blind",
-              "diameter":[7.98,8.02],"depth":[16.97,17.03],"point_angle":[117,119],"min_web":28}]
+              "diameter":[7.98,8.02],"depth":[16.97,17.03],"point_angle":[117,119],"min_web":28,
+              "guide":{"bushing_id":[8.013,8.028],"guided_diameter":[7.978,8],
+                       "bearing_length":[16,16],"stand_off":[6,6],"max_end_offset":0.10}}]
   }]
 }
 ```
@@ -70,6 +72,17 @@
 - `depths.H.pilot` 分别给出钻尖高度区间 `point_height`、入口至尖端的区间 `apex_depth` 和最小剩余壁厚 `min_clearance`。对完整同轴圆锥，尖高等于半径除以半顶角的正切。独立极限按最大孔径、最小顶角、最大圆柱深度和最薄壁组合。尖高向区间外侧取整至 10⁻⁹ mm，仅作计算保护。
 - 轴向厚度若为 47.98 至 48.02 mm，上例最不利间距约 28.493 mm。把试算要求改为 29 mm 将暂停。图示锥角、切入和超程不提供刀具实参。攻丝余量仍按完整直径处计算，钻尖不能计入有效牙深。
 - `stage` 核实普通异型孔向导盲孔的 `HoleDepth`、`HoleDiameter` 和 `DrillAngle`，再交叉检查孔壁两端、实际锥面、特征关联及背面。结果 `drill_point` 中的 `depth` 为实测圆柱深度，`web` 为建模尖端到背面的间距。刀具跳动、丝锥导入、排屑、斜底和局部凹坑须另查。
+
+### 钻套引偏
+
+每个 `drill` 或 `ream` 工步可单独给 `guide`，如上例。钻头和铰刀分步读取。四个区间均用 mm，`bushing_id` 为导向套内径，`guided_diameter` 为实际受导向的刀具部位直径，`bearing_length` 为有效导向长，`stand_off` 为导向出口与工件入口之间的轴向距离。不能用公称孔径推定刀具实测尺寸。通孔需有当前前后端的距离依据，盲孔只计完整直径段。
+
+每个工步的 `changes[].guide` 给出下列量。
+
+- 假设刀具刚直、直导向套两端分别在相反侧接触，取最大直径间隙 Δ、最短导向长 H、最大间距 h、最长有效孔壁 B。距工件入口 z 处的最大单侧偏移是 Δ × (0.5 + (h + z) / H)。
+- `radial_offset` 列入口、中截面及末端结果。例中末端为 0.09696875 mm。`end_reversal_span` 指两种相反偏移的总跨度。`axis_drift` 是同一次倾斜在两端的偏移差 ΔB/H。三处偏移相互关联，不能相加。
+- 可单独指定 `max_end_offset` 和 `max_axis_drift`。由此反求本项所需的最小导向长 `required_bearing_length`，若实际下限不足则暂停。若单边限值不超过 Δ/2，单纯加长钻套无法满足。
+- 这是导向间隙的一项几何估计。钻套安装误差、衬套配合、定位、磨损、挠曲与切削过程须另核。不能把它直接当作位置度、孔距公差、铰孔相对底孔的实际偏心或选用钻套的批准值。
 
 ## 可选的工序检查
 

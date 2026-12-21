@@ -64,6 +64,9 @@ class EntryPointTests(unittest.TestCase):
                 row = result['operations'][-1]
                 if row['id'] == 'drill-H':
                     self.assertEqual(row['depths']['H']['pilot']['min_clearance'], '28.492668839')
+                    guide = row['changes'][0]['guide']
+                    self.assertEqual(guide['radial_offset']['end'], '0.09696875')
+                    self.assertEqual(guide['axis_drift'], '0.05321875')
                 else:
                     self.assertEqual(row['changes'][0]['radial_stock'], ['0.08', '0.18'])
             elif name == 'chain':
