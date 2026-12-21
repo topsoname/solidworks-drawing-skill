@@ -4,7 +4,8 @@ from math import acos, dist, pi
 from unittest import TestCase
 
 from process_channel_section import project
-from process_channel_native import _on_cut, check
+from process_channel_native import check
+from process_section_edges import on_cut
 
 
 SETUP = dict(front='-Y', up='+Z')
@@ -166,11 +167,11 @@ class NativeEvidence(TestCase):
     def test_parallel_wall_cannot_substitute_for_the_cut_face(self):
         basis = project(sample(), SETUP)['basis']
         section = observed()['section']
-        self.assertTrue(_on_cut(section, basis, 0))
-        self.assertFalse(_on_cut([], basis, 0))
-        self.assertFalse(_on_cut(section, basis, -4))
+        self.assertTrue(on_cut(section, basis, 0))
+        self.assertFalse(on_cut([], basis, 0))
+        self.assertFalse(on_cut(section, basis, -4))
         section[0]['mid'][1] = 4
-        self.assertFalse(_on_cut(section, basis, 0))
+        self.assertFalse(on_cut(section, basis, 0))
 
     def test_apparent_edge_is_checked_against_the_measured_projection(self):
         plan = project(sample(), SETUP)

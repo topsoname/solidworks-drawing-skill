@@ -23,9 +23,9 @@ def keyway(r=8., w=4., base=11.):
     chord = sqrt(r*r-(w/2)**2)
     wall = bore(r, clipped=2*asin(w/(2*r))*r*10)
     wall['code'][2][4] = chord
-    floor = plane([0, 1, 0], [-w/2, base, 0, w/2, base, 10], w*10)
-    sides = [plane([1, 0, 0], [x, chord, 0, x, base, 10], 10*(base-chord))
-             for x in (-w/2, w/2)]
+    floor = plane([0, -1, 0], [-w/2, base, 0, w/2, base, 10], w*10)
+    sides = [plane([normal, 0, 0], [x, chord, 0, x, base, 10], 10*(base-chord))
+             for x, normal in ((-w/2, 1), (w/2, -1))]
     return [wall, floor, *sides]
 
 

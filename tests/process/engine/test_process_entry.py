@@ -62,6 +62,27 @@ class EntryPointTests(unittest.TestCase):
             self.assertEqual(self.run_cli(*args, *bad).returncode, 2)
         self.assertFalse(self.home.exists())
 
+    def test_keyseat_section_rejects_axial_view_and_mismatched_model(self):
+        from .test_process_keyseat_section import hub
+        path = self.work/'hub.json'
+        path.write_text(json.dumps(hub()), 'utf8')
+        args = ('project', str(path), '--keyseat-section', '--up=+Y', '--front=+X')
+        result = self.run_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data['section'], 'keyseat')
+        self.assertEqual(data['across_bore_mm'], 12)
+        self.assertEqual(data['junction_projection_mm'], 4)
+        self.assertFalse(data['released'])
+        part = self.work/'wrong.SLDPRT'
+        part.write_bytes(b'different')
+        for switches in (('--channel-section',), ('--half-section', 'right'),
+                         ('--same-frame',), ('--six-views',), ('--native', str(part))):
+            self.assertEqual(self.run_cli(*args, *switches).returncode, 2)
+        self.assertEqual(self.run_cli(*args[:-1], '--front=+Z').returncode, 2)
+        self.assertEqual(part.read_bytes(), b'different')
+        self.assertFalse(self.home.exists())
+
     def test_channel_requires_a_single_scan_and_the_matching_part(self):
         from .test_process_channel import sample
         path = self.work/'channel.json'

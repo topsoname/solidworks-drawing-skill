@@ -16,6 +16,7 @@
 | 查阅目的 | 标准与版本提示 |
 |---|---|
 | 投影和视图 | [GB/T 14692-2008](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D774EED3A7E05397BE0A0AB82A) 全部代替已废止的 [GB/T 14692-1993](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D788A1D3A7E05397BE0A0AB82A)。[GB/T 4458.1-2002](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D79F7BD3A7E05397BE0A0AB82A) 全部代替 1984 版，2023 年的复审结论为整合修订，目录仍列为现行。剖视图和断面图另查 [GB/T 17452-1998](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D78FA4D3A7E05397BE0A0AB82A) |
+| 机械剖视与平键槽 | 机械图的剖视图和断面图查 [GB/T 4458.6-2002](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D79582D3A7E05397BE0A0AB82A)。平键键槽剖面查 [GB/T 1095-2003](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D79A24D3A7E05397BE0A0AB82A)，全部代替 1979 版。后者复审结论为修订，平台仍列为现行。不要据此推定某一键规格已获批准 |
 | 冲压外形、孔及未注极限偏差 | [GB/T 13914-2013](https://std.samr.gov.cn/gb/search/gbDetailed?id=QSONFpzcCXw%3D&mode=p)查冲压件尺寸公差。[GB/T 15055-2021](https://std.samr.gov.cn/gb/search/gbDetailedCNF?id=CE1E6A1DD41C58F6E05397BE0A0A68DF)代替 2007 版，限未注公差尺寸。结构要素查 [GB/T 30570-2014](https://std.samr.gov.cn/gb/search/gbDetailed?id=bvUX8TzqNCY%3D&mode=p)，旧教材孔径表引的 [JB/T 4378.1-1999](https://std.samr.gov.cn/hb/search/stdHBDetailed?id=8B1827F166E0BB19E05397BE0A0AB44A) 已废止。目录同名不足以证明表中系数等值 |
 | 冲模和刃口 | [GB/T 16743-2010](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=0AA4B3DEB3E9E9A6D6AE3A5640B63E7A)查冲裁间隙，核清单边或双边、材料及工艺条件。[JB/T 7643-2025](https://std.samr.gov.cn/hb/search/stdHBDetailed?id=39DF311C1A4EB00FE06397BE0A0A304D)自 2025-11-01 起整合代替 2008 年版的六个模板分册，旧例题的矩形凹模规格须按本件版本再核 |
 | 工业铝型材和热轧型钢 | 一般工业用铝及铝合金挤压型材查 [GB/T 6892-2023](https://std.samr.gov.cn/gb/search/gbDetailed?id=053404E3EE848F91E06397BE0A0A9209)，挤压型材尺寸偏差查 [GB/T 14846-2014](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D7F386D3A7E05397BE0A0AB82A)。两者分别代替 2015 版和 2008 版。热轧型钢另查 [GB/T 706-2026](https://std.samr.gov.cn/gb/search/gbDetailed?id=52AF72FB02B1403AE06397BE0A0AD6A8)，2026-12-01 实施并代替 2016 版。核实材料、供货依据和图样版本后再确定内根形状和限值 |
@@ -47,5 +48,7 @@
 - [车削案例的同页文字与图示](https://www.msvtc.edu.cn/__local/6/7C/1E/0806E918654F223E8340EAFADFF_6933C2C8_860B8C.pdf?e=.pdf#page=163)出现不同钻孔直径。先查图号、工步、刀具和后续扩孔量。无法排除矛盾时，保留两处出处，暂缓采用争议孔径。其余能够独立验证的项目照常核对。
 
 [端淬试验](https://mtil.illinois.edu/tests/jomi)中的测量坐标是距淬火端的距离。它可用于比较材料淬透性，不能作为零件局部的径向硬化层深度。[剑桥课程](https://www.doitpoms.ac.uk/tlplib/jominy/printall.php)分别改变含碳量、奥氏体化温度和合金成分。读曲线时要同时比较起始硬度、过渡区和缓冷端。把仅有冷却介质或表面硬度的选择题用于实物之前，先查钢种、截面、热处理状态和实际测区。
+
+先查出题方是否另有更正，再用原图、讲解及适用条文交叉检查。[第 53 回勘误](https://zenkoukyo.or.jp/web/content/uploads/53kikai_kekka.pdf#page=26)指出，阶梯剖参考图把剖切产生的部分线条当成外形线。该小题不作为作图依据。遇到同一题干和讲解却给出不同判定的情形，如[职训 B 卷](https://www.tetras.uitec.jeed.go.jp/files/kankoubutu/h-051-1-06.pdf#page=114)与[C 卷](https://www.tetras.uitec.jeed.go.jp/files/kankoubutu/h-051-1-06.pdf#page=120)的夹具参考轮廓题，单列冲突，不能用题库票数代替规范。
 
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

@@ -77,7 +77,7 @@ def _slot(wall, box, planes):
             if outside:
                 if not EPS < abs(base) < chord-EPS or floor[7] != sign:
                     continue
-            elif abs(base) <= radius:
+            elif abs(base) <= radius or floor[7] != -sign:
                 continue
             edge = center[depth]+sign*chord
             if not (near(box[across], center[across]-radius)
@@ -91,7 +91,7 @@ def _slot(wall, box, planes):
             lo, hi = sorted((edge, floor[depth]))
             walls = [p for p in planes[across] if rectangle(p, axis, hi-lo)
                      and near(p[depth], lo) and near(p[depth+3], hi)]
-            if not all(sum(near(p[across], x) and (not outside or p[7] == normal)
+            if not all(sum(near(p[across], x) and p[7] == normal
                            for p in walls) == 1
                        for x, normal in ((floor[across], 1), (floor[across+3], -1))):
                 continue

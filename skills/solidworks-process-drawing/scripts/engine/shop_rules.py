@@ -206,7 +206,10 @@ def brief(api,part,section=None):
                     **end_flat(doc,scan,api),**rings(doc,scan,api),
                     **native(api,doc),**contours(doc,scan,api),**facets(doc,scan,api),
                     **crossed(doc,scan,api))
-        if isinstance(section,dict) and section.get('section')=='channel':
+        if isinstance(section,dict) and section.get('section')=='keyseat':
+            from process_keyseat_native import prove
+            result['native_section']=prove(api,doc,scan,result,section)
+        elif isinstance(section,dict) and section.get('section')=='channel':
             from process_channel_native import prove
             result['native_section']=prove(api,doc,scan,result,section)
         elif section is not None:

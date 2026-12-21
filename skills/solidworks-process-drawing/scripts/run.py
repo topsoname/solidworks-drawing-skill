@@ -99,12 +99,14 @@ def execute(argv=None):
                    help='同一装夹内按工步顺序重复给出工序号与中间读回')
     p.add_argument('--same-frame', action='store_true', required=True,
                    help='已核实全部模型的坐标系、方向和单位一致')
-    p = actions.add_parser('project', help='核对直边体、等厚轮廓、相贯孔投影及槽凹纵剖或同轴孔半剖')
+    p = actions.add_parser('project', help='核对直边体、等厚轮廓及相贯孔投影，检查纵剖及半剖')
     p.add_argument('scan', type=Path, metavar='SCAN.json')
     mode = p.add_mutually_exclusive_group()
     mode.add_argument('--profile', action='store_true', help='核对等厚轮廓的直线、圆弧过渡和圆孔')
     p.add_argument('--level-direction', choices=('horizontal', 'vertical'),
                    help='单侧相切时，指定过肩部端点的图面构造线方向')
+    mode.add_argument('--keyseat-section', action='store_true',
+                      help='键槽轴向纵剖，核对槽侧交线、槽底、跨距和剩余孔口')
     mode.add_argument('--channel-section', action='store_true',
                       help='核对通过圆凹轴线的直槽纵剖，区分剖切面与后方可见轮廓')
     mode.add_argument('--half-section', choices=('left', 'right', 'top', 'bottom'),
@@ -181,12 +183,16 @@ def execute(argv=None):
             raise ValueError('--level-direction 只用于 --profile')
         if args.profile and (args.other is not None or args.same_frame):
             raise ValueError('等厚轮廓只核对一份实体报告')
-        if args.half_section or args.channel_section:
+        if args.half_section or args.channel_section or args.keyseat_section:
             if args.six_views or args.other is not None or args.same_frame:
                 raise ValueError('纵向剖切只核对一份实体报告，不生成六视图')
             first = load(args.scan)
             setup_view = dict(front=args.front, up=args.up)
-            if args.channel_section:
+            if args.keyseat_section:
+                from process_keyseat_section import project
+                analysis = project(first, setup_view)
+                options = dict(section='keyseat')
+            elif args.channel_section:
                 from process_channel_section import project
                 analysis = project(first, setup_view)
                 options = dict(section='channel')

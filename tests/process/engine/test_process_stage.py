@@ -99,6 +99,17 @@ class StageTests(TestCase):
         bad = report(outer, *keyway(8.2, base=12.2))
         self.assertEqual(stage(sleeve(), 'finish', b, bad, same_frame=True)['status'], 'hold')
 
+    def test_inverted_hub_floor_or_wall_blocks_both_cut_and_following_finish(self):
+        outer = dict(bore(20.), rev=False)
+        for i in (1, 2, 3):
+            for op, radius, blank in [('slot', 8, [bore()]), ('finish', 8.2, keyway())]:
+                rows = keyway(radius)
+                rows[i]['props'] = [-v for v in rows[i]['props']]
+                result = stage(sleeve(), op, report(outer, *blank), report(outer, *rows),
+                               same_frame=True)
+                with self.subTest(face=i, op=op):
+                    self.assertEqual(result['status'], 'hold')
+
     def test_tolerance_does_not_authorize_an_unplanned_slot_recut(self):
         outer = dict(bore(20.), rev=False)
         old = report(outer, *keyway())
