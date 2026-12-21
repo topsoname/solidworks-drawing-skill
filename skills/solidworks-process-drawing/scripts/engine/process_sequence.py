@@ -25,6 +25,19 @@ def _layers(row, states, new, origins):
             origins[key] = len(states)-1 if kind in first['result'] and key in row['incoming'] else None
         index = origins.get(key)
         item = dict(layer=kind, source_state=index, inspection_verified=False)
+        if 'basis' in spec:
+            item['basis'] = spec['basis']
+        if kind == 'hardened_case':
+            samples = []
+            for seq, change in enumerate(row['changes'], 1):
+                if change['feature'] != key:
+                    continue
+                checks = change.get('case_check', {})
+                for field in ('prior_traverse', 'target_traverse'):
+                    if field in checks:
+                        samples.append(dict(step=seq, source=field, result=checks[field]))
+            if samples:
+                item['traverses'] = samples
         layers[key] = item
         if index is None:
             item['evidence'] = 'no_intermediate_scan'
