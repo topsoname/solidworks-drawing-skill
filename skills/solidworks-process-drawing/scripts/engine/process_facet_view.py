@@ -91,6 +91,19 @@ def check(expected, observed):
                 hidden_runs=sum(len(v) for (_, style), v in target.items() if style == 'hidden'))
 
 
+def _live_sources(edges, records):
+    # COM records physical endpoints to seven decimal places. Retain the
+    # reconstructed endpoints only when the recorded edge and both faces agree.
+    result = {}
+    for edge, faces in edges.items():
+        key = _edge(tuple(round(x, 7) for x in p) for p in edge)
+        require(key not in result, '复算后原生边身份不唯一')
+        result[key] = (_edge(edge), sorted(faces))
+    require({k: ids for k, (_, ids) in result.items()} ==
+            {_edge(r['ends']): sorted(r['faces']) for r in records}, '复算后原生边或相邻面改变')
+    return result
+
+
 def _record(api, view, key, scan, sources):
     from process_edges import _display, _faces, _segments
     xf = view.ModelToViewTransform.ArrayData
@@ -103,9 +116,9 @@ def _record(api, view, key, scan, sources):
         owner = _edge(api.vector(api.call(p), 7) for p in (cp.StartPoint, cp.EndPoint))
         faces = _faces(scan, scan.adj(edge))
         ids = sorted(geometry_signature([f]) for f in faces)
-        require(owner in sources and ids == sources[owner], f'{key} 原生投影边未关联原两侧面')
+        require(owner in sources and ids == sources[owner][1], f'{key} 原生投影边未关联原两侧面')
         points = [tuple(raw[i+j]*1000+delta[j] for j in range(2)) for i in (0, 3)]
-        yield owner, 'hidden' if style else 'visible', points
+        yield sources[owner][0], 'hidden' if style else 'visible', points
 
 
 def readback(api, views, proof, scan):
@@ -117,7 +130,7 @@ def readback(api, views, proof, scan):
     shape = (info, *boundaries(scan.faces, trace.get('planar_edges')))
     current = _sources(shape[1])
     require(current == spec['edges'], '复核时实际直边或相邻面改变')
-    sources = {_edge(row['edge_mm']): row['faces'] for row in current}
+    sources = _live_sources(shape[1], trace['planar_edges'])
     basis = frames(proof['fixture']['setup_view'])
     result = {}
     for key, view in views.items():

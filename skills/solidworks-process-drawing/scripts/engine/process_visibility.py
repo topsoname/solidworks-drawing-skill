@@ -1,7 +1,7 @@
 """Read-only orthographic comparison of two faceted solids in one frame."""
 from itertools import combinations
 
-from process_chain import fmt, require
+from process_chain import fmt, number, require
 from process_facets import cycle, dot, normal, shell
 from process_projection import frames
 from process_material import describe
@@ -137,6 +137,17 @@ def project(report, setup, other=None, *, same_frame=False):
     result = dict(status='review_only', released=False, units='mm', sources=sources, views=views,
                   material=describe(shapes),
                   face_projection=analyze(other if other is not None else report, shapes[-1], axes))
+    corrections = []
+    for i, (_, edges, _) in enumerate(shapes):
+        records = (report, other)[i]['planar_edges']
+        captured = {tuple(map(number, p)) for row in records for p in row['ends']}
+        for p in sorted({p for edge in edges for p in edge} - captured):
+            raw = tuple(round(x, 7) for x in p)
+            require(raw in captured, '复算交点缺少原始读数')
+            corrections.append(dict(source_index=i, recorded_mm=list(map(fmt, raw)),
+                                    reconstructed_mm=list(map(fmt, p))))
+    if corrections:
+        result['plane_intersections'] = corrections
     if other is not None:
         result['distinguishing_views'] = [k for k, v in views.items() if v['distinguishable']]
         result['only_source_changed'] = [k for k, v in views.items()

@@ -1,5 +1,7 @@
 """Closed straight-edged solids from a single, read-only SOLIDWORKS scan."""
 from collections import Counter, defaultdict
+from fractions import Fraction
+from itertools import combinations
 from math import dist, isclose, sqrt
 
 from process_chain import fields, number, require
@@ -122,6 +124,65 @@ def _loop(edges, face):
     return tuple(points)
 
 
+def _cross(a, b):
+    return tuple(a[i-2]*b[i-1]-a[i-1]*b[i-2] for i in range(3))
+
+
+def _plane_ratio(face):
+    raw = face['props']
+    scale = max(map(abs, raw))
+    if not scale:
+        return
+    unit = [x/scale for x in raw]
+    exact = tuple(Fraction(x).limit_denominator(10000) for x in unit)
+    if all(bool(x) == bool(y) and abs(float(x)-y) < 1e-13 for x, y in zip(exact, unit)):
+        return exact
+
+
+def _intersection_point(planes):
+    for (a, d), (b, e), (c, f) in combinations(planes, 3):
+        u, v, w = _cross(b, c), _cross(c, a), _cross(a, b)
+        det = dot(a, u)
+        if abs(det) < Fraction(1, 1000):
+            continue
+        p = tuple((d*x+e*y+f*z)/det for x, y, z in zip(u, v, w))
+        if all(dot(n, p) == offset for n, offset in planes):
+            return p
+        return
+
+
+def _reconstruct(loops, specs):
+    """Recover an isolated rounded vertex from independent planes, never from proximity."""
+    incident = defaultdict(list)
+    candidates = set()
+    for key, loop in loops.items():
+        n = _plane_ratio(specs[key])
+        offsets = Counter(dot(n, p) for p in loop) if n else {}
+        for p in loop:
+            incident[p].append(key)
+            if len(offsets) == 2 and offsets[dot(n, p)] == 1:
+                candidates.add(p)
+    result = {}
+    for p in candidates:
+        if any(round(x, 7) != x for x in p):
+            continue
+        planes = []
+        for key in incident[p]:
+            n = _plane_ratio(specs[key])
+            # Each incident face needs at least two other independent readings.
+            if n is None or any(q in candidates and q != p for q in loops[key]):
+                break
+            offsets = {dot(n, q) for q in loops[key] if q != p}
+            if len(offsets) != 1:
+                break
+            planes.append((n, offsets.pop()))
+        else:
+            pt = _intersection_point(planes)
+            if pt and pt != p and all(abs(x-y) < Fraction(1, 20000000) for x, y in zip(pt, p)):
+                result[p] = pt
+    return result
+
+
 def shell(report):
     """Check the source, incidence, metric data and winding before projection."""
     info, _, _ = _read(report)
@@ -170,6 +231,15 @@ def boundaries(faces, rows):
             todo.extend(graph[p]-seen)
     require(len(seen) == len(graph) and len(graph)+len(loops) == len(edges)+2,
             '需要单连通闭合实体')
+    changes = _reconstruct(loops, specs)
+    if changes:
+        def restored(pair):
+            return tuple(sorted(changes.get(p, p) for p in pair))
+        require(len({changes.get(p, p) for p in graph}) == len(graph), '交点复算后顶点重合')
+        edges = {restored(edge): adj for edge, adj in edges.items()}
+        original = loops
+        loops = {k: _loop([restored(e) for e in sides[k]], f) for k, f in specs.items()}
+        require(all(dot(normal(v), normal(loops[k])) > 0 for k, v in original.items()), '交点复算后朝向改变')
     volume6 = sum(dot(normal(loop), loop[0]) for loop in loops.values())
     require(volume6 > 0, '外法向或实体体积无效')
     return edges, loops
