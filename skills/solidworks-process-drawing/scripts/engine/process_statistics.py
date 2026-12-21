@@ -1,8 +1,7 @@
 """Linear statistical spread with explicit correlation and one-sided sigma multiples."""
 from fractions import Fraction
-from math import isqrt
 
-from process_chain import fields, fmt, identifier, number, pair, require
+from process_chain import fields, fmt, identifier, number, pair, require, sqrt_interval
 
 
 def _positive_semidefinite(matrix):
@@ -39,18 +38,6 @@ def _correlations(names, items):
     return result
 
 
-def _root(value):
-    """Return exact square roots or enclosing decimals with at least 12 places."""
-    a, b = value.numerator, value.denominator
-    p, q = isqrt(a), isqrt(b)
-    if p*p == a and q*q == b:
-        v = Fraction(p, q)
-        return v, v
-    scale = 10**max(12, 12+(len(str(b))-len(str(a)))//2)
-    low = isqrt(a*scale**2//b)
-    return Fraction(low, scale), Fraction(low+1, scale)
-
-
 def estimate(coefficients, spec):
     """Do not infer a distribution, independence or any guaranteed manufacturing limit."""
     fields(spec, ('variables', 'half_width_sigma'), ('independent', 'correlations'))
@@ -75,7 +62,7 @@ def estimate(coefficients, spec):
     variance = sum(v*v for v in factors.values())
     variance += sum(2*r*factors[a]*factors[b] for (a, b), r in rho.items())
     require(variance >= 0, '封闭环方差不能为负')
-    lower, upper = _root(variance)
+    lower, upper = sqrt_interval(variance)
     return dict(mean=fmt(mean), variance=fmt(variance), sigma_bounds=pair((lower, upper)),
                 half_width_sigma=fmt(multiple), full_width_sigma=fmt(2*multiple),
                 relation='independent' if 'independent' in spec else 'correlations',

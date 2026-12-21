@@ -4,9 +4,8 @@ from fractions import Fraction
 from itertools import product
 from unittest import TestCase
 
-from process_chain import chain
+from process_chain import chain, sqrt_interval
 from process_route import review
-from process_statistics import _root
 from process_stage import stage
 from .test_process_turning import bar, blank, profile
 
@@ -100,7 +99,7 @@ class StatisticalTests(TestCase):
     def test_bounds_contain_true_irrational_root(self):
         for value in (Fraction(0), Fraction(2), Fraction(2, 10**42), Fraction(10**43, 3),
                       Fraction(49, 64), Fraction(1, 3)):
-            a, b = _root(value)
+            a, b = sqrt_interval(value)
             self.assertLessEqual(a*a, value)
             self.assertGreaterEqual(b*b, value)
             self.assertLessEqual(b-a, Fraction(1, 10**12))

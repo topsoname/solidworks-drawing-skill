@@ -62,7 +62,11 @@ class EntryPointTests(unittest.TestCase):
             if name == 'review':
                 self.assertEqual(result['status'], 'review_only')
                 row = result['operations'][-1]
-                if row['id'] == 'T':
+                if row['id'] == 'M':
+                    slab = row['fixture']['slab']
+                    self.assertEqual(slab['obstacles']['jaw']['gap'], ['2.98', '4.02'])
+                    self.assertEqual(slab['radial_depth'], ['1.97', '2.03'])
+                elif row['id'] == 'T':
                     self.assertEqual(row['profile'], 'bar')
                     self.assertEqual(row['distances'][0]['size'], ['18.92', '19.08'])
                     self.assertEqual(row['outgoing']['s']['ends'], ['A', 'C'])
@@ -84,7 +88,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review', 'review', 'review', 'chain', 'chain', 'repair', 'shims'])
+        self.assertCountEqual(covered, ['review']*4 + ['chain']*2 + ['repair', 'shims'])
         self.assertFalse(self.home.exists())
 
     def test_duplicate_keys_and_non_finite_data_fail_closed(self):

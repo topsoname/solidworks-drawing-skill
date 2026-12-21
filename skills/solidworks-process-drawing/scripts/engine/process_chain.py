@@ -1,7 +1,7 @@
 """Exact signed worst-case chains for independent closed ranges in one direction (mm)."""
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
-from math import ceil, floor
+from math import ceil, floor, isqrt
 
 
 def require(condition, why):
@@ -61,6 +61,19 @@ def bounds(values, positive=False):
 
 def pair(limits):
     return [fmt(x) for x in limits]
+
+
+def sqrt_interval(value):
+    """Return exact square roots or enclosing decimals with at least 12 places."""
+    require(value >= 0, '负数不能求实平方根')
+    a, b = value.numerator, value.denominator
+    p, q = isqrt(a), isqrt(b)
+    if p*p == a and q*q == b:
+        v = Fraction(p, q)
+        return v, v
+    scale = 10**max(12, 12+(len(str(b))-len(str(a)))//2)
+    low = isqrt(a*scale**2//b)
+    return Fraction(low, scale), Fraction(low+1, scale)
 
 
 def spread(coefficients, ranges):

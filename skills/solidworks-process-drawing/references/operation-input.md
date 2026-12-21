@@ -49,6 +49,33 @@
 
 已用 `planes`、`from` 和 `size` 明确相对的平面时，每次去料后都检查盲底孔、局部牙深、沉孔的深度上限是否小于本序壁厚下限。没有可靠的壁厚时标出 `wall_unknown`。若盲孔另有最小剩余壁厚要求，可在该层指定正数 `min_web`（mm），此时缺少壁厚依据会暂停。
 
+### 长方体整面周铣
+
+```json
+{
+  "units":"mm",
+  "planes":{"base":"-Z","top":"+Z","stop":"-X","jaw":"+Y"},
+  "stock":{"base":{"kind":"plane"},"stop":{"kind":"plane"},"jaw":{"kind":"plane"},
+           "top":{"kind":"plane","from":"base","size":[29.99,30.01]}},
+  "operations":[{
+    "id":"M","locate":["base","stop"],"clamp":["jaw"],"inspect_from":["base"],
+    "steps":[{"method":"face","feature":"top","from":"base","size":[27.98,28.02]}],
+    "setup_view":{"front":"-Y","up":"+Z"},"highlight":"red_thick",
+    "slab":{
+      "feed":"+X","cutter_diameter":[63.98,64.02],"cutter_width":[59.98,60.02],
+      "max_center_offset":0.2,"obstacles":{"stop":[16,17],"jaw":[24,25]},
+      "min_gap":2,"overtravel":"equal_entry","table_feed":[480,480]
+    }
+  }]
+}
+```
+
+- `slab` 用于圆柱周铣刀一刀覆盖无孔、无槽长方体的一个完整平面。只允许一个 `face` 工步。把实际工件进给方向记作 `feed`，沿工件坐标轴，与铣面平行。外径和刀宽使用实际极限。`max_center_offset` 是横向对中误差的绝对上限。
+- 所有高度从铣面正对的支承面量起。`obstacles` 逐项列出可能进入扫掠区的装夹件最高点范围，包括除支承面外的定位、夹紧件和其他障碍。按铣后高度下限减去障碍上限，须严格为正且达到 `min_gap`。例中压爪处最小间隙为 2.98 mm。未覆盖刀轴、刀柄、夹具刚度和机床行程，需另行检查。
+- `stage` 复核两次模型的六面法向、范围、面积和保留边界。按实际进给方向重算横向宽度，扣去对中偏差后两侧都须覆盖。切深 a 不大于刀具半径时，几何切入距离为 √[a(D−a)]，D 为刀径。首尾坐标表示工件上沿进给正向排列的两个端面站位。
+- `to_far_tangent` 表示从开始切入到远端相切的长度。超越量 `overtravel` 可给独立上下限，明确与切入等长时用 `equal_entry`。给出超越量才记录 `total_travel`。另给工作台进给速度 `table_feed`（mm/min）后，按恒速估计 `feed_seconds`，不包括准备、空回和加减速时间。
+- `views` 从能看清厚度及进给全长的视图读回铣面、支承面及对应的两条真实模型边。检查图上板厚、长度和进给两端，记录在 `milled_section`。选择 `red_thick` 时仅突出铣面正视图四条外边和纵向图近侧上缘，底面仍保持原样。未指定颜色也要校核。换向后重新辨认近侧。
+
 ### 实心阶梯轴
 
 下面的实心棒料分支只处理一根沿 X、Y 或 Z 的同轴直圆棒、完整圆柱、垂直端面和直角轴肩。轴向位置按坐标递增排列，`xy` 依 XYZ 顺序去掉轴向坐标。`ends` 给低端和高端的名称，此路线不再填 `planes`。该例中 `s` 的夹紧区须在保留段，实际长度、刀具与夹爪干涉另核。

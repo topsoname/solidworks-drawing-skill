@@ -408,7 +408,10 @@ def stage(route, stage_id, before, after, *, same_frame):
                 obj = row['outgoing'][obj['bore']]
             if obj['kind'] == 'hole':
                 view_from[key] = planes[obj['entry']]
-        if 'highlight' in row:
+        if 'slab' in row['fixture']:
+            from process_milling import bind
+            result.update(bind(row, before, after, delta))
+        elif 'highlight' in row:
             from process_edges import edge_plan
             result['edge_plan'] = edge_plan(row, result['outgoing'], view_from, delta['after']['envelope'])
         if any('indexing' in g for g in groups):

@@ -373,7 +373,7 @@ def _check_chain(spec, before, after):
 def _operation(before, op, planes):
     _depths(before, planes)
     fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors',
-           'setup_view', 'highlight', 'shaft_view'))
+           'setup_view', 'highlight', 'shaft_view', 'slab'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
@@ -413,6 +413,9 @@ def _operation(before, op, planes):
             methods.append(method)
         except ValueError as exc:
             raise ValueError(f'工步 {i} · {exc}') from exc
+    if 'slab' in op:
+        from process_milling import plan
+        fixture['slab'] = plan(op['slab'], changes, planes, locate, clamp)
     if 'location_errors' in op:
         from process_location import check
         fixture['location_errors'] = check(op['location_errors'], before, locate, controls, planes,
@@ -436,7 +439,7 @@ def _operation(before, op, planes):
         require(op['highlight'] == 'red_thick', '加工边显示方式无效')
         require('shaft_view' in display or not any('shaft' in state[k] for k in controls),
                 '突出轴键槽须指定外圆端视图')
-        require(all(state[k]['kind'] in ('hole', 'keyseat') or
+        require('slab' in fixture or all(state[k]['kind'] in ('hole', 'keyseat') or
                     state[k]['kind'] == 'shaft' and 'shaft_view' in display for k in controls),
                 '本序含未支持的加工轮廓，请单独复核')
         display['highlight'] = op['highlight']

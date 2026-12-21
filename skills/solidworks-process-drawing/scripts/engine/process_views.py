@@ -47,7 +47,7 @@ def _solid_turning(measured, normal):
             and sum('normal' in row for row in measured.values()) == len(journals)+1)
 
 
-def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None):
+def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None, slab=None):
     """Add first-angle projections for current entry faces hidden from the default three."""
     require(len(span) == 3 and all(isfinite(x) and x > 0 for x in span), '模型范围无效')
     axes = frames(setup)
@@ -74,7 +74,8 @@ def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None)
         if len(required) == 1:
             role = next(iter(required))
             if role in ('R', 'L', 'U', 'D') and (
-                    _straight_sleeve(measured, axes[role][2])
+                    (slab and axes['F'][2][1] == slab['across'] and axes[role][2] == slab['normal'])
+                    or _straight_sleeve(measured, axes[role][2])
                     or _solid_turning(measured, axes[role][2])):
                 if role in ('R', 'L'):
                     vertical = ['F']
@@ -169,22 +170,13 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
         xy = api.project(xf, center)[:2]
         ensure(all(abs(a-b) < .02 for a, b in zip(xy, plan['centers'][k])),
                f'{k} 装夹后的投影对齐位置不符')
-    if any(k in proof for k in ('edge_plan', 'index_edges', 'profile_edges')) or plan['depth_targets']:
+    if any(k in proof for k in ('edge_plan', 'index_edges', 'profile_edges', 'plate_references')) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view
-        side = profile_view(proof, plan['basis'])
-        marks, ends, groups, lengths, lines = readback(
-            api, views, proof, plan['feature_views'], plan['depth_targets'], side)
-        if side:
-            result[side]['journal_lengths'] = lengths
-            if lines:
-                result[side]['machined_outlines'] = lines
-        for group in groups:
-            result[group['view']].setdefault('indexed_patterns', []).append(group)
-        for mark in marks:
-            result[mark['view']].setdefault('machined_edges', []).append(mark)
-        for item in ends:
-            result[item['view']].setdefault('depth_edges', []).append(item)
+        side = proof.get('plate_profile') or profile_view(proof, plan['basis'])
+        records = readback(api, views, proof, plan['feature_views'], plan['depth_targets'], side)
+        for key, checks in records.items():
+            result[key].update(checks)
     return result
 
 
@@ -222,7 +214,7 @@ def build(api, req):
                    == proof['geometry']['after']['opening_signature'], '原生孔口与本序读回不一致')
             setup = proof['fixture'].get('setup_view')
             plan = view_plan(scan.span, proof['view_from'], setup, proof['outgoing'],
-                             proof.get('depth_views'))
+                             proof.get('depth_views'), proof.get('slab'))
             keys = plan['model_views']
             native = dict(denominator=plan['denominator'],
                           centers={key: plan['centers'][k] for k, key in keys.items()})
@@ -238,7 +230,7 @@ def build(api, req):
                 api.prepare_proof(doc)
                 from process_turning_view import profile_view
                 apply(api, doc, views, scan, proof, plan['feature_views'],
-                      profile_view(proof, plan['basis']))
+                      proof.get('plate_profile') or profile_view(proof, plan['basis']))
             names = {k: v.GetName2 for k, v in views.items()}
             first = _readback(api, doc, part, scan.config, names, title, plan, center, proof)
             err, warn = api.v(), api.v()
