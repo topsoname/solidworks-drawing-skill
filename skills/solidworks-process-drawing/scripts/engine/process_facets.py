@@ -5,6 +5,8 @@ from itertools import combinations
 from math import dist, isclose, sqrt
 
 from process_chain import fields, number, require
+from process_contours import cycle, region_of, rings, vertices
+from process_screen import _covers, _split
 from process_compare import EPS, _read, _vector, geometry_signature
 
 
@@ -91,46 +93,103 @@ def _edges(body, api, scan, lookup, records):
     return sorted(rows, key=lambda r: r['ends'])
 
 
-def cycle(points):
-    return zip(points, points[1:]+points[:1])
-
-
 def dot(a, b):
     return sum(x*y for x, y in zip(a, b))
 
 
 def normal(points):
-    # Twice the oriented area vector. Valid for a simple concave loop too.
+    # Twice the oriented area vector. Inner contours have opposite winding.
     return tuple(sum(a[i]*b[j]-a[j]*b[i] for a, b in cycle(points))
                  for i, j in ((1, 2), (2, 0), (0, 1)))
 
 
-def _loop(edges, face):
+def _cycles(edges):
     neighbors = defaultdict(set)
     for a, b in edges:
         neighbors[a].add(b)
         neighbors[b].add(a)
-    require(len(edges) >= 3 and all(len(v) == 2 for v in neighbors.values()), '平面边界有开口或分叉')
-    points = [min(neighbors)]
-    nxt = min(neighbors[points[0]])
-    while nxt != points[0]:
-        require(len(points) < len(edges), '平面边界未闭合')
-        points.append(nxt)
-        nxt, = neighbors[nxt] - {points[-2]}
-    require(len(points) == len(edges), '暂只接受每面一条闭环的实体')
-    n = normal(points)
+    require(len(edges) >= 3 and all(len(v) == 2 for v in neighbors.values())
+            and len(edges) == len(neighbors), '平面边界有开口、重边或分叉')
+    unvisited = set(neighbors)
+    while unvisited:
+        first = min(unvisited)
+        points = [first]
+        unvisited.remove(first)
+        nxt = min(neighbors[first])
+        while nxt != first:
+            require(nxt in unvisited, '平面边界未闭合')
+            points.append(nxt)
+            unvisited.remove(nxt)
+            nxt, = neighbors[nxt] - {points[-2]}
+        yield tuple(points)
+
+
+def _nested(rims, axis):
+    """The largest ring must enclose all others. No touches, islands or crossings."""
+    contours = [tuple(p[:axis]+p[axis+1:] for p in ring) for ring in rims]
+    segments = [tuple(sorted(edge)) for contour in contours for edge in cycle(contour)]
+    require(len({p for contour in contours for p in contour}) == len(segments)
+            and all(len(points) == 2 for points in _split(segments).values()),
+            '同一实面轮廓交叉、回折或相切')
+    outer, *holes = contours
+    for i, hole in enumerate(holes):
+        require(_covers(hole[0], outer) and not any(_covers(hole[0], other)
+                for j, other in enumerate(holes) if j != i), '平面内环越界或互相嵌套')
+
+
+def _loop(edges, face):
+    # Use an axis on which an area projects without collapsing. Normalize
+    # winding on the original points, before any rounded vertex is recovered.
+    outward = face['props']
+    axis = max(range(3), key=lambda j: abs(outward[j]))
+    rims = sorted(_cycles(edges), key=lambda r: -abs(normal(r)[axis]))
+    _nested(rims, axis)
+    ordered = []
+    for i, ring in enumerate(rims):
+        side = dot(normal(ring), outward)
+        require(side != 0, '实面轮廓面积为零或朝向不明')
+        ordered.append(ring if (side > 0) == (i == 0) else ring[::-1])
+    region = region_of(ordered)
+    n = normal(region)
     size = sqrt(dot(n, n))
     _, area, box = face['code']
     require(size > 0 and isclose(size/2, area, rel_tol=1e-7, abs_tol=.00003), '边界面积与实面不符')
-    require(all(abs(dot(n, p)-dot(n, points[0])) <= size*1e-6 for p in points),
+    require(all(abs(dot(n, p)-dot(n, ordered[0][0])) <= size*1e-6 for p in vertices(region)),
             '边端点不共面')
-    require(all(box[i]-EPS <= p[i] <= box[i+3]+EPS for p in points for i in range(3)),
+    require(all(box[i]-EPS <= p[i] <= box[i+3]+EPS for p in vertices(region) for i in range(3)),
             '边端点离开相邻实面范围')
-    if dot(n, face['props']) < 0:
-        points.reverse()
-        n = tuple(-x for x in n)
-    require(dist(tuple(x/size for x in n), face['props']) < 1e-6, '实面方向与轮廓法向不符')
-    return tuple(points)
+    require(dist(tuple(x/size for x in n), outward) < 1e-6, '实面方向与轮廓法向不符')
+    return region
+
+
+def _connected(graph):
+    seen = set()
+    todo = [min(graph)]
+    while todo:
+        p = todo.pop()
+        if p not in seen:
+            seen.add(p)
+            todo.extend(graph[p]-seen)
+    return len(seen) == len(graph)
+
+
+def _manifold(edges, loops):
+    # Each vertex must have a single fan of incident faces. Two closed fans
+    # that merely touch at one vertex do not form a machinable solid.
+    links = defaultdict(lambda: defaultdict(set))
+    adjacent = defaultdict(set)
+    for edge, (a, b) in edges.items():
+        adjacent[a].add(b)
+        adjacent[b].add(a)
+        for p in edge:
+            links[p][a].add(b)
+            links[p][b].add(a)
+    require(all(_connected(link) for link in links.values()), '实体顶点的相邻面不连通')
+    # A perforated face contributes 1 minus the number of inner rings.
+    chi = len(links)-len(edges)+sum(2-len(rings(face)) for face in loops.values())
+    # The rims of a window are connected through the faces, not through
+    # extra model edges. Test connectivity in the face adjacency graph.
+    require(_connected(adjacent) and chi <= 2 and chi % 2 == 0, '需要单一连通闭合实体')
 
 
 def _cross(a, b):
@@ -166,8 +225,8 @@ def _reconstruct(loops, specs):
     candidates = set()
     for key, loop in loops.items():
         n = _plane_ratio(specs[key])
-        offsets = Counter(dot(n, p) for p in loop) if n else {}
-        for p in loop:
+        offsets = Counter(dot(n, p) for p in vertices(loop)) if n else {}
+        for p in vertices(loop):
             incident[p].append(key)
             if len(offsets) == 2 and offsets[dot(n, p)] == 1:
                 candidates.add(p)
@@ -179,9 +238,9 @@ def _reconstruct(loops, specs):
         for key in incident[p]:
             n = _plane_ratio(specs[key])
             # Each incident face needs at least two other independent readings.
-            if n is None or any(q in candidates and q != p for q in loops[key]):
+            if n is None or any(q in candidates and q != p for q in vertices(loops[key])):
                 break
-            offsets = {dot(n, q) for q in loops[key] if q != p}
+            offsets = {dot(n, q) for q in vertices(loops[key]) if q != p}
             if len(offsets) != 1:
                 break
             planes.append((n, offsets.pop()))
@@ -210,7 +269,6 @@ def boundaries(faces, rows):
     specs = {lookup[f['j']]: f for f in faces}
     sides = defaultdict(list)
     edges = {}
-    graph = defaultdict(set)
     for item in rows:
         fields(item, ('ends', 'length_mm', 'faces'), ('intersection',))
         pair, adj = item['ends'], item['faces']
@@ -222,8 +280,6 @@ def boundaries(faces, rows):
                 and isclose(dist(a, b), float(item['length_mm']), abs_tol=1e-6), '实体边重复或弦长不符')
         if 'intersection' in item:
             _intersection(sorted(pair), [specs[k] for k in adj], item['intersection'])
-        graph[a].add(b)
-        graph[b].add(a)
         edges[a, b] = tuple(sorted(adj))
         for key in adj:
             sides[key].append((a, b))
@@ -231,24 +287,17 @@ def boundaries(faces, rows):
     directions = Counter(e for loop in loops.values() for e in cycle(loop))
     require(all(directions[a, b] == directions[b, a] == 1 for a, b in edges),
             '共边两侧面朝向不一致')
-    seen = set()
-    todo = [min(graph)]
-    while todo:
-        p = todo.pop()
-        if p not in seen:
-            seen.add(p)
-            todo.extend(graph[p]-seen)
-    require(len(seen) == len(graph) and len(graph)+len(loops) == len(edges)+2,
-            '需要单连通闭合实体')
+    _manifold(edges, loops)
     changes = _reconstruct(loops, specs)
     if changes:
         def restored(pair):
             return tuple(sorted(changes.get(p, p) for p in pair))
-        require(len({changes.get(p, p) for p in graph}) == len(graph), '交点复算后顶点重合')
+        points = {p for edge in edges for p in edge}
+        require(len({changes.get(p, p) for p in points}) == len(points), '交点复算后顶点重合')
         edges = {restored(edge): adj for edge, adj in edges.items()}
         original = loops
         loops = {k: _loop([restored(e) for e in sides[k]], f) for k, f in specs.items()}
         require(all(dot(normal(v), normal(loops[k])) > 0 for k, v in original.items()), '交点复算后朝向改变')
-    volume6 = sum(dot(normal(loop), loop[0]) for loop in loops.values())
+    volume6 = sum(dot(normal(loop), rings(loop)[0][0]) for loop in loops.values())
     require(volume6 > 0, '外法向或实体体积无效')
     return edges, loops

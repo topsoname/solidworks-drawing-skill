@@ -3,6 +3,7 @@ from fractions import Fraction
 
 from process_chain import fmt, pair, require, sqrt_interval
 from process_compare import geometry_signature
+from process_contours import rings
 from process_facets import dot
 from process_material import _surface
 from process_projection import vector
@@ -25,9 +26,8 @@ def _coordinate(p, v):
     return pair((-hi, -lo) if value < 0 else (lo, hi))
 
 
-def _outline(loop, right, up):
-    origin = min(loop)
-    i = loop.index(origin)
+def _outline(loop, right, up, origin):
+    i = loop.index(min(loop))
     points = []
     for p in loop[i:]+loop[:i]:
         relative = tuple(x-y for x, y in zip(p, origin))
@@ -71,8 +71,12 @@ def _face(name, surfaces, axes, observed, rays=None):
     fraction = Fraction(canonical['visible_fraction'])
     canonical.update(area_mm2=pair(sqrt_interval(area2)),
                      visible_area_mm2=pair(sqrt_interval(area2*fraction**2)))
+    outer, *inner = rings(loop)
+    origin = min(outer)
     canonical.update(eye_ratio=_direction(n), right_ratio=_direction(right),
-                     up_ratio=_direction(up), face_outline=_outline(loop, right, up))
+                     up_ratio=_direction(up), face_outline=_outline(outer, right, up, origin))
+    if inner:
+        canonical['inner_outlines'] = [_outline(r, right, up, origin) for r in inner]
     return dict(kind=kind, normal_ratio=_direction(n), offset_mm=fmt(offset), edge_on=edge_on,
                 facing=facing, normal_view=canonical,
                 largest_clear_views=[k for k, a in clear.items() if a == max(clear.values())])

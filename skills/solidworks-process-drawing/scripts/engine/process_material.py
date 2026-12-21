@@ -3,7 +3,8 @@ from collections import defaultdict
 from fractions import Fraction
 
 from process_chain import fmt, pair, require, sqrt_interval
-from process_facets import cycle, dot, normal
+from process_facets import dot, normal
+from process_contours import cycle, rings, vertices
 
 
 def _det(a, b, p):
@@ -17,11 +18,12 @@ def _fan(loop):
 
 def _triangles(loop, axis):
     # Signed fans cover a concave footprint once and cancel outside it.
-    poly = [(p[(axis+1) % 3], p[(axis+2) % 3]) for p in loop]
-    for a, b, c in _fan(poly):
-        d = _det(a, b, c)
-        if d:
-            yield (1, (a, b, c)) if d > 0 else (-1, (a, c, b))
+    for contour in rings(loop):
+        poly = [(p[(axis+1) % 3], p[(axis+2) % 3]) for p in contour]
+        for a, b, c in _fan(poly):
+            d = _det(a, b, c)
+            if d:
+                yield (1, (a, b, c)) if d > 0 else (-1, (a, c, b))
 
 
 def _trim(poly, evaluate):
@@ -78,8 +80,8 @@ def _surface(loop):
     axis = max(range(3), key=lambda k: abs(n[k]))
     area2 = abs(n[axis])
     direction = tuple(x/area2 for x in n)
-    offset = dot(direction, loop[0])
-    require(all(dot(direction, p) == offset for p in loop),
+    offset = dot(direction, rings(loop)[0][0])
+    require(all(dot(direction, p) == offset for p in vertices(loop)),
             '读回顶点在记录精度下不严格共面，暂不判定材料差异')
     return (direction, offset), axis, area2, loop
 
@@ -148,7 +150,8 @@ def describe(shapes):
         # Prefer the axis with the fewest pairs of projected triangles.
         def cost(axis):
             def count(s):
-                return sum(len(loop)-2 for (n, _), _, _, loop in s.values() if n[axis])
+                return sum(len(ring)-2 for (n, _), _, _, loop in s.values() if n[axis]
+                           for ring in rings(loop))
             return count(a)*count(b)
         shared = _overlap(a, b, min(range(3), key=cost))
         require(0 <= shared <= min(volumes), '实体共有体积越界')

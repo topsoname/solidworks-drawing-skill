@@ -1,5 +1,6 @@
 """Read-only orthographic comparison of two faceted solids in one frame."""
 from process_chain import fmt, number, require
+from process_contours import rings, transform
 from process_facets import dot, normal, shell
 from process_screen import _covers, _split, _sub
 from process_projection import frames
@@ -16,10 +17,10 @@ def _projected(shape, basis):
         if a[:2] != b[:2]:
             lines.append(((a[:2], b[:2]), a[2], b[2], edge, adj))
     for key, loop in loops.items():
-        points = tuple(_project(p, basis) for p in loop)
+        points = transform(loop, lambda p: _project(p, basis))
         n = normal(points)
         if n[2]:
-            planes[key] = n, dot(n, points[0]), tuple(p[:2] for p in points)
+            planes[key] = n, dot(n, rings(points)[0][0]), transform(points, lambda p: p[:2])
     return lines, planes
 
 

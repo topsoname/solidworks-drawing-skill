@@ -3,7 +3,8 @@ from collections import defaultdict
 from fractions import Fraction
 
 from process_chain import fmt, require
-from process_facets import cycle, dot
+from process_contours import cycle, transform, vertices
+from process_facets import dot
 from process_material import _det, _fan, _height, _integral6, _volume
 from process_projection import vector
 from process_screen import _split
@@ -42,7 +43,7 @@ def _planes(surfaces, axis, eye):
             continue
         planes[key] = -n[i]/forward, -n[j]/forward, offset/forward
         areas[key] = scale*forward/2
-        boundary = [(p[i]-p[axis]*eye[i], p[j]-p[axis]*eye[j]) for p in loop]
+        boundary = transform(loop, lambda p: (p[i]-p[axis]*eye[i], p[j]-p[axis]*eye[j]))
         for a, b in cycle(boundary):
             require(a != b, '投影实面有退化边')
             if a[0] != b[0]:
@@ -131,7 +132,7 @@ class RayMap:
         # A supporting plane has no solid in its outward half-space. Avoid
         # constructing a separate auxiliary arrangement for each convex facet.
         if normal == eye and sum(bool(a) for a in eye) > 1 and all(
-                dot(normal, p) <= offset for _, _, _, loop in self.surfaces.values() for p in loop):
+                dot(normal, p) <= offset for _, _, _, loop in self.surfaces.values() for p in vertices(loop)):
             return dict(unobstructed=True, blocked_by={}, frontmost_by={}, visible_fraction='1')
         return self._cast(eye)[0][name]
 

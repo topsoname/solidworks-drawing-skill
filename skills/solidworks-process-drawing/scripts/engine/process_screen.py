@@ -1,7 +1,7 @@
 """Exact 2D line intersections and closed polygon containment on the image plane."""
 from itertools import combinations
 
-from process_facets import cycle
+from process_contours import cycle
 
 
 def _sub(q, p):

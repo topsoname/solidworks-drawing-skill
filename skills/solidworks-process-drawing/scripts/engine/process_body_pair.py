@@ -4,6 +4,7 @@ from fractions import Fraction
 
 from process_chain import fmt, pair, require, sqrt_interval
 from process_compare import _read
+from process_contours import region_of, rings, transform
 from process_edge_projection import coords, _length
 from process_facets import _cross, _faces, boundaries, cycle, dot
 from process_material import _coverage, _surface, describe
@@ -83,7 +84,7 @@ def _contacts(edges, surfaces, points, spans):
     for (n, d), axis, _, loop in surfaces.values():
         def project(p):
             return p[:axis]+p[axis+1:]
-        contour = tuple(map(project, loop))
+        contour = transform(loop, project)
         rim = [tuple(sorted(e)) for e in cycle(contour)]
         for a, b in edges:
             da, db = dot(n, a)-d, dot(n, b)-d
@@ -130,7 +131,8 @@ def contact(shapes):
     require(counts['common_mm3'] == '0', '两实体有体积重叠，先核实材料干涉')
     first, second = shapes
     a, b = [{k: _surface(loop) for k, loop in loops.items()} for _, _, loops in shapes]
-    opposite = {k: _surface(loop[::-1]) for k, loop in second[2].items()}
+    opposite = {k: _surface(region_of(r[::-1] for r in rings(loop)))
+                for k, loop in second[2].items()}
     patches = []
     for ka, row in _coverage(a, opposite).items():
         (n, _), _, area, _ = a[ka]
