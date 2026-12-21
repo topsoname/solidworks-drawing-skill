@@ -121,7 +121,7 @@ class Bar:
         for item in items:
             fields(item, ('from', 'to'), ('target', 'statistics'))
             a, b = identifier(item['from']), identifier(item['to'])
-            result = self.dimension(a, b)
+            result = dict(self.dimension(a, b), origin=a, to=b)
             if 'target' in item:
                 x, y = bounds(item['target'], True)
                 lo, hi = bounds(result['size'])

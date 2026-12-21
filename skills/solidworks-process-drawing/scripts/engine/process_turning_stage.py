@@ -183,6 +183,8 @@ def verify(row, before, after, same_frame):
     for key in ('profile', 'changes', 'control', 'context_only', 'fixture', 'distances',
                 'locate', 'clamp', 'inspect_from'):
         result[key] = row[key]
+    from process_axial import measure
+    result['axial_paths'] = measure(row, new)
     result['profile_edges'] = [
         dict(_rim(k, face, new[k], '-+'[j]+new[k]['axis'], j), feature=k)
         for k, obj in row['outgoing'].items() if obj['kind'] == 'journal'

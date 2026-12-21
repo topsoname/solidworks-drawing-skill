@@ -32,6 +32,7 @@
 | 翻面后坐标镜像，或把逐孔增量当作共起点坐标 | 先以已有轴线定向，按进刀侧建立两向坐标。核实原生圆心与纸面投影，换向单列 | [转动中心与变换顺序](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/computer-integrated-manufacturing/3/) · [增量定位图](https://gateforumonline.com/wp-content/uploads/2021/09/ME-GATE-2015-Set-3.pdf#page=12) · [THK 轴向间隙](https://www.thk.com/us/en/products/ball_screw/selection/0012/) |
 | 只核直径，忽略两序轴心偏移，或把纠偏后的孔当作新孔 | 对已给镗孔纠偏目标的单层直通孔独立核对两侧实体。按实测半径差与合成偏心算最薄和最厚侧余量。铰削不自动承担移心 | [佛罗里达大学加工要点](https://web.mae.ufl.edu/designlab/DFMA%20Tips/DFMA%20Tips.htm) · [加州大学河滨分校铣床手册](https://www.me.ucr.edu/sites/default/files/2019-05/UCR-ME-SOP-Manual%20Milling%20Machines-v5.pdf#page=12) |
 | 把球顶差当作球心差，或把进刀面当成唯一检验面 | 两球异径时分别换算球心。以同一检验面建立有向读数，核实两侧接点、整段孔壁和孔径范围。模型推算和输入检验读数分开 | [双球测孔图](https://gate2024.iisc.ac.in/wp-content/uploads/2014/me_2014.pdf#page=57) · [反算直径](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/metrology-and-inspection/6/) · [正算跨球高度](https://www.qualifygate.com/gate-previous-years-papers/me/manufacturing-engineering/metrology-and-inspection/5/) |
+| 翻面后只比较轴向长度，将复核项当成本道新增的控制尺寸 | 每次以本序的原生圆边重取起点和终点。核对纸面方向和大小，同一对面只登记一段跨度。原资料中的夹持段、预孔和局部公差差异须单独判断 | 周家领[数控车复赛题与三道工序图](https://www.msvtc.edu.cn/__local/6/7C/1E/0806E918654F223E8340EAFADFF_6933C2C8_860B8C.pdf?e=.pdf#page=160) |
 
 ## 如何复核改动
 

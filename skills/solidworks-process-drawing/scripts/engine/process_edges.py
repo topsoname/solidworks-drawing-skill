@@ -325,7 +325,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     if profile_role and 'profile_edges' in proof:
         matrix = matrices[profile_role]
         axial = lengths(proof, profile_role, matrix, profile)
+        from process_axial import on_paper as axial_readback
         result[profile_role]['journal_lengths'] = axial
+        result[profile_role]['axial_paths'] = axial_readback(proof, profile_role, matrix, axial)
         contours = process_outline.verify(outlines, lines, axial, matrix[12])
         if contours:
             result[profile_role]['machined_outlines'] = contours
