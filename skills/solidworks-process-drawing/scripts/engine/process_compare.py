@@ -95,13 +95,17 @@ def _slot(wall, box, planes):
                            for p in walls) == 1
                        for x, normal in ((floor[across], 1), (floor[across+3], -1))):
                 continue
+            # Derive both tangent readings from the same two ordinates.
+            # A diameter kept to eight places can yield a ninth at its radius.
+            # Extra digits preserve the identity, not extra scan precision.
+            ordinate = round(abs(base), 8)
             candidate = dict(direction=('+' if base > 0 else '-')+AXES[depth],
-                             width=round(width, 6), axis_to_floor=round(abs(base), 6))
+                             width=round(width, 6), axis_to_floor=ordinate)
             if outside:
-                candidate.update(depth=round(radius-abs(base), 6),
-                                 across_shaft=round(abs(base)+radius, 6))
+                candidate.update(depth=round(radius-ordinate, 9),
+                                 across_shaft=round(ordinate+radius, 9))
             else:
-                candidate['across_bore'] = round(abs(base)+radius, 6)
+                candidate['across_bore'] = round(ordinate+radius, 9)
             candidates.append(candidate)
     return candidates[0] if len(candidates) == 1 else None
 

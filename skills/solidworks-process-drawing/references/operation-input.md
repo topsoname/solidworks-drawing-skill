@@ -346,7 +346,7 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
 - `pins` 形如 `{"round":"a","diamond":"b","relief":[1,0]}`。`relief` 为销头减窄的方向。基本输入只核对共面孔的名义让位方向。给出 `fit` 后还核对以下间隙。
 - `restraint` 含 `required` 和 `contacts`。前者从 `Tx Ty Tz Rx Ry Rz` 选本序必需限制的分量。后者按实际独立定位接触给出 `{"on":"base","at":[10,5,0],"normal":[0,0,1]}`。位置和法向采用相同工件坐标系。仅在刚体、接触保持闭合、无摩擦的理想条件下判断。重复约束提示依赖关系，不能单靠点数断定夹紧充分。浮动元件先换算等效约束，辅助支承不代替定位。
 - `chains` 按名称保存本序的尺寸链。沿用 `chain` 输入，还可用 `bind` 从本序来料或出料提取区间。例如在上述 OP10 中加入 `"chains":{"removal":{"terms":[["a",1],["b",-1]],"bind":{"a":["incoming","top","size"],"b":["outgoing","top","size"]},"target":[0.88,1.12]}}`，改动任何一侧的尺寸都会重算去料区间。方向和系数须由测量关系确定。
-- `bind` 依次给出阶段 `incoming` 或 `outgoing`、要素名、测量量。支持 `size`、`diameter`、`depth`、`thread_depth`、`counterbore_depth`、`counterbore_diameter`、`width` 和 `across_bore`。同一测量在链内复用同名。外部给定量另放入 `ranges`，禁止手填覆盖已引用的区间。不要把已由其他环推得的结果再作为独立误差相加。
+- `bind` 依次给出阶段 `incoming` 或 `outgoing`、要素名、测量量。支持 `size`、`diameter`、`depth`、`thread_depth`、`counterbore_depth`、`counterbore_diameter`、`width`、`across_bore`、`across_shaft` 和 `axis_to_floor`。同一测量在链内复用同名。外部给定量另放入 `ranges`，禁止手填覆盖已引用的区间。不要把已由其他环推得的结果再作为独立误差相加。
 
 ### 直通底孔锥镗与内锥测量
 
@@ -683,6 +683,8 @@ python process.py views route.json OP30 before.json after.json OP30.SLDPRT --sam
 
 - `states` 从 0 开始记录来料、各序模型摘要、配置和模型读回量。`operations` 用 `incoming`、`outgoing` 引用对应序号，列本序控制项和可复算的去料量。同一模型摘要和配置不能给出互相矛盾的几何证据。
 - 轴类工序在连续记录中保留各序的 `axial_paths`。设有双球检验的工序保留 `ball_gauge` 的读数反算结果和模型预测值。它们都只对应当前一道工序。
+- 轴键槽的 `depth` 读槽底至理论外圆母线，盲孔的 `depth` 读孔的有效深度。轴槽和孔槽与其圆柱在同一条链中出现时，`shared_keyseats` 记录共用的原始外径或孔径、槽底及轴偏对该链的贡献。磨前磨后的差值中，同一槽底位置可抵消，轴偏只计发生变化的部分。统计估计仍使用明确提供的统计参数。
+- 例如轴槽磨前深度减磨后深度，再减去外径变化量的一半，可核对两次测量基准的关系。轴心不变且槽底没有重切时，该值应为零。只作计算校验，不在图上重复标注。更换槽、轴或孔时不得沿用原引用。
 - `stage` 与 `sequence` 都在 `measured_chains` 中按模型量复算已绑定的尺寸链。实测环在 `readings`，未绑定的独立区间列为 `assumed`。反算时只重算其余环的合计，不凭一件的读数放宽允许极限。原有设计或工序极限继续由 `review` 核对。
 - `layers` 按工件的原始基体或热后磨前模型追踪，核对起止轴心的合成偏移。涂层剩余厚度来自直径差与偏移。有效硬化层只能用给定或反算的初值减去累计去料量，保留条件说明。缺少中间基准模型时单列。模型无法证明实际材料、硬度和层厚检验已经合格。
 - 只读核对不生成图纸，不开启 SOLIDWORKS。仍需用 `views` 对指定工序核对真实边、视图和两次复开。

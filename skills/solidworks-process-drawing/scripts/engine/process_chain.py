@@ -110,7 +110,7 @@ def inverse(k, other, target):
     return guaranteed, possible
 
 
-def chain(data):
+def chain(data, *, evaluate=spread):
     """Evaluate the closing link or solve one component to guarantee the whole target."""
     fields(data, ('terms',), ('ranges', 'target', 'solve', 'increment', 'statistics'))
     require('ranges' in data or 'statistics' in data, '缺少组成环上下限或独立的统计输入')
@@ -134,7 +134,7 @@ def chain(data):
         k = coefficients.pop(unknown)
         require(k, '待求环合并后系数为零')
     require(set(ranges) == set(coefficients), '已知量与组成环未逐一匹配')
-    lo, hi = spread(coefficients, ranges)
+    lo, hi = evaluate(coefficients, ranges)
     if 'target' in data:
         tlo, thi = bounds(data['target'])
         result['target'] = pair((tlo, thi))
@@ -154,9 +154,9 @@ def chain(data):
                 return result
             permit = (a, b)
             result['on_grid'] = pair(permit)
-        ranges[unknown] = permit
-        coefficients[unknown] = k
-        lo, hi = spread(coefficients, ranges)
+        # The solved variable is independent of the already closed terms.
+        a, b = (k*x for x in permit)
+        lo, hi = lo+min(a, b), hi+max(a, b)
     result['closed'] = pair((lo, hi))
     if 'target' in data:
         result['feasible'] = tlo <= lo and hi <= thi

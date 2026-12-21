@@ -365,7 +365,15 @@ def _check_chain(spec, before, after):
         require(tuple(link) not in seen, '同一测量量需共用一个量名')
         seen.add(tuple(link))
         values[name] = value
-    check = chain(dict(info, ranges=values))
+    from process_keyseat_chain import evaluate
+    shared = {}
+
+    def measure(coefficients, ranges):
+        return evaluate(coefficients, ranges, sources, before, after, shared)
+
+    check = chain(dict(info, ranges=values), evaluate=measure)
+    if shared:
+        check['shared_keyseats'] = shared
     check.update(bind=deepcopy(sources), bound_ranges={k: values[k] for k in sources})
     return check
 

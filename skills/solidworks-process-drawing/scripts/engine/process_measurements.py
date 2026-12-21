@@ -8,7 +8,7 @@ def _value(link, row, proof):
     if measure == 'size':
         other = proof[phase][row[phase][key]['from']]
         return abs(number(obj['coordinate'])-number(other['coordinate']))
-    if measure == 'depth':
+    if measure == 'depth' and row[phase][key]['kind'] == 'hole':
         obj = obj.get('drill_point') or obj.get('flat_bottom', {})
     elif measure.startswith('counterbore_'):
         obj = obj.get('counterbore', {})
