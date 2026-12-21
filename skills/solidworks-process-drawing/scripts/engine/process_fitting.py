@@ -119,6 +119,9 @@ def fit(data):
     if mode == 'samples':
         from process_samples import samples
         return samples(data)
+    if mode == 'sine_bar':
+        from process_sine_bar import sine_bar
+        return sine_bar(data)
     if mode == 'zone':
         from process_diameter_fit import zone
         return zone(data)
@@ -131,7 +134,7 @@ def fit(data):
     if mode == 'repair':
         fields(data, (*base, 'min_removal'), ('width', 'stock', 'max_removal'))
     else:
-        require(mode == 'shims', '只支持尺寸抽样、单个公差带、孔轴配合、冲裁刃口、单环修配或逐件选择垫片')
+        require(mode == 'shims', '只支持正弦规、尺寸抽样、单个公差带、孔轴配合、冲裁刃口、单环修配或逐件选择垫片')
         fields(data, base, ('width', 'groups'))
     coefficients, ranges = links(data)
     chosen = identifier(data['link'])

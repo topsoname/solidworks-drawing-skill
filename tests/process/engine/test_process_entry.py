@@ -212,6 +212,15 @@ class EntryPointTests(unittest.TestCase):
                 blocked = self.run_cli(name, str(f))
                 self.assertEqual(blocked.returncode, 3)
                 self.assertFalse(json.loads(blocked.stdout)['gap_checked'])
+            elif result['method'] == 'sine_bar':
+                self.assertEqual(result['height_difference_mm'], ['50', '50'])
+                self.assertTrue(result['within_height_budget'])
+                self.assertFalse(result['released'])
+                data['max_error_mm'] = .0009
+                f.write_text(json.dumps(data), encoding='utf8')
+                blocked = self.run_cli(name, str(f))
+                self.assertEqual(blocked.returncode, 3)
+                self.assertFalse(json.loads(blocked.stdout)['within_height_budget'])
             elif result['method'] == 'zone':
                 self.assertEqual(result['table']['expected_deviations_um'], ['-12.5', '12.5'])
                 self.assertTrue(result['table']['table_values_verified'])
@@ -225,7 +234,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*12 + ['chain']*2 + ['zone', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
+        self.assertCountEqual(covered, ['review']*12 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):
