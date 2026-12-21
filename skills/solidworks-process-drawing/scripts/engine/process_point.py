@@ -3,12 +3,11 @@ from fractions import Fraction
 from functools import lru_cache
 from math import ceil, floor
 
-from process_chain import bounds, fmt, number, pair, require
+from process_chain import PI_INTERVAL, bounds, fmt, number, pair, require
 
 # Enclose pi and each alternating series with rational bounds. This keeps a
 # small positive residual from appearing due to rounding a point height down.
-_PI_LO = Fraction(3141592653589793238462643383279, 10**30)
-_PI_HI = _PI_LO + Fraction(1, 10**30)
+_PI_LO, _PI_HI = PI_INTERVAL
 _SCALE = 10**9
 
 

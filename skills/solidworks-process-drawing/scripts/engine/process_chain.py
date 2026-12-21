@@ -4,6 +4,10 @@ from fractions import Fraction
 from math import ceil, floor, isqrt
 
 
+_PI_LO = Fraction(3141592653589793238462643383279, 10**30)
+PI_INTERVAL = _PI_LO, _PI_LO + Fraction(1, 10**30)
+
+
 def require(condition, why):
     if not condition:
         raise ValueError(why)

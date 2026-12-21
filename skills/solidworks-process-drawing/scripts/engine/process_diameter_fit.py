@@ -102,15 +102,25 @@ def _sample_check(data, role, work, external, target):
             elif issue == 'reported_mismatch':
                 row = report['reported']['mismatches'][0]
                 reasons.append(f'第{row["index"]}组 {row["field"]} 与原始读数不符')
+            elif issue == 'reported_limits_mismatch':
+                row = report['reported_limits']['mismatches'][0]
+                why = '上下限顺序相反' if row['reason'] == 'reversed_limits' else '数值或舍入待核'
+                reasons.append(f'原表 {row["field"]} 控制限{why}')
+            elif issue == 'zero_mean_std':
+                reasons.append('平均标准差为零，无法估算组内波动')
             elif issue == 'zero_mean_range':
                 reasons.append('平均极差为零，无法估算组内波动')
             elif issue == 'observed_fit':
                 reasons.append(report['observed_fit']['reason'])
+            elif issue == 'zone_sensitive':
+                event = report['screening'][issue][0]
+                reasons.append(f'第{event["end"]}组连续点判异接近计算边界')
             elif issue == 'zone_events':
                 event = report['screening'][issue][0]
                 reasons.append(f'第{event["end"]}组触发连续点判异，窗口{event["window"]}组')
             else:
-                label = dict(mean_signals='均值或单值越界', range_signals='极差越界',
+                label = dict(std_signals='标准差越界', std_sensitive='标准差图系数精度影响结论',
+                             mean_signals='均值或单值越界', range_signals='极差越界',
                              mean_sensitive='均值图系数取整影响结论', range_sensitive='极差表值影响结论')
                 reasons.append(f'{label[issue]}，组号 {report["screening"][issue]}')
         report['reason'] = '，'.join(reasons)
