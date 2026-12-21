@@ -46,40 +46,49 @@ def facets(doc, scan, api):
         return {}
     try:
         bodies = doc.GetBodies2(0, False) or ()
-        if len(bodies) != 1:
+        if len(bodies) not in (1, 2):
             return {}
         lookup = _faces(scan.faces)
         records = {lookup[f['j']]: f for f in scan.faces}
-        rows = []
-        for edge in api.call(bodies[0].GetEdges):
-            curve = api.call(edge.GetCurve)
-            kind = api.call(curve.Identity)
-            if kind != 3006 and (kind != 3001 or not api.call(curve.IsLine)):
-                return {}
-            p = api.call(edge.GetCurveParams3)
-            ends = sorted(api.vector(api.call(point), 7) for point in (p.StartPoint, p.EndPoint))
-            adj = sorted(lookup[j] for j in scan.adj(edge))
-            lo, hi = api.call(p.UMinValue), api.call(p.UMaxValue)
-            length = curve.GetLength3(lo, hi)*1000
-            if len(set(adj)) != 2 or len(adj) != 2 or not isclose(dist(*ends), length, abs_tol=1e-6):
-                return {}
-            row = dict(ends=ends, faces=adj, length_mm=round(length, 8))
-            if kind == 3006:
-                require(lo < hi, '平面交线参数范围无效')
-                pts = [api.vector(edge.Evaluate2(lo+(hi-lo)*i/8, 0)[:3], 8) for i in range(9)]
-                if dist(pts[-1], ends[0]) < dist(pts[0], ends[0]):
-                    pts.reverse()
-                row['intersection'] = dict(kind=kind, points=pts)
-                _intersection(ends, [records[k] for k in adj], row['intersection'])
-            rows.append(row)
-        if rows:
-            return dict(planar_edges=sorted(rows, key=lambda r: r['ends']))
+        groups = [_edges(body, api, scan, lookup, records) for body in bodies]
+        if not all(groups):
+            return {}
+        if len(groups) == 1:
+            return dict(planar_edges=groups[0])
+        return dict(planar_bodies=sorted(groups, key=lambda rows: sorted(
+            {k for row in rows for k in row['faces']})))
     except (TypeError, AttributeError, IndexError, KeyError, ValueError):
         pass
     except Exception as exc:
         if type(exc).__name__ not in ('com_error', 'COMError'):
             raise
     return {}
+
+
+def _edges(body, api, scan, lookup, records):
+    rows = []
+    for edge in api.call(body.GetEdges):
+        curve = api.call(edge.GetCurve)
+        kind = api.call(curve.Identity)
+        if kind != 3006 and (kind != 3001 or not api.call(curve.IsLine)):
+            return []
+        p = api.call(edge.GetCurveParams3)
+        ends = sorted(api.vector(api.call(point), 7) for point in (p.StartPoint, p.EndPoint))
+        adj = sorted(lookup[j] for j in scan.adj(edge))
+        lo, hi = api.call(p.UMinValue), api.call(p.UMaxValue)
+        length = curve.GetLength3(lo, hi)*1000
+        if len(set(adj)) != 2 or len(adj) != 2 or not isclose(dist(*ends), length, abs_tol=1e-6):
+            return []
+        row = dict(ends=ends, faces=adj, length_mm=round(length, 8))
+        if kind == 3006:
+            require(lo < hi, '平面交线参数范围无效')
+            pts = [api.vector(edge.Evaluate2(lo+(hi-lo)*i/8, 0)[:3], 8) for i in range(9)]
+            if dist(pts[-1], ends[0]) < dist(pts[0], ends[0]):
+                pts.reverse()
+            row['intersection'] = dict(kind=kind, points=pts)
+            _intersection(ends, [records[k] for k in adj], row['intersection'])
+        rows.append(row)
+    return sorted(rows, key=lambda r: r['ends'])
 
 
 def cycle(points):

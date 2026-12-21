@@ -101,7 +101,9 @@ def execute(argv=None):
                    help='已核实全部模型的坐标系、方向和单位一致')
     p = actions.add_parser('project', help='核对直边实体投影、共有体积和保留面，或交叉孔外口和相贯边')
     p.add_argument('scan', type=Path, metavar='SCAN.json')
-    p.add_argument('--bores', action='store_true', help='核对单件两个相贯孔的外口和侧向投影')
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--bodies', action='store_true', help='分开核实两直边实体的接触和共同投影')
+    mode.add_argument('--bores', action='store_true', help='核对单件两个相贯孔的外口和侧向投影')
     p.add_argument('--native', type=Path, metavar='MODEL.SLDPRT',
                    help='核对最后一件全平面模型的无标注原生投影，另存工作副本')
     p.add_argument('--six-views', action='store_true', help='与 --native 合用，复核所有六向投影')
@@ -174,7 +176,10 @@ def execute(argv=None):
                 raise ValueError('相贯孔投影需要单件读回')
             from process_cross import project
             return emit(project(load(args.scan), dict(front=args.front, up=args.up)))
-        from process_visibility import project
+        if args.bodies:
+            from process_body_pair import project
+        else:
+            from process_visibility import project
         other = load(args.other) if args.other is not None else None
         if args.other is not None and not isinstance(other, dict):
             raise ValueError('第二份读回无效')
@@ -185,7 +190,7 @@ def execute(argv=None):
             from process_facet_view import plan
             from process_views import binding
             target = other if other is not None else first
-            proof = plan(target, setup_view, analysis, six=args.six_views)
+            proof = plan(target, setup_view, analysis, six=args.six_views, two_bodies=args.bodies)
             spec = binding(proof['stage'], target, args.native.resolve(strict=True))
             from desktop_tasks import run_task
             path, saved = run_task('views', operation=proof, preview=True, **spec)

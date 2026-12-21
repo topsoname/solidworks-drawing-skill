@@ -6,6 +6,7 @@ from collections import defaultdict
 from fractions import Fraction
 from math import dist, isfinite
 
+from process_body_pair import bodies, outline, review, split_owners, unpack
 from process_chain import require
 from process_compare import geometry_signature
 from process_facets import boundaries, facets, shell
@@ -17,8 +18,15 @@ def _sources(edges):
     return [dict(edge_mm=_coords(edge), faces=sorted(adj)) for edge, adj in sorted(edges.items())]
 
 
-def plan(report, setup, analysis, *, six=False):
-    info, edges, _ = shell(report)
+def plan(report, setup, analysis, *, six=False, two_bodies=False):
+    if two_bodies:
+        parts = unpack(report)
+        info, edges, _ = outline(parts)
+        match = review(parts)
+        require(analysis.get('body_pairs', [])[-1:] == [match], '双实体接触数据与模型不符')
+    else:
+        info, edges, _ = shell(report)
+        require('body_pairs' not in analysis, '双实体记录不得用作单实体')
     directions = frames(setup)
     require(analysis['sources'][-1] == {name: info[name] for name in
             ('model_digest', 'config', 'geometry_signature')}
@@ -29,6 +37,8 @@ def plan(report, setup, analysis, *, six=False):
     if changes and not set(changes).intersection(keys):
         keys.append(next(k for k in ('L', 'D', 'B') if k in changes))
     check = dict(views=keys, edges=_sources(edges), distinguishing=[k for k in keys if k in changes])
+    if two_bodies:
+        check.update(body_edges=[_sources(p[1]) for p in parts], contact=match)
     return dict(stage='PROJECTION', profile='facet', status='review_only', released=False,
                 fixture=dict(setup_view=dict(setup)), view_from={}, outgoing={}, groups=[],
                 geometry=dict(after=info), facet_views=check)
@@ -104,7 +114,58 @@ def _live_sources(edges, records):
     return result
 
 
-def _record(api, view, key, scan, sources):
+def _verified(info, faces, trace, spec):
+    if 'body_edges' in spec:
+        groups = trace.get('planar_bodies')
+        parts = bodies(info, faces, groups)
+        require([_sources(p[1]) for p in parts] == spec['body_edges']
+                and review(parts) == spec.get('contact'), '复核时实体分组或接触改变')
+        shape = outline(parts)
+    else:
+        groups = [trace.get('planar_edges')]
+        shape = (info, *boundaries(faces, groups[0]))
+        parts = [shape]
+    require(_sources(shape[1]) == spec['edges'], '复核时实际直边或相邻面改变')
+    # An identical 3D segment can belong to two touching solids. Keep the
+    # original pair of adjacent faces for each one, never accept a mixed pair.
+    split = {}
+    if len(parts) == 2:
+        split = {(_edge(edge), adj): tuple(map(_edge, pieces))
+                 for (edge, adj), pieces in split_owners(parts).items() if len(pieces) > 1}
+    sources = {}
+    for _, edges, loops in parts:
+        rows = [row for group in groups for row in group if row['faces'][0] in loops]
+        for edge, (exact, adj) in _live_sources(edges, rows).items():
+            identity = edge, tuple(adj)
+            require(identity not in sources, '原生同位边来源重复')
+            sources[identity] = exact, split.get((exact, tuple(adj)), ())
+    return shape, sources
+
+
+def _subspans(basis, owner, style, points, parts):
+    """Clip a validated display segment only at true collinear contact endpoints."""
+    start, end = (_project(p, basis)[:2] for p in owner)
+    length = dist(start, end)
+    if not parts or not length:
+        yield owner, style, points
+        return
+    # Reject an overrun or a displaced segment before doing any clipping.
+    ranges = _ranges(basis, [(owner, style, points)])
+    ((low, high),) = ranges[owner, style]
+    p, q = sorted(points, key=lambda point: sum((b-a)*(x-a) for a, b, x in zip(start, end, point)))
+    def at(t):
+        return tuple(x+(y-x)*(t-low)/(high-low) for x, y in zip(p, q))
+    found = False
+    for piece in parts:
+        a, b = (dist(start, _project(pt, basis)[:2]) for pt in piece)
+        left, right = max(a, low), min(b, high)
+        if right-left > 1e-9:
+            yield piece, style, [at(left), at(right)]
+            found = True
+    require(found, '同位边显示范围不在已核实区间内')
+
+
+def _record(api, view, key, scan, sources, basis):
     from process_edges import _display, _faces, _segments
     xf = view.ModelToViewTransform.ArrayData
     pos = view.Position
@@ -115,10 +176,31 @@ def _record(api, view, key, scan, sources):
         cp = api.call(edge.GetCurveParams3)
         owner = _edge(api.vector(api.call(p), 7) for p in (cp.StartPoint, cp.EndPoint))
         faces = _faces(scan, scan.adj(edge))
-        ids = sorted(geometry_signature([f]) for f in faces)
-        require(owner in sources and ids == sources[owner][1], f'{key} 原生投影边未关联原两侧面')
+        identity = owner, tuple(sorted(geometry_signature([f]) for f in faces))
+        require(identity in sources, f'{key} 原生投影边未关联原两侧面')
         points = [tuple(raw[i+j]*1000+delta[j] for j in range(2)) for i in (0, 3)]
-        yield sources[owner][0], 'hidden' if style else 'visible', points
+        exact, parts = sources[identity]
+        for segment in _subspans(basis, exact, 'hidden' if style else 'visible', points, parts):
+            yield (*segment, identity[1])
+
+
+def _coincident(records):
+    """Collapse only identical display spans with distinct verified solid owners."""
+    ink = defaultdict(list)
+    for owner, style, points, ids in records:
+        require(len(points) == 2 and all(isfinite(x) for p in points for x in p), '实际显示端点无效')
+        for span, prior in ink[owner, style]:
+            if any(max(dist(p, q) for p, q in zip(span, candidate)) <= 1e-9
+                   for candidate in (points, points[::-1])):
+                require(len(prior) == 1 and len(ids) == len(prior[0]) == 2
+                        and not set(ids).intersection(prior[0]), '同位边的两组相邻面未分清')
+                prior.append(ids)
+                break
+        else:
+            ink[owner, style].append((points, [ids]))
+    for (owner, style), spans in ink.items():
+        for points, _ in spans:
+            yield owner, style, points
 
 
 def readback(api, views, proof, scan):
@@ -127,13 +209,14 @@ def readback(api, views, proof, scan):
     info = proof['geometry']['after']
     part = views['F'].ReferencedDocument
     trace = facets(part, scan, api)
-    shape = (info, *boundaries(scan.faces, trace.get('planar_edges')))
-    current = _sources(shape[1])
-    require(current == spec['edges'], '复核时实际直边或相邻面改变')
-    sources = _live_sources(shape[1], trace['planar_edges'])
+    shape, sources = _verified(info, scan.faces, trace, spec)
     basis = frames(proof['fixture']['setup_view'])
     result = {}
     for key, view in views.items():
-        data = check(_view([shape], basis[key]), _record(api, view, key, scan, sources))
+        raw = list(_record(api, view, key, scan, sources, basis[key]))
+        strokes = list(_coincident(raw))
+        data = check(_view([shape], basis[key]), strokes)
+        if 'body_edges' in spec:
+            data['coincident_spans'] = len(raw)-len(strokes)
         result[key] = dict(facet_projection=data)
     return result

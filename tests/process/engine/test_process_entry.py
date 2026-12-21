@@ -46,6 +46,25 @@ class EntryPointTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn('隔离', bad.stderr)
 
+    def test_two_body_review_requires_its_own_mode_and_two_solids(self):
+        from .test_process_body_pair import fixture
+        path = self.work/'pair.json'
+        args = ('project', str(path), '--front=-Y', '--up=+Z')
+        scan = fixture()
+        for count in (1, 3, True, 2):
+            path.write_text(json.dumps(dict(scan, solid_count=count)), 'utf8')
+            result = self.run_cli(*args, '--bodies')
+            self.assertEqual(result.returncode, 0 if count == 2 else 2, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data['body_pairs'][0]['kind'], 'line')
+        self.assertFalse(data['released'])
+        for switches in ((), ('--bores',), ('--bores', '--bodies')):
+            self.assertEqual(self.run_cli(*args, *switches).returncode, 2)
+        compare = self.run_cli('compare', str(path), str(path), '--same-frame')
+        self.assertEqual(compare.returncode, 2)
+        self.assertIn('--bodies', compare.stderr)
+        self.assertFalse(list(self.work.rglob('*.SLDDRW')))
+
     def test_projection_is_read_only_unless_a_matching_native_part_is_supplied(self):
         from .test_process_visibility import example
         first = self.work/'before.json'

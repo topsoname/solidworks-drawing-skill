@@ -198,6 +198,7 @@ def brief(api,part):
         hint=from_geometry(vars(scan),filename=part.name)
         faces=[dict(f,key=face_key(f)) for f in scan.faces]
         return dict(model_digest=before,config=scan.config,faces=faces,wizards=scan.wizards,
+                    solid_count=len(doc.GetBodies2(0,False) or ()),
                     holes=ph['holes'],inventory=ledger['summary'],issues=issues,
                     example_fixture_candidate=hint,rule_state=status(model=part,config=scan.config),
                     **rims(doc,scan,api),**external_rims(doc,scan,api),**traces(doc,scan,api),

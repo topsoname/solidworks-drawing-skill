@@ -262,8 +262,12 @@ def opening_signature(wizards, holes):
     return identity([sorted(feature(w) for w in wizards), sorted(records)])
 
 
-def _read(report):
+def _read(report, *, two_bodies=False):
     require(isinstance(report, dict) and report.get('action') == 'inspect', '需要只读 inspect 报告')
+    expected = 2 if two_bodies else 1
+    count = report.get('solid_count', expected)
+    require(type(count) is int and count == expected and ('planar_bodies' in report) == two_bodies,
+            '读回实体数量与用途不符，双实体请用 project --bodies')
     config = identifier(report.get('config'))
     digest = identifier(report.get('model_digest'))
     require(fullmatch('[0-9a-f]{64}', digest), '缺少有效模型摘要')

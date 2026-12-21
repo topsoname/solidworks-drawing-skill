@@ -65,7 +65,8 @@ def _fit_facets(api, doc, views, plan, center, span, setup):
 def binding(stage, report, source):
     require(re.fullmatch(r'[\w-]{1,32}', identifier(stage)), '工序编号需为短名称')
     require(source.is_file() and source.suffix.lower() == '.sldprt', '需要本序的原生模型')
-    info, _, _ = _read(report)
+    paired = stage == 'PROJECTION' and isinstance(report, dict) and 'planar_bodies' in report
+    info, _, _ = _read(report, two_bodies=paired)
     require(info['model_digest'] == digest(source), '本序读回记录与指定模型内容不符')
     return dict(stage=stage, part=str(source), expected=info['model_digest'], config=info['config'])
 
@@ -354,7 +355,10 @@ def build(api, req):
             ensure(not issues and opening_signature(scan.wizards, physical['holes'])
                    == proof['geometry']['after']['opening_signature'], '原生孔口与本序读回不一致')
             setup = proof['fixture'].get('setup_view')
-            span, center = _model_range(model.GetBodies2(0, False))
+            solids = model.GetBodies2(0, False) or ()
+            paired = proof.get('profile') == 'facet' and 'body_edges' in proof['facet_views']
+            ensure(len(solids) == (2 if paired else 1), '实际实体数量与待验项目不符')
+            span, center = _model_range(solids)
             plan = view_plan(span, proof['view_from'], setup, proof['outgoing'],
                              proof.get('depth_views'), proof.get('slab'),
                              projection_views=proof.get('facet_views', {}).get('views', ()))
