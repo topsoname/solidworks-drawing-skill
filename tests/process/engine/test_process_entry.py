@@ -246,6 +246,14 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(guide['axis_drift'], '0.05321875')
                 else:
                     self.assertEqual(row['changes'][0]['radial_stock'], ['0.08', '0.18'])
+            elif data.get('method') == 'drill_web' and 'pockets' in data:
+                self.assertEqual(result['final']['web_lower'], '6')
+                self.assertEqual(result['final']['full_diameter_depth'], ['4', '4'])
+                data['tool']['depth_to'] = 'shoulder'
+                f.write_text(json.dumps(data), encoding='utf8')
+                blocked = self.run_cli('access', str(f))
+                self.assertEqual(blocked.returncode, 3)
+                self.assertEqual(json.loads(blocked.stdout)['final']['web_lower'], '2')
             elif data.get('method') == 'drill_web':
                 self.assertEqual(result['final']['web_lower'], '2')
                 self.assertEqual(result['radial_stock_lower'], '1.9')
@@ -333,7 +341,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*14 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
+        self.assertCountEqual(covered, ['review']*14 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'drill_web', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

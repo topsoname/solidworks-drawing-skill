@@ -34,6 +34,12 @@ def _cot_half(included):
     return (1/high, 1/low) if included < 90 else (low, high)
 
 
+def point_height_lower(radius, included):
+    """Lower bound on the axial setback from the apex at a given radius."""
+    require(radius >= 0, '钻尖径向距离不能为负')
+    return Fraction(floor(radius*_cot_half(included)[0]*_SCALE), _SCALE)
+
+
 def point_height_upper(radius, included):
     """Outward bound at a remaining radial distance from the cone rim, in mm."""
     require(radius >= 0, '钻尖有效半径不能为负')
@@ -43,7 +49,7 @@ def point_height_upper(radius, included):
 def point_heights(diameter, included):
     d0, d1 = bounds(diameter, True)
     a0, a1 = bounds(included, True)
-    h0 = Fraction(floor(d0*_cot_half(a1)[0]*_SCALE/2), _SCALE)
+    h0 = point_height_lower(d0/2, a1)
     h1 = point_height_upper(d1/2, a0)
     return h0, h1
 
