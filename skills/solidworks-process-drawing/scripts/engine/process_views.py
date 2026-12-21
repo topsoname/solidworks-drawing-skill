@@ -9,6 +9,7 @@ from drawing_copies import digest
 from drawing_delivery import ensure
 from process_chain import identifier, require
 from process_compare import _read, geometry_signature, opening_signature
+from process_depth import choose, compact
 from process_projection import DIRECTIONS, correction, frames, orientation
 
 
@@ -31,13 +32,13 @@ def _straight_sleeve(measured, normal):
     if (len(walls) != 2 or len(slots) > 1 or len(rows) != 4+len(slots)
             or sorted(ends) != ['+'+normal[1], '-'+normal[1]]):
         return False
-    return (all(w['axis'] == normal[1] and not {'flat_bottom', 'counterbore'}.intersection(w)
+    return (all(w['axis'] == normal[1] and not {'flat_bottom', 'counterbore', 'drill_point'}.intersection(w)
                 for w in walls)
             and walls[0]['center'] == walls[1]['center']
             and sum('entry_evidence' in w for w in walls) == 1)
 
 
-def view_plan(span, view_from=None, setup=None, measured=None):
+def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None):
     """Add first-angle projections for current entry faces hidden from the default three."""
     require(len(span) == 3 and all(isfinite(x) and x > 0 for x in span), '模型范围无效')
     axes = frames(setup)
@@ -68,6 +69,11 @@ def view_plan(span, view_from=None, setup=None, measured=None):
                     vertical = ['F']
                 else:
                     horizontal = ['F']
+    targets = choose(measured, entries, axes, horizontal+vertical, depth_views or {})
+    if setup and compact(entries, targets, measured):
+        kept = {'F', *entries.values(), *(t['view'] for t in targets.values())}
+        horizontal = [k for k in horizontal if k in kept]
+        vertical = [k for k in vertical if k in kept]
     # The clearance is in paper mm. Extra opposing entries consume another gap each.
     widths = {'R': z, 'F': x, 'B': x, 'L': z}
     heights = {'U': z, 'F': y, 'D': z}
@@ -93,7 +99,7 @@ def view_plan(span, view_from=None, setup=None, measured=None):
     ys = positions(vertical, heights, 466)
     centers = {k: [xs.get(k, xs['F']), ys.get(k, ys['F'])]
                for k in 'FRUBLD' if k in xs or k in ys}
-    return dict(denominator=denominator, centers=centers, feature_views=entries,
+    return dict(denominator=denominator, centers=centers, feature_views=entries, depth_targets=targets,
                 basis={k: axes[k] for k in centers},
                 model_views={k: DIRECTIONS[axes[k][2]] for k in centers})
 
@@ -152,10 +158,13 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
         xy = api.project(xf, center)[:2]
         ensure(all(abs(a-b) < .02 for a, b in zip(xy, plan['centers'][k])),
                f'{k} 装夹后的投影对齐位置不符')
-    if 'edge_plan' in proof:
+    if 'edge_plan' in proof or plan['depth_targets']:
         from process_edges import readback
-        for mark in readback(api, views, proof, plan['feature_views']):
+        marks, ends = readback(api, views, proof, plan['feature_views'], plan['depth_targets'])
+        for mark in marks:
             result[mark['view']].setdefault('machined_edges', []).append(mark)
+        for item in ends:
+            result[item['view']].setdefault('depth_edges', []).append(item)
     return result
 
 
@@ -192,7 +201,8 @@ def build(api, req):
             ensure(not issues and opening_signature(scan.wizards, physical['holes'])
                    == proof['geometry']['after']['opening_signature'], '原生孔口与本序读回不一致')
             setup = proof['fixture'].get('setup_view')
-            plan = view_plan(scan.span, proof['view_from'], setup, proof['outgoing'])
+            plan = view_plan(scan.span, proof['view_from'], setup, proof['outgoing'],
+                             proof.get('depth_views'))
             keys = plan['model_views']
             native = dict(denominator=plan['denominator'],
                           centers={key: plan['centers'][k] for k, key in keys.items()})
@@ -243,4 +253,5 @@ def build(api, req):
     return dict(stage=stage, model_digest=req['expected'], config=scan.config, operation=proof,
                 drawing=str(drawing), model=str(part), views=first,
                 feature_views=plan['feature_views'], model_views=keys, basis=plan['basis'],
+                depth_targets=plan['depth_targets'],
                 status='unannotated', reopened=True, relocated=True, released=False)
