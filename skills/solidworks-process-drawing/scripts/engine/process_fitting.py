@@ -122,10 +122,13 @@ def fit(data):
     if mode == 'limits':
         from process_diameter_fit import limits
         return limits(data)
+    if mode == 'die_span':
+        from process_die_span import die_span
+        return die_span(data)
     if mode == 'repair':
         fields(data, (*base, 'min_removal'), ('width', 'stock', 'max_removal'))
     else:
-        require(mode == 'shims', '只支持尺寸抽样、孔轴配合、单环修配或逐件选择垫片')
+        require(mode == 'shims', '只支持尺寸抽样、孔轴配合、冲裁刃口、单环修配或逐件选择垫片')
         fields(data, base, ('width', 'groups'))
     coefficients, ranges = links(data)
     chosen = identifier(data['link'])

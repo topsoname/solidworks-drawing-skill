@@ -89,7 +89,7 @@ def execute(argv=None):
                        ('recheck', '复核间接测量的单件范围与复测条件'),
                        ('parting', '核对棒料下料件数与末件夹持长度'),
                        ('access', '核对刀具通过、台阶余厚与预钻余量'),
-                       ('fit', '核对尺寸抽样、孔轴配合、单环修配或按实测间隙选择垫片')):
+                       ('fit', '核对尺寸抽样、孔轴配合、冲裁刃口、单环修配或按实测间隙选择垫片')):
         p = actions.add_parser(name, help=desc)
         p.add_argument('input', type=Path, metavar="FILE.json")
     p = actions.add_parser('sequence', help='按来料及每序结果连续核对整条路线')

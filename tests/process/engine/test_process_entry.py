@@ -172,6 +172,14 @@ class EntryPointTests(unittest.TestCase):
                 blocked = self.run_cli(name, str(f))
                 self.assertEqual(blocked.returncode, 3)
                 self.assertEqual(json.loads(blocked.stdout)['outside_spec'][0]['excess_mm'], '0.001')
+            elif result['method'] == 'die_span':
+                self.assertEqual(result['permitted_mate'], ['8.164', '8.173'])
+                self.assertEqual(result['actual_per_side'], ['0.025', '0.0345'])
+                data.pop('master_reading')
+                f.write_text(json.dumps(data), encoding='utf8')
+                blocked = self.run_cli(name, str(f))
+                self.assertEqual(blocked.returncode, 3)
+                self.assertFalse(json.loads(blocked.stdout)['gap_checked'])
             elif result['method'] == 'limits':
                 self.assertEqual(result['gap_um'], ['19', '60'])
                 self.assertEqual(result['permitted_lower_deviations_um']['shaft'], ['-40', '-31'])
@@ -181,7 +189,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*11 + ['chain']*2 + ['limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web'])
+        self.assertCountEqual(covered, ['review']*11 + ['chain']*2 + ['limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):
