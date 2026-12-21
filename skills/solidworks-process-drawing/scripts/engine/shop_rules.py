@@ -181,6 +181,7 @@ def brief(api,part):
     """Read the source in isolation. No drawing, dimension, note or save operation."""
     from turret_scan import scan_model
     from process_taper_stage import rims
+    from process_chamfer_scan import external_rims
     from turret_production import feature_work
     from turret_fixture import from_geometry
     before=digest(part)
@@ -193,7 +194,7 @@ def brief(api,part):
         return dict(model_digest=before,config=scan.config,faces=faces,wizards=scan.wizards,
                     holes=ph['holes'],inventory=ledger['summary'],issues=issues,
                     example_fixture_candidate=hint,rule_state=status(model=part,config=scan.config),
-                    **rims(doc,scan,api))
+                    **rims(doc,scan,api),**external_rims(doc,scan,api))
     finally:
         api.sw.CloseDoc(doc.GetTitle)
         ensure(before==digest(part),'分析期间源文件发生变化')

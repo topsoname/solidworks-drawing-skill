@@ -41,6 +41,7 @@ def _straight_sleeve(measured, normal):
 def _stepped_turning(measured, normal):
     if not measured:
         return False
+    measured = {k: v for k, v in measured.items() if v.get('kind') != 'od_chamfer'}
     walls = [w for w in measured.values() if 'span' in w]
     journals = [w for w in walls if not w.get('through_bore')]
     return (len(journals) >= 1 and len(walls)-len(journals) <= 1

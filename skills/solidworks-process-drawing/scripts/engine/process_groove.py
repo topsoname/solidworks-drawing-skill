@@ -32,9 +32,17 @@ def cut(bar, name, step, term):
     bar.diameters[name] = bounds(step['diameter'], True)
     bar.offsets[name] = dict(bar.offsets[source])
     bar.offsets[name][term] = number(step['max_offset'])
+    transfer = {}
+    moved = []
+    for key, bevel in bar.chamfers.items():
+        if bevel['source'] == source and bevel['end'] != keep:
+            bevel['source'] = land
+            moved.append(key)
+    if moved:
+        transfer['carried_chamfers'] = moved
     return dict(source=source, retain=keep, land=land, shoulder=near, far_shoulder=far,
                 width_term=token, width=pair(bar.ranges[token]),
-                direction=('+' if forwards else '-')+bar.axis, **position, **stock)
+                direction=('+' if forwards else '-')+bar.axis, **position, **stock, **transfer)
 
 
 def measure(change, prior, outgoing, record):

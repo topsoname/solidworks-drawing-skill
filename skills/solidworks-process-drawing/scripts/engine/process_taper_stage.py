@@ -6,6 +6,20 @@ from process_compare import AXES, EPS, _axis, _read, _vector, geometry_signature
 from process_taper import angles, slopes
 
 
+def circle(edge, faces, api):
+    """Full or partial model edge, with the two supporting surfaces bound by geometry."""
+    curve = api.call(edge.GetCurve)
+    if not curve or api.call(curve.Identity) != 3002:
+        return None
+    data = api.call(curve.CircleParams)
+    params = api.call(edge.GetCurveParams3)
+    if not data or len(data) != 7 or not params:
+        return None
+    return dict(faces=geometry_signature(faces), center=api.vector(data[:3], 9),
+                diameter=round(data[6]*2000, 9), normal=list(data[3:6]),
+                sweep=round(degrees(api.call(params.UMaxValue)-api.call(params.UMinValue)), 9))
+
+
 def rims(part, scan, api):
     """Only the supported six-plane blank. No assumptions about edge order or feature names."""
     if len(scan.faces) != 7 or sum(f['code'][0] == 4003 for f in scan.faces) != 1:
@@ -21,16 +35,10 @@ def rims(part, scan, api):
         faces = [scan.faces[i] for i in adjacent]
         if sorted(f['code'][0] for f in faces) != [4001, 4003]:
             continue
-        curve = api.call(edge.GetCurve)
-        if not curve or api.call(curve.Identity) != 3002:
+        ring = circle(edge, faces, api)
+        if not ring:
             return {}
-        data = api.call(curve.CircleParams)
-        params = api.call(edge.GetCurveParams3)
-        if not data or len(data) != 7 or not params:
-            return {}
-        ends.append(dict(faces=geometry_signature(faces), center=api.vector(data[:3], 9),
-                         diameter=round(data[6]*2000, 9), normal=list(data[3:6]),
-                         sweep=round(degrees(api.call(params.UMaxValue)-api.call(params.UMinValue)), 9)))
+        ends.append(ring)
     return dict(taper_rims=sorted(ends, key=lambda e: e['diameter'], reverse=True)) if len(ends) == 2 else {}
 
 

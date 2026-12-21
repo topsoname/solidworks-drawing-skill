@@ -20,7 +20,9 @@ def _sequence(state):
         face = state[journal]['ends'][1]
         faces.append(face)
     bores = [v for v in state.values() if v['kind'] == 'through_bore']
-    require(len(bores) <= 1 and len(journals)+len(faces)+len(bores) == len(state), '轴向轮廓未连通')
+    chamfers = sum(v['kind'] == 'od_chamfer' for v in state.values())
+    require(len(bores) <= 1 and len(journals)+len(faces)+len(bores)+chamfers == len(state),
+            '轴向轮廓未连通')
     return faces, journals
 
 
@@ -44,7 +46,8 @@ def _plane(flat, i, center, radii, sign, position):
 
 def match(state, report, *, changes=(), retained=None):
     info, planes, cylinders = _read(report)
-    require(not info['source_issues'] and not info['unsupported_faces'], '阶梯轴存在额外或未识别表面')
+    n = sum(v['kind'] == 'od_chamfer' for v in state.values())
+    require(not info['source_issues'] and info['unsupported_faces'] == n, '阶梯轴存在额外或未识别表面')
     require(not report['holes'] and not report.get('wizards'), '轴类模型出现额外孔口或孔特征')
     faces, journals = _sequence(state)
     axis = state[journals[0]]['axis']
@@ -62,18 +65,28 @@ def match(state, report, *, changes=(), retained=None):
         _check(number(wall['diameter']), state[name]['diameter'], name+' 直径')
         radii.append(wall['diameter']/2)
         result[name] = {k: wall[k] for k in ('axis', 'center', 'diameter', 'span')}
+        result[name]['span'] = list(wall['span'])
     radii.append(inside)
+    bevels = {}
+    if n:
+        from process_chamfer_scan import resolve
+        bevels = resolve(state, report, result)
+        info.update(unsupported_faces=0, external_chamfers=n)
     flat = [f for f in report['faces'] if f['code'][0] == 4001]
     for j, name in enumerate(faces):
         positions = []
-        if j:
-            positions.append(walls[j-1]['span'][1])
-        if j < len(walls):
-            positions.append(walls[j]['span'][0])
+        pair_radii = list(radii[j:j+2])
+        contact = None
+        for side, index in enumerate((j-1, j)):
+            if 0 <= index < len(walls):
+                source = journals[index]
+                positions.append(result[source]['span'][1-side])
+                if (source, name) in bevels:
+                    pair_radii[side], contact = bevels[source, name]
         sign = 1 if state[name]['normal'][0] == '+' else -1
-        require(sign*(radii[j]-radii[j+1]) > EPS, f'{name} 台肩材料侧与计划不符')
-        candidates = [f for f in flat if all(_plane(f, i, center, radii[j:j+2], sign, pos)
-                                             for pos in positions)]
+        require(sign*(pair_radii[0]-pair_radii[1]) > EPS, f'{name} 台肩材料侧与计划不符')
+        candidates = [f for f in flat if (contact is None or f == contact)
+                      and all(_plane(f, i, center, pair_radii, sign, pos) for pos in positions)]
         require(len(candidates) == 1, f'{name} 端面或轴肩未与相邻圆柱完整衔接')
         item = candidates[0]
         flat.remove(item)
@@ -95,6 +108,9 @@ def match(state, report, *, changes=(), retained=None):
         a, b = state[journal]['ends']
         width = number(result[b]['coordinate'])-number(result[a]['coordinate'])
         _check(width, state[journal]['length'], journal+' 轴向长度')
+        if 'straight_length' in state[journal]:
+            x, y = result[journal]['straight_span']
+            _check(number(y)-number(x), state[journal]['straight_length'], journal+' 直段长度')
     check_walls(state, result)
     return info, result
 
@@ -106,6 +122,15 @@ def _position(state, key):
 def _transition(row, incoming, outgoing):
     """Do not accept an extra cut just because both endpoints remain in tolerance."""
     old, new = row['incoming'], row['outgoing']
+    owners = {k: v['source'] for k, v in old.items() if v['kind'] == 'od_chamfer'}
+    for change in row['changes']:
+        if change['method'] == 'chamfer_od':
+            owners[change['feature']] = change['source']
+        for key in change.get('carried_chamfers', ()):
+            require(owners.get(key) == change['source'] and new[key]['end'] != change['retain'],
+                    f'{key} 倒角不能转到指定保留段')
+            owners[key] = change['land']
+    require(all(new[k]['source'] == v for k, v in owners.items()), '开槽后倒角归属不符')
     for key, obj in old.items():
         a, b = incoming[key], outgoing[key]
         if obj['kind'] == 'through_bore':
@@ -113,7 +138,11 @@ def _transition(row, incoming, outgoing):
                     f'{key} 来料孔轴向范围出现增长')
         if key in row['control']:
             continue
-        if obj['kind'] in ('journal', 'through_bore'):
+        if obj['kind'] == 'od_chamfer':
+            require(all(a[k] == b[k] for k in ('end', 'direction', 'leg'))
+                    and all(a[e][k] == b[e][k] for e in ('od', 'flat') for k in ('diameter', 'center')),
+                    f'{key} 非本序加工，倒角发生变化')
+        elif obj['kind'] in ('journal', 'through_bore'):
             require(a['diameter'] == b['diameter'] and a['center'] == b['center'],
                     f'{key} 非本序改径，直径或轴心发生变化')
         else:
@@ -123,6 +152,10 @@ def _transition(row, incoming, outgoing):
     for c in row['changes']:
         name = c['feature']
         record = dict(feature=name, method=c['method'])
+        if c['method'] == 'chamfer_od':
+            edge = outgoing[name]
+            record.update(source=edge['source'], end=edge['end'], leg=edge['leg'],
+                          od_mm=edge['od']['diameter'], face_mm=edge['flat']['diameter'])
         inner = new[name]['kind'] == 'through_bore'
         if inner:
             wall = outgoing[name]
@@ -168,6 +201,8 @@ def _transition(row, incoming, outgoing):
         if 'far_shoulder' in c:
             from process_groove import measure
             measure(c, prior, outgoing, record)
+            if 'carried_chamfers' in c:
+                record['carried_chamfers'] = c['carried_chamfers']
             for key in ('far_shoulder', 'land'):
                 prior[c[key]] = outgoing[c[key]]
         if 'shoulder' in c:
@@ -194,7 +229,7 @@ def _rim(journal, face, wall, direction, high):
     center = list(wall['center'])
     center.insert(AXES.index(wall['axis']), wall['span'][high])
     return dict(journal=journal, face=face, entry=direction, role='outside', center=center,
-                diameter=wall['diameter'], sweep=360., extent=wall['span'])
+                diameter=wall['diameter'], sweep=360., extent=wall.get('straight_span', wall['span']))
 
 
 def contour(row, measured):
@@ -245,6 +280,9 @@ def verify(row, before, after, same_frame, intermediate=()):
         dict(_rim(k, face, new[k], '-+'[j]+new[k]['axis'], j), feature=k)
         for k, obj in row['outgoing'].items() if obj['kind'] == 'journal'
         for j, face in enumerate(obj['ends'])]
+    if any(obj['kind'] == 'od_chamfer' for obj in row['outgoing'].values()):
+        from process_chamfer import bind
+        bind(result)
     if 'shaft_view' in row:
         direction = new[row['shaft_view']]['normal']
         result['view_from'] = {name: direction for name in row['control']}

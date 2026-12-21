@@ -45,7 +45,8 @@ def join_rims(targets, model, displayed, scale):
             result[token] = dict(item, source='display')
             continue
         peers = [(e['entry'], e['journal']) for e in targets
-                 if e['face'] == rim['face'] and e['diameter'] > rim['diameter']]
+                 if e.get('role') != 'od_limit' and e['face'] == rim['face']
+                 and e['diameter'] > rim['diameter']]
         require(len(peers) == 1 and peers[0] in displayed
                 and dist(displayed[peers[0]]['xy_mm'], item['xy_mm']) <= 2*EPS*scale+4e-6,
                 f"{rim['face']} 缺少可见的轴肩外缘或端面圆边")

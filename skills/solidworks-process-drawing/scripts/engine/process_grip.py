@@ -23,6 +23,23 @@ def begin(spec, clamp, incoming):
     return grip
 
 
+def _trim(check, face):
+    info = check.get('chamfers', {}).get(face)
+    return bounds(info['size'], True) if info else (0, 0)
+
+
+def _window(grip):
+    start, stop = map(number, grip['keepout'])
+    origin, checks = grip['origin'], grip['checks']
+    first = start + max(_trim(c, origin)[1] for c in checks)
+
+    def limit(c):
+        return number(c['span'][0])-_trim(c, c['stop'])[1]-stop-number(grip['width'][1])
+
+    last = min(checks, key=limit)
+    return last['step'], pair((first, limit(last)))
+
+
 def advance(grip, state, step, changed):
     """A split can silently shorten the uncut source journal or move it off the anchor."""
     name, origin = grip['feature'], grip['origin']
@@ -32,18 +49,19 @@ def advance(grip, state, step, changed):
     low, high = bounds(wall['length'], True)
     near, far = map(number, grip['keepout'])
     a, b = bounds(grip['reach'])
-    clearance = low-far-b, high-far-a
     stop = wall['ends'][1-i]
+    check = dict(step=step, stop=stop, span=wall['length'])
+    if 'chamfers' in wall:
+        check['chamfers'] = wall['chamfers']
+    p, q = _trim(check, origin)
+    r, s = _trim(check, stop)
+    require(number(grip['offset'][0]) >= near+q, f'{name} 夹持接触带侵入起点倒角或保留区')
+    clearance = low-far-s-b, high-far-r-a
     require(clearance[0] >= 0,
             f'{name} 在 {stop} 端夹持长度不足，最差还缺 {fmt(-clearance[0])} mm')
-    grip['checks'].append(dict(step=step, stop=stop, span=wall['length'],
-                               usable=pair((low-near-far, high-near-far)),
-                               remaining=pair(clearance)))
-    # Intersection of the allowed starting offsets over all cuts made in one setup.
-    critical = min(grip['checks'], key=lambda c: number(c['span'][0]))
-    grip['limiting_step'] = critical['step']
-    limit = number(critical['span'][0])-far-number(grip['width'][1])
-    grip['offset_window'] = pair((near, limit))
+    check.update(usable=pair((low-near-far-q-s, high-near-far-p-r)), remaining=pair(clearance))
+    grip['checks'].append(check)
+    grip['limiting_step'], grip['offset_window'] = _window(grip)
 
 
 def measured(spec, changes, incoming, outgoing):
@@ -62,10 +80,17 @@ def measured(spec, changes, incoming, outgoing):
             and reach == bounds(spec['reach']), '外夹接触带边界或保留距离无效')
     first, last = offset[0], reach[1]
     require(len(spec['checks']) == len(changes)+1, '缺少逐步夹持记录')
+    cut_edges = {k: v for k, v in incoming.items() if v.get('kind') == 'od_chamfer'}
     observations = []
     for i, check in enumerate(spec['checks']):
         if i:
             change = changes[i-1]
+            if change['method'] == 'chamfer_od':
+                cut_edges[change['feature']] = dict(outgoing[change['feature']], source=change['source'])
+            for key in change.get('carried_chamfers', ()):
+                require(key in cut_edges and cut_edges[key]['source'] == change['source'],
+                        '夹持段倒角分段次序不符')
+                cut_edges[key] = dict(cut_edges[key], source=change['land'])
             key = change.get('shoulder', change['feature'])
             if 'coordinate' in outgoing[key]:
                 positions[key] = number(outgoing[key]['coordinate'])
@@ -76,16 +101,37 @@ def measured(spec, changes, incoming, outgoing):
         require(check['step'] == i and stop in positions, '夹持端面工步次序错误')
         length = sign*(positions[stop]-start)
         lo, hi = bounds(check['span'], True)
-        require(lo <= length <= hi and length >= last+far, f'{name} 工步 {i} 实测夹持长度不足或超限')
-        require(check['remaining'] == pair((lo-far-last, hi-far-reach[0]))
-                and check['usable'] == pair((lo-near-far, hi-near-far)),
+        trims = {}
+        for face, entry in check.get('chamfers', {}).items():
+            key = entry['feature']
+            edge = cut_edges.get(key, {})
+            require(face in (origin, stop) and edge.get('end') == face and edge['source'] == name,
+                    '夹持倒角归属或次序错误')
+            v = number(edge['leg'])
+            l, h = bounds(entry['size'], True)
+            require(l <= v <= h, '夹持段倒角实测超限')
+            trims[face] = v
+        require(set(trims) == {v['end'] for v in cut_edges.values() if v['source'] == name},
+                '缺少夹持端的倒角')
+        first_trim, last_trim = trims.get(origin, 0), trims.get(stop, 0)
+        p, q = _trim(check, origin)
+        r, s = _trim(check, stop)
+        require(lo <= length <= hi and length >= last+far+last_trim and first >= near+first_trim,
+                f'{name} 工步 {i} 实测夹持长度不足或超限')
+        require(check['remaining'] == pair((lo-far-s-last, hi-far-r-reach[0]))
+                and check['usable'] == pair((lo-near-far-q-s, hi-near-far-p-r)),
                 f'{name} 夹持长度或剩余间距与计划不一致')
-        observations.append(dict(step=i, stop=stop, span=fmt(length), usable=fmt(length-near-far),
-                                 remaining=fmt(length-last-far)))
-    planned = min(spec['checks'], key=lambda c: number(c['span'][0]))
+        actual = dict(step=i, stop=stop, span=fmt(length),
+                      usable=fmt(length-near-far-first_trim-last_trim),
+                      remaining=fmt(length-last-far-last_trim))
+        if trims:
+            actual['chamfers'] = {f: fmt(v) for f, v in trims.items()}
+        observations.append(actual)
+    critical, window = _window(spec)
+    planned = spec['checks'][critical]
     observed = min(observations, key=lambda v: number(v['remaining']))
-    require(planned['step'] == spec['limiting_step']
-            and spec['offset_window'] == pair((near, number(planned['span'][0])-far-width[1])),
+    require(critical == spec['limiting_step'] and spec['offset_window'] == window
+            and number(window[0]) <= first <= offset[1] <= number(window[1]),
             '夹持起点可用范围与最短轴段不符')
     return dict(feature=name, origin=origin, direction=spec['direction'],
                 contact_envelope=pair((start+sign*first, start+sign*last)),

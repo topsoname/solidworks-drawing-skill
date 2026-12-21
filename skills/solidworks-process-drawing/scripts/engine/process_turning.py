@@ -21,6 +21,7 @@ class Bar:
         a, b = map(identifier, spec['ends'])
         require(len({identifier(name), a, b}) == 3, '端面、轴段须分别命名')
         self.faces = [a, b]
+        self.chamfers = {}
         self.journals = [name]
         self.diameters = {name: bounds(spec['diameter'], True)}
         self.ranges = {'stock': bounds(spec['length'], True)}
@@ -77,6 +78,8 @@ class Bar:
             state[j] = dict(kind='journal', ends=ends, axis=self.axis, xy=self.center,
                             diameter=pair(self.diameters[j]),
                             length=self.dimension(*ends)['size'])
+        from process_chamfer import decorate
+        edge_loss = decorate(self, state)
         if self.bore:
             ends = [self.faces[0], self.faces[-1]]
             walls = {}
@@ -84,6 +87,7 @@ class Bar:
                 # OD and ID cuts may shift in opposite directions relative to the stock axis.
                 offset = sum(self.offsets[key].values(), self.bore_offset)
                 wall = (self.diameters[key][0]-self.inside[1])/2 - offset
+                wall -= edge_loss.get(key, 0)
                 require(wall > 0 and wall >= self.minimum, f'{key} 通孔剩余壁厚不足 {fmt(wall)} mm')
                 walls[key] = dict(max_offset=fmt(offset), minimum=fmt(wall))
             state[self.bore] = dict(kind='through_bore', ends=ends, axis=self.axis, xy=self.center,
@@ -102,6 +106,8 @@ class Bar:
 
     def face(self, name, step, term):
         require(name in self.faces, '未找到车削或磨削的平面')
+        require(not any(c['end'] == name for c in self.chamfers.values()),
+                '切除已有倒角所在端面需另核剩余轮廓')
         prior = self.position[name].copy()
         sign = 1 if self.normal(name)[0] == '+' else -1
         if 'removal' in step:
@@ -143,6 +149,8 @@ class Bar:
         else:
             fields(step, common, ('allowance',))
             require(name in self.journals, '没有对应的已加工轴段')
+            require(not any(c['source'] == name for c in self.chamfers.values()),
+                    '已有倒角的轴段改径需另核剩余轮廓')
             source = name
         change.update(_allowance(pair(self.diameters[source]), step['diameter'], step, False))
         self.diameters[name] = bounds(step['diameter'], True)
@@ -220,6 +228,9 @@ class Bar:
                     require(all(c.get('reference') != name for c in changes),
                             f'{name} 已作本序轴向起点，后续再加工该面需分开核实')
                     change = self.face(name, step, term)
+                elif method == 'chamfer_od':
+                    from process_chamfer import cut
+                    change = cut(self, name, step)
                 elif method == 'turn_groove':
                     from process_groove import cut
                     change = cut(self, name, step, term)

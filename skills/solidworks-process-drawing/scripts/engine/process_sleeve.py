@@ -39,6 +39,7 @@ def check_walls(state, measured):
             delta = sum((number(x)-number(y))**2 for x, y in zip(journal['center'], hole['center']))
             require(delta <= number(tolerance['max_offset'])**2, f'{feature} 内外圆轴线偏移超限')
             radial = (number(journal['diameter'])-number(hole['diameter']))/2
+            radial -= max((number(s) for s in journal.get('edge_trim', {}).values()), default=0)
             lo, hi = sqrt_interval(delta)
             require(radial > hi and radial-hi >= number(tolerance['minimum']),
                     f'{feature} 实测壁厚不足')

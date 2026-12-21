@@ -31,22 +31,27 @@ def _contact(gauge, targets, index):
                 contact_verified=False, access_verified=False, released=False)
 
 
+def generator_ends(targets, matrix, sign):
+    axis = AXES.index(targets[0]['entry'][1])
+    normal = [k for k in range(3) if abs(abs(matrix[3*k+2])-1) < 1e-7]
+    require(len(normal) == 1 and normal[0] != axis, '锥面母线需从垂直于锥轴的方向观察')
+    across = 3-normal[0]-axis
+    expected = []
+    for t in targets:
+        p = list(t['center'])
+        p[across] += sign*t['diameter']/2
+        expected.append(p)
+    return expected
+
+
 def generator(targets, matrix, face, points):
     """Identify one of the two true model-space silhouettes, independent of edge sense."""
     if face['code'][0] != 4003:
         return None
-    axis = AXES.index(targets[0]['entry'][1])
-    normal = [k for k in range(3) if abs(abs(matrix[3*k+2])-1) < 1e-7]
-    require(len(normal) == 1 and normal[0] != axis, '锥面母线需从垂直于锥轴的方向观察')
     require(geometry_signature([face]) == targets[0]['taper_wall'], '轮廓线属于其他锥面')
-    across = 3-normal[0]-axis
     matches = []
     for sign in (-1, 1):
-        expected = []
-        for t in targets:
-            p = list(t['center'])
-            p[across] += sign*t['diameter']/2
-            expected.append(p)
+        expected = generator_ends(targets, matrix, sign)
         for ends in [points, points[::-1]]:
             if all(dist(p, q) <= EPS for p, q in zip(expected, ends)):
                 matches.append((sign, ends))
@@ -65,7 +70,7 @@ def record(api, view, edge, scan, targets, matrix, project, seen):
 
 
 def _section(targets, matrix, lines):
-    require(set(lines) == {-1, 1}, '锥孔侧视需同时读回两侧原生轮廓')
+    require(set(lines) == {-1, 1}, '锥面侧视需同时读回两侧原生轮廓')
     from turret_scan import _projector
     project = _projector(matrix)
     points = []

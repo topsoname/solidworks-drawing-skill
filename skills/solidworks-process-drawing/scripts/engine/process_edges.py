@@ -148,6 +148,8 @@ def matches(target, geometry, adjacent):
           or abs(geometry[4]-target['diameter']) > EPS
           or abs(geometry[5]-target['sweep']) > .002):
         return False
+    if 'chamfer_faces' in target:
+        return geometry_signature(adjacent) == target['chamfer_faces']
     if 'panel_faces' in target:
         return geometry_signature(adjacent) == target['panel_faces']
     return bool(_boundary(target, *adjacent) or _boundary(target, *adjacent[::-1]))
@@ -181,7 +183,7 @@ def resolve(plan, roles, visible, scan, profile_role=None):
     return found
 
 
-def _attributes(edges, values):
+def _attributes(edges, values, *, strokes=None):
     """GetPolylines7 stores variable-sized geometry before the display fields."""
     def count(x):
         require(isfinite(x) and x >= 0 and int(x) == x, '原生显示段计数无效')
@@ -190,11 +192,14 @@ def _attributes(edges, values):
     n = 0
     for edge in edges:
         require(n+2 <= len(values), '原生显示段缺头')
+        kind = values[n]
         start = n+2+count(values[n+1])
         require(start+7 <= len(values), '原生显示段缺少线型')
         color, _, _, weight, _, _, length = values[start:start+7]
         n = start+7+3*count(length)
         require(n <= len(values) and isfinite(color) and isfinite(weight), '原生显示段不完整')
+        if strokes is not None and kind == 0 and length == 2:
+            strokes.append(values[start+7:n])
         yield edge, color, weight
     require(n == len(values), '原生显示段与返回边数不一致')
 
@@ -267,12 +272,16 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     outlines = proof.get('outline_plan', [])
     seen, found, lines, plate, openings = {}, {}, {}, {}, []
     taper, generators, inner = {}, {}, {}
+    bevels = proof.get('chamfer_edges', {})
+    chamfer_lines = {}
     for role, view in views.items():
         inspect_depth = any(t['view'] == role for t in depth_targets.values())
         rims = [e for e in proof.get('index_edges', []) if e['entry'] == by_view.get(role)]
         if role == coordinate_role:
             rims.extend(proof['coordinate_edges'])
         ends = proof.get('profile_edges', []) if role == profile_role else []
+        if ends and bevels:
+            ends = ends + [pair[0] for pair in bevels.values()]
         refs = proof.get('plate_references', {}) if role == profile_role else {}
         bore_ends = [t for k in ('through_edges', 'seat_edges') for t in proof.get(k, [])
                      if roles[t['feature']] == role]
@@ -287,7 +296,8 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         project = _projector(matrix)
         spatial = role == coordinate_role
         convert = (lambda values: api.vector(values, 9)) if spatial else api.vector
-        for edge, color, weight in _attributes(edges, values):
+        strokes = [] if ends and bevels else None
+        for edge, color, weight in _attributes(edges, values, strokes=strokes):
             styled = color == 255 or weight == 3
             if styled:
                 require(color == 255 and weight == 3 and edge is not None, f'{role} 线宽与颜色不符')
@@ -296,9 +306,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                     process_outline.record(api, edge, role, view, scan, outlines,
                                            project, lines, color, weight)
                     continue
-            elif (ends and process_sleeve.reference(proof) in proof and edge is not None
-                  and hasattr(edge, 'GetFace')):
-                process_sleeve.record(api, edge, view, scan, matrix, project, proof, inner)
+            elif ends and edge is not None and hasattr(edge, 'GetFace'):
+                if process_sleeve.reference(proof) in proof:
+                    process_sleeve.record(api, edge, view, scan, matrix, project, proof, inner)
                 continue
             elif cones and role == profile_role and edge is not None and hasattr(edge, 'GetFace'):
                 from process_taper_view import record as record_taper
@@ -342,6 +352,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         if bore_ends:
             openings.extend(process_through.verify(api, part, scan, bore_ends, project, visible,
                                                    role, matrix[12]))
+        if strokes is not None:
+            from process_chamfer_view import displayed
+            chamfer_lines = displayed(bevels, matrix, view.Position, strokes)
         if ends:
             profile = journal_edges(api, part, scan, ends, matrix, project, profile)
     require(len(seen) == len(wanted), '部分本序加工边样式未保存')
@@ -366,6 +379,10 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         from process_axial import readback as axial_readback
         result[profile_role]['journal_lengths'] = axial
         result[profile_role].update(axial_readback(proof, profile_role, matrix, axial))
+        if bevels:
+            from process_chamfer_view import readback as chamfer_readback
+            result[profile_role].update(chamfer_readback(proof, profile_role, matrix, profile,
+                                                       chamfer_lines))
         bore_key = process_sleeve.reference(proof)
         if bore_key in proof:
             result[profile_role][bore_key] = process_sleeve.readback(
