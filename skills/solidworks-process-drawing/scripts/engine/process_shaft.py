@@ -25,7 +25,7 @@ def _fits(slot, diameter, eccentricity, *, initial=False):
 
 
 def cut_slot(state, name, step):
-    fields(step, ('method', 'feature', 'shaft', 'direction', 'width'), MEASURES)
+    fields(step, ('method', 'feature', 'shaft', 'direction', 'width'), (*MEASURES, 'vee_setting'))
     require(name not in state, '键槽重复')
     key = identifier(step['shaft'])
     obj = state.get(key, {})
@@ -39,7 +39,11 @@ def cut_slot(state, name, step):
     metric = _measure(step)
     lo, hi = bounds(step[metric], True)
     a, b = bounds(obj['diameter'], True)
-    if metric == 'depth':
+    setup = None
+    if 'vee_setting' in step:
+        from process_vee import setting
+        setup, depth, span, floor = setting(step['vee_setting'], direction, (a, b), metric, (lo, hi))
+    elif metric == 'depth':
         depth, span, floor = (lo, hi), (a-hi, b-lo), (a/2-hi, b/2-lo)
     else:
         depth, span, floor = (a-hi, b-lo), (lo, hi), (lo-b/2, hi-a/2)
@@ -47,7 +51,10 @@ def cut_slot(state, name, step):
                 at_diameter=obj['diameter'], original_measure=metric, original=pair((lo, hi)),
                 depth=pair(depth), across_shaft=pair(span), axis_to_floor=pair(floor),
                 original_floor=pair(floor), offset_sum='0')
-    _fits(slot, obj['diameter'], 0, initial=True)
+    if setup:
+        slot['vee_setting'] = setup
+        slot['original'] = slot[metric]
+    _fits(slot, obj['diameter'], 0, initial=not setup)
     state[name] = slot
     return {}
 
@@ -59,6 +66,9 @@ def _limits(name, slot, step):
     measure = _measure(target)
     goal = bounds(target[measure], True)
     offset = number(slot['offset_sum'])
+    if 'vee_setting' in slot:
+        from process_vee import after_cut
+        return after_cut(name, slot, measure, goal, step['diameter'], offset)
     # Same reference: original + (Dfinal - Dinitial)/2.
     # Opposite reference: (Dinitial + Dfinal)/2 - original.
     sign = 1 if measure == slot['original_measure'] else -1

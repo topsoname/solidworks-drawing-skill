@@ -220,6 +220,11 @@ def _match(state, planes, report):
             for metric, label in (('depth', ' 槽深'), ('across_shaft', ' 对侧母线跨距'),
                                   ('axis_to_floor', ' 轴心至槽底')):
                 _in_range(evidence[metric], slot[metric], name+label)
+            shaft = slot['shaft']
+            if 'vee_setting' in slot and state[shaft]['diameter'] == slot['at_diameter']:
+                from process_vee import verify_floor
+                verify_floor(name, slot['vee_setting'], result[shaft]['diameter'],
+                             evidence['axis_to_floor'])
         else:
             _in_range(evidence['across_bore'], slot['across_bore'], name+' 跨孔尺寸')
         result[name] = evidence

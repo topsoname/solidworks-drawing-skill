@@ -426,7 +426,10 @@ def _operation(before, op, planes):
             name, method = step['feature'], step['method']
             require(name not in locate + clamp, f'加工面 {name} 与装夹接触重合，需核实接触区域或分装夹')
             if method == 'keyseat':
-                if 'shaft' in step:
+                if 'vee_setting' in step:
+                    from process_vee import check_support
+                    check_support(op, step['shaft'], state, planes, state[name]['vee_setting'])
+                elif 'shaft' in step:
                     require(step['shaft'] not in locate + clamp, '铣槽区域与外圆装夹可能干涉')
                 else:
                     require(step['bore'] not in locate + clamp, '插槽区域与基孔装夹可能干涉')
@@ -449,6 +452,10 @@ def _operation(before, op, planes):
         from process_location import check
         fixture['location_errors'] = check(op['location_errors'], before, locate, controls, planes,
                                            op.get('pins'))
+        for feature in controls:
+            if 'vee_setting' in state[feature]:
+                from process_vee import check_angles
+                check_angles(state[feature], fixture['location_errors'])
     inspect_from = _references(op['inspect_from'], state, '检验起点')
     if 'taper_gauge' in op:
         require(tapered, '内锥测量只用于本序锥镗')
