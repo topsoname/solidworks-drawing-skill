@@ -38,14 +38,14 @@ def _correlations(names, items):
     return result
 
 
-def _capability(inputs, target, mean, variance):
+def capability(inputs, target, mean, variance, *, unmet=()):
     """Two-sided normal estimates only. Endpoints enclose arithmetic, not sampling uncertainty."""
     assumptions = ('stable', 'normal', 'independent_samples')
     fields(inputs, assumptions, ('subgroup_size',))
     require(all(type(inputs[k]) is bool for k in assumptions), '统计前提需逐项给出布尔值')
-    missing = [k for k in assumptions if not inputs[k]]
-    require(target is not None, '能力分析须给出封闭环的双侧规格 target')
-    lo, hi = bounds(target)
+    missing = [k for k in assumptions if not inputs[k]] + list(unmet)
+    require(target is not None, '能力分析须给出双侧规格 target')
+    lo, hi = target
     require(hi > lo, '双侧规格宽度须大于零')
     count = inputs.get('subgroup_size')
     if 'subgroup_size' in inputs:
@@ -104,5 +104,6 @@ def estimate(coefficients, spec, *, target=None):
                   interval=pair((mean-multiple*upper, mean+multiple*upper)),
                   rounded_outward=lower != upper, guaranteed=False)
     if 'capability' in spec:
-        result['capability'] = _capability(spec['capability'], target, mean, variance)
+        limits = bounds(target) if target is not None else None
+        result['capability'] = capability(spec['capability'], limits, mean, variance)
     return result

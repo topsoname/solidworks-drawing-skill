@@ -80,14 +80,51 @@ def _placement(hole, shaft, nominal, target):
                 shaft=deviations(hole[1]-b, hole[0]-a-s))
 
 
+def _sample_check(data, role, work, external, target):
+    from process_samples import screen
+    require(isinstance(data, dict) and data.get('role') == role and role in ('shaft', 'hole'),
+            '抽样须明确指定与本序一致的孔或轴 role')
+    report = screen({k: v for k, v in data.items() if k != 'role'}, work, diameter=True)
+    observed = bounds(report['observed_mm'])
+    h, s = (observed, external) if role == 'hole' else (external, observed)
+    report.update(role=role, mate_measured=False, observed_fit=_gap(h, s, target))
+    if not report['observed_fit']['feasible']:
+        report['issues'].append('observed_fit')
+        report['status'] = 'hold'
+    if report['issues']:
+        reasons = []
+        for issue in report['issues']:
+            if issue == 'outside_spec':
+                row = report['outside_spec'][0]
+                reasons.append(f'第{row["group"]}组第{row["member"]}件 {row["value_mm"]} mm 超出直径范围')
+            elif issue == 'reported_mismatch':
+                row = report['reported']['mismatches'][0]
+                reasons.append(f'第{row["index"]}组 {row["field"]} 与原始读数不符')
+            elif issue == 'zero_mean_range':
+                reasons.append('平均极差为零，无法估算组内波动')
+            elif issue == 'observed_fit':
+                reasons.append(report['observed_fit']['reason'])
+            elif issue == 'zone_events':
+                event = report['screening'][issue][0]
+                reasons.append(f'第{event["end"]}组触发连续点判异，窗口{event["window"]}组')
+            else:
+                label = dict(mean_signals='均值或单值越界', range_signals='极差越界',
+                             mean_sensitive='均值图系数取整影响结论', range_sensitive='极差表值影响结论')
+                reasons.append(f'{label[issue]}，组号 {report["screening"][issue]}')
+        report['reason'] = '，'.join(reasons)
+    return report
+
+
 def limits(spec):
-    fields(spec, ('method', 'nominal', 'hole', 'shaft'), ('target_mm', 'reported_gap_mm'))
+    fields(spec, ('method', 'nominal', 'hole', 'shaft'), ('target_mm', 'reported_gap_mm', 'samples'))
     require(spec['method'] == 'limits', '直径配合计算方式无效')
     nominal = _nominal(spec)
     hole, h = _band(spec['hole'], 'hole', nominal)
     shaft, s = _band(spec['shaft'], 'shaft', nominal)
     target = bounds(spec['target_mm']) if 'target_mm' in spec else None
     result = _gap(hole, shaft, target)
+    if 'samples' in spec:
+        result['calculated_fit_feasible'] = result['feasible']
     if target is not None:
         result['permitted_lower_deviations_um'] = _placement(hole, shaft, nominal, target)
     if 'reported_gap_mm' in spec:
@@ -99,13 +136,22 @@ def limits(spec):
         if given != result['gap_mm']:
             error = '所报最小孔轴差大于最大值' if lower > upper else '所报孔轴差与极限尺寸复算不一致'
             result.update(feasible=False, reason=f'{error}，所报 {given} mm，复算 {result["gap_mm"]} mm')
+    if 'samples' in spec:
+        data = spec['samples']
+        require(isinstance(data, dict), '需给出孔或轴的抽样记录')
+        role = data.get('role')
+        work, external = (hole, shaft) if role == 'hole' else (shaft, hole)
+        check = result['samples'] = _sample_check(data, role, work, external, target)
+        if check['status'] == 'hold':
+            result['feasible'] = False
+            result['reason'] = '，'.join(filter(None, (result.get('reason'), check['reason'])))
     return dict(result, nominal=fmt(nominal), units='mm', method='limits',
                 status='review_only' if result['feasible'] else 'hold',
                 released=False, scope='diameters_only', hole=h, shaft=s)
 
 
 def _check(spec, state, controls):
-    fields(spec, ('feature', 'nominal'), ('shaft', 'hole', 'target_mm'))
+    fields(spec, ('feature', 'nominal'), ('shaft', 'hole', 'target_mm', 'samples'))
     name = identifier(spec['feature'])
     body = state.get(name, {})
     role = body.get('kind')
@@ -136,6 +182,10 @@ def _check(spec, state, controls):
         design = _gap(declared, external, target) if role == 'hole' else _gap(external, declared, target)
         require(design['feasible'], '指定配合在全公差带内不能保证目标孔轴差')
         report.update(declared_work=item, declared_fit=design)
+    if 'samples' in spec:
+        readings = _sample_check(spec['samples'], role, work, external, target)
+        require(readings['status'] != 'hold', readings.get('reason', '直径抽样记录待查'))
+        report['samples'] = readings
     return report
 
 

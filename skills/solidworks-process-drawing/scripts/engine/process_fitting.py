@@ -116,13 +116,16 @@ def fit(data):
     base = ('method', 'terms', 'ranges', 'target', 'link')
     require(isinstance(data, dict), '需要修配或垫片分组参数')
     mode = data.get('method')
+    if mode == 'samples':
+        from process_samples import samples
+        return samples(data)
     if mode == 'limits':
         from process_diameter_fit import limits
         return limits(data)
     if mode == 'repair':
         fields(data, (*base, 'min_removal'), ('width', 'stock', 'max_removal'))
     else:
-        require(mode == 'shims', '只支持孔轴配合、单环修配或逐件选择垫片')
+        require(mode == 'shims', '只支持尺寸抽样、孔轴配合、单环修配或逐件选择垫片')
         fields(data, base, ('width', 'groups'))
     coefficients, ranges = links(data)
     chosen = identifier(data['link'])

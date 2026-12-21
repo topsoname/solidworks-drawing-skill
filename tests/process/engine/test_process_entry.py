@@ -113,6 +113,14 @@ class EntryPointTests(unittest.TestCase):
                 self.assertFalse(result['statistics']['guaranteed'])
             elif name == 'chain':
                 self.assertEqual(result['permitted'], ['27.9', '28.03'])
+            elif result['method'] == 'samples':
+                self.assertEqual(result['screening']['mean_range_mm'], '0.03')
+                self.assertEqual(result['outside_spec'], [])
+                data['groups_mm'][1][1] = 20.021
+                f.write_text(json.dumps(data), encoding='utf8')
+                blocked = self.run_cli(name, str(f))
+                self.assertEqual(blocked.returncode, 3)
+                self.assertEqual(json.loads(blocked.stdout)['outside_spec'][0]['excess_mm'], '0.001')
             elif result['method'] == 'limits':
                 self.assertEqual(result['gap_um'], ['19', '60'])
                 self.assertEqual(result['permitted_lower_deviations_um']['shaft'], ['-40', '-31'])
@@ -122,7 +130,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*6 + ['chain']*2 + ['limits', 'repair', 'shims', 'recheck', 'parting'])
+        self.assertCountEqual(covered, ['review']*6 + ['chain']*2 + ['limits', 'samples', 'repair', 'shims', 'recheck', 'parting'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):
