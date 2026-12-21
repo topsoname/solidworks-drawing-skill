@@ -48,8 +48,12 @@ class EntryPointTests(unittest.TestCase):
 
     def test_documented_inputs_execute_without_cad(self):
         document = (SKILL/'references'/'operation-input.md').read_text('utf8')
-        route, chain, repair, shims = re.findall(r'```json\n(.*?)```', document, re.S)
-        for name, value in [('review', route), ('chain', chain), ('fit', repair), ('fit', shims)]:
+        examples = re.findall(r'```json\n(.*?)```', document, re.S)
+        covered = []
+        for value in examples:
+            data = json.loads(value)
+            name = 'review' if 'operations' in data else ('fit' if 'method' in data else 'chain')
+            covered.append(data.get('method', name))
             f = self.work/'工序 01.json'
             f.write_text(value, encoding='utf-8-sig')
             out = self.run_cli(name, str(f))
@@ -57,7 +61,11 @@ class EntryPointTests(unittest.TestCase):
             result = json.loads(out.stdout)
             if name == 'review':
                 self.assertEqual(result['status'], 'review_only')
-                self.assertEqual(result['operations'][-1]['changes'][0]['radial_stock'], ['0.08', '0.18'])
+                row = result['operations'][-1]
+                if row['id'] == 'drill-H':
+                    self.assertEqual(row['depths']['H']['pilot']['min_clearance'], '28.492668839')
+                else:
+                    self.assertEqual(row['changes'][0]['radial_stock'], ['0.08', '0.18'])
             elif name == 'chain':
                 self.assertEqual(result['permitted'], ['27.9', '28.03'])
             elif result['method'] == 'repair':
@@ -65,6 +73,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
+        self.assertCountEqual(covered, ['review', 'review', 'chain', 'repair', 'shims'])
         self.assertFalse(self.home.exists())
 
     def test_duplicate_keys_and_non_finite_data_fail_closed(self):

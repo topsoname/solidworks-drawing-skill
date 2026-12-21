@@ -52,8 +52,19 @@
 平底盲孔保留 `depth`，锥底盲孔另给 `point_angle`。只给 `depth` 的计划按完整直径端点检查，遇到实际锥底时须补充角度后重新核实。通孔不接受这两项或 `min_web`。来料和钻孔工步使用相同字段。
 
 ```json
-{"method":"drill","feature":"H","entry":"top","xy":[12,25],"end":"blind",
- "diameter":[7.98,8.02],"depth":[16.97,17.03],"point_angle":[117,119],"min_web":28}
+{
+  "units":"mm",
+  "planes":{"base":"-Z","top":"+Z","side":"-X","stop":"-Y","pad":"+X"},
+  "stock":{
+    "base":{"kind":"plane"},"side":{"kind":"plane"},"stop":{"kind":"plane"},
+    "pad":{"kind":"plane"},"top":{"kind":"plane","from":"base","size":[47.98,48.02]}
+  },
+  "operations":[{
+    "id":"drill-H","locate":["base","side","stop"],"clamp":["pad"],"inspect_from":["top"],
+    "steps":[{"method":"drill","feature":"H","entry":"top","xy":[12,25],"end":"blind",
+              "diameter":[7.98,8.02],"depth":[16.97,17.03],"point_angle":[117,119],"min_web":28}]
+  }]
+}
 ```
 
 - `depths.H.pilot` 分别给出钻尖高度区间 `point_height`、入口至尖端的区间 `apex_depth` 和最小剩余壁厚 `min_clearance`。对完整同轴圆锥，尖高等于半径除以半顶角的正切。独立极限按最大孔径、最小顶角、最大圆柱深度和最薄壁组合。尖高向区间外侧取整至 10⁻⁹ mm，仅作计算保护。
