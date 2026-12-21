@@ -53,6 +53,8 @@ class EntryPointTests(unittest.TestCase):
         for value in examples:
             data = json.loads(value)
             name = 'review' if 'operations' in data else ('fit' if 'method' in data else 'chain')
+            if 'indirect' in data:
+                name = 'recheck'
             covered.append(data.get('method', name))
             f = self.work/'工序 01.json'
             f.write_text(value, encoding='utf-8-sig')
@@ -82,6 +84,15 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(guide['axis_drift'], '0.05321875')
                 else:
                     self.assertEqual(row['changes'][0]['radial_stock'], ['0.08', '0.18'])
+            elif name == 'recheck':
+                self.assertEqual(result['closed'], ['4.9', '4.91'])
+                self.assertEqual(result['finding'], 'within_target')
+                self.assertFalse(result['released'])
+                del data['readings']['overall']
+                f.write_text(json.dumps(data), encoding='utf8')
+                out = self.run_cli(name, str(f))
+                self.assertEqual(out.returncode, 3)
+                self.assertEqual(json.loads(out.stdout)['finding'], 'remeasure')
             elif name == 'chain' and 'statistics' in data:
                 self.assertEqual(result['closed'], ['27.2', '28.8'])
                 self.assertEqual(result['statistics']['interval'], ['27.61', '28.39'])
@@ -93,7 +104,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*5 + ['chain']*2 + ['repair', 'shims'])
+        self.assertCountEqual(covered, ['review']*5 + ['chain']*2 + ['repair', 'shims', 'recheck'])
         self.assertFalse(self.home.exists())
 
     def test_sequence_consumes_stock_once_and_stops_on_missing_result(self):

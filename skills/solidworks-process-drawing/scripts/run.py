@@ -86,6 +86,7 @@ def execute(argv=None):
     actions = parser.add_subparsers(dest="action")
     for name, desc in (('review', '根据来料和有序工步核对每道工序'),
                        ('chain', '计算一维封闭环或反算工序尺寸'),
+                       ('recheck', '复核间接测量的单件范围与复测条件'),
                        ('fit', '核对单环修配或按实测间隙选择垫片')):
         p = actions.add_parser(name, help=desc)
         p.add_argument('input', type=Path, metavar="FILE.json")
@@ -128,6 +129,9 @@ def execute(argv=None):
     if cmd == 'chain':
         from process_chain import chain
         return emit(chain(load(args.input, exact=True)))
+    if cmd == 'recheck':
+        from process_recheck import recheck
+        return emit(recheck(load(args.input, exact=True)))
     if cmd == 'fit':
         from process_fitting import fit
         return emit(fit(load(args.input, exact=True)))

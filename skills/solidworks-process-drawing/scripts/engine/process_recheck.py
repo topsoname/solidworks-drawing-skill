@@ -1,0 +1,57 @@
+"""Distinguish a process window from evidence about one indirectly measured dimension."""
+from process_chain import bounds, fields, fmt, identifier, inverse, links, pair, require, spread
+
+
+def _overlap(window, current):
+    if window is None:
+        return None
+    lo, hi = max(window[0], current[0]), min(window[1], current[1])
+    return pair((lo, hi)) if lo <= hi else None
+
+
+def _window(name, coeffs, limits, target):
+    others = {k: value for k, value in coeffs.items() if k != name}
+    return inverse(coeffs[name], spread(others, limits), target)
+
+
+def recheck(data):
+    """All intervals are closed. Never widen a batch tolerance from one set of readings."""
+    fields(data, ('terms', 'ranges', 'target', 'indirect', 'readings'))
+    coeffs, design = links(data)
+    probe = identifier(data['indirect'])
+    require(coeffs.get(probe), '间接量须是合并后系数非零的组成环')
+    require(set(design) == set(coeffs)-{probe}, '除间接量外，各组成环需逐项给定原范围')
+    target = bounds(data['target'])
+    observed = data['readings']
+    require(isinstance(observed, dict) and probe in observed, '需提供本件的间接测量范围')
+    require(set(observed) <= set(coeffs), '复测量未与同一尺寸链逐项对应')
+    readings = {k: bounds(v) for k, v in observed.items()}
+    guaranteed, possible = _window(probe, coeffs, design, target)
+    # Retain complete observations, even when they conflict with a planned range.
+    # Clipping to a nominal interval could manufacture a false acceptance.
+    conflicts = [k for k, (a, b) in readings.items()
+                 if k != probe and not design[k][0] <= a <= b <= design[k][1]]
+    current = {**design, **readings}
+    actual = spread(coeffs, current)
+    if target[0] <= actual[0] and actual[1] <= target[1]:
+        finding = 'within_target'
+    elif actual[1] < target[0] or actual[0] > target[1]:
+        finding = 'outside_target'
+    else:
+        finding = 'remeasure'
+    checks = {}
+    if finding == 'remeasure':
+        for key, (low, high) in current.items():
+            if not coeffs[key] or low == high:
+                continue
+            all_pass, some_pass = _window(key, coeffs, current, target)
+            checks[key] = dict(guaranteed=_overlap(all_pass, current[key]),
+                               possible=_overlap(some_pass, current[key]))
+    return dict(status='review_only' if finding == 'within_target' and not conflicts else 'hold',
+                released=False, finding=finding, target=pair(target), closed=pair(actual),
+                coefficients={k: fmt(v) for k, v in coeffs.items()}, indirect=probe,
+                batch=dict(guaranteed=pair(guaranteed) if guaranteed is not None else None,
+                           possible=pair(possible)),
+                readings={k: pair(v) for k, v in readings.items()}, conflicts=conflicts,
+                assumed={k: pair(v) for k, v in design.items() if k not in readings and coeffs[k]},
+                further_checks=checks)

@@ -418,6 +418,25 @@
 
 `terms` 中每一项是量名和有符号系数。同一个量复用同名，合并系数后计算。独立误差用不同名称。给全所有 `ranges` 时正算封闭环，可加 `target` 检查是否落在许可范围。只缺一个组成环时用 `solve` 反求满足整个目标的允许区间。结果以精确十进制文本或分数显示，不能直接四舍五入放宽上下限。该例可用区间为 27.90 至 28.03 mm。反算时可给正值 `increment` 指定数值步距。`permitted` 保留数学允许区间，`on_grid` 给出按步距向内收紧的区间，`closed` 用收紧后的值回代。区间内不存在满足步距的数值时返回不可行。仅剩一个数值也不证明设备有达到零公差的能力。统计法、非线性及角度链另行评审。
 
+## 间接测量与单件复核
+
+换测量基准后，整批保证区间外的读数可能仍对应合格的设计尺寸。用 `recheck` 把间接读数与同一件的其余实测量合并，不改变整批工序公差。下面设设计要求为总长减去量具读数，单位均为 mm。
+
+```json
+{
+  "terms":[["overall",1],["gage",-1]],
+  "target":[4.90,5.10],
+  "ranges":{"overall":[24.95,25.05]},
+  "indirect":"gage",
+  "readings":{"gage":[20.12,20.12],"overall":[25.02,25.03]}
+}
+```
+
+- `ranges` 仅填间接量之外的所有组成环的已知范围。`readings` 至少含间接量，按同件的测量依据填上下限，已知精确值可填两次相同值。不同测量共用的量保持同名。只有实测依据支持精确值时才取零宽区间。
+- 整批 `batch.guaranteed` 是 19.95 至 20.05。该区间内任一数值都能在其他组成环的全部允许组合下满足目标。若不存在这样的区间则为 `null`。`batch.possible` 是 19.85 至 20.15，仅表示存在能满足目标的组合。两区间均含端点。
+- 仅测得 20.12 时，`closed` 为 4.83 至 4.93，结论为 `remeasure`。按 `further_checks`，若总长复测范围完全落在 25.02 至 25.05 内，该链可以满足目标。每个复测范围只针对单独收紧这一项、其余范围保持不变的情况。
+- 加入示例中的同件总长后，`closed` 为 4.90 至 4.91，`finding` 为 `within_target`。全区间与目标无交集时为 `outside_target`。两区间仅在边界相触且仍存在超限可能时保留复测。若其他实测量超出原范围，`conflicts` 单列并暂缓，不截去超出部分。所有结果仅用于复核该尺寸链，不能据此报废、放行或放宽工序控制。
+
 ## 尺寸链的统计估计
 
 ```json
@@ -474,6 +493,7 @@
 ```text
 python process.py review route.json
 python process.py chain chain.json
+python process.py recheck readings.json
 python process.py fit fit.json
 python process.py inspect OP20.SLDPRT
 python process.py inspect OP30.SLDPRT

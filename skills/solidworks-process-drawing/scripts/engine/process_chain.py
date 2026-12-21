@@ -99,6 +99,17 @@ def links(data):
     return coefficients, ranges
 
 
+def inverse(k, other, target):
+    """Intervals for which all, or at least one, realization can meet the target."""
+    require(k, '待求环合并后系数为零')
+    lo, hi = other
+    tlo, thi = target
+    start, stop = tlo-lo, thi-hi
+    guaranteed = sorted((start/k, stop/k)) if start <= stop else None
+    possible = sorted(((tlo-hi)/k, (thi-lo)/k))
+    return guaranteed, possible
+
+
 def chain(data):
     """Evaluate the closing link or solve one component to guarantee the whole target."""
     fields(data, ('terms',), ('ranges', 'target', 'solve', 'increment', 'statistics'))
@@ -129,12 +140,10 @@ def chain(data):
         result['target'] = pair((tlo, thi))
         result['budget'] = fmt((thi - tlo) - (hi - lo))
     if unknown:
-        # Containment is required at *both* extremes, not ordinary interval subtraction.
-        lower, upper = tlo - lo, thi - hi
-        result.update(solve=unknown, other_links=pair((lo, hi)), feasible=lower <= upper)
-        if lower > upper:
+        permit, _ = inverse(k, (lo, hi), (tlo, thi))
+        result.update(solve=unknown, other_links=pair((lo, hi)), feasible=permit is not None)
+        if permit is None:
             return result
-        permit = sorted((lower / k, upper / k))
         result['permitted'] = pair(permit)
         if increment is not None:
             # Choose only values fully contained in the interval, including negative offsets.
