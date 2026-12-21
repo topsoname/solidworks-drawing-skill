@@ -1,6 +1,7 @@
 """Exact signed worst-case chains for independent closed ranges in one direction (mm)."""
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
+from math import ceil, floor
 
 
 def require(condition, why):
@@ -73,7 +74,7 @@ def spread(coefficients, ranges):
 
 def chain(data):
     """Evaluate the closing link or solve one component to guarantee the whole target."""
-    fields(data, ('terms', 'ranges'), ('target', 'solve'))
+    fields(data, ('terms', 'ranges'), ('target', 'solve', 'increment'))
     require(isinstance(data['terms'], list) and data['terms'], '尺寸链为空')
     require(isinstance(data['ranges'], dict), '缺少已知环的上下限')
     coefficients = {}
@@ -86,6 +87,10 @@ def chain(data):
     ranges = {identifier(n): bounds(v) for n, v in data['ranges'].items()}
     unknown = identifier(data['solve']) if 'solve' in data else None
     result = dict(coefficients={n: fmt(v) for n, v in coefficients.items()})
+    increment = None
+    if 'increment' in data:
+        increment = number(data['increment'])
+        require(unknown is not None and increment > 0, '取整步距仅用于反算且须为正值')
     if unknown:
         require(unknown in coefficients and unknown not in ranges and 'target' in data,
                 '反算要有目标区间和一个未给定的组成环')
@@ -105,6 +110,15 @@ def chain(data):
             return result
         permit = sorted((lower / k, upper / k))
         result['permitted'] = pair(permit)
+        if increment is not None:
+            # Choose only values fully contained in the interval, including negative offsets.
+            a, b = ceil(permit[0]/increment)*increment, floor(permit[1]/increment)*increment
+            result.update(increment=fmt(increment), feasible=a <= b)
+            if a > b:
+                result['reason'] = '当前步距下没有满足极限要求的数值'
+                return result
+            permit = (a, b)
+            result['on_grid'] = pair(permit)
         ranges[unknown] = permit
         coefficients[unknown] = k
         lo, hi = spread(coefficients, ranges)

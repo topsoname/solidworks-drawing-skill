@@ -34,6 +34,30 @@ class SizeTests(TestCase):
         self.assertEqual(result['budget'], '-0.11')
         self.assertNotIn('permitted', result)
 
+    def test_two_sided_build_up_grid_and_reverse_substitution(self):
+        r = chain(dict(terms=[['core', 1], ['coat', 2]], ranges=dict(coat=[.017, .026]),
+                       solve='core', target=[41.98, 42.033], increment=.01))
+        self.assertEqual(r['permitted'], ['41.946', '41.981'])
+        self.assertEqual(r['on_grid'], ['41.95', '41.98'])
+        self.assertEqual(r['closed'], ['41.984', '42.032'])
+        self.assertTrue(r['feasible'])
+        bad = chain(dict(terms=[['core', 1], ['coat', 2]], ranges=dict(
+            core=[41.94, 41.98], coat=[.017, .026]), target=[41.98, 42.033]))
+        self.assertFalse(bad['feasible'])
+
+    def test_no_grid_point_and_signed_offsets(self):
+        spec = dict(terms=[['shift', -3]], ranges={}, target=[1, 2], solve='shift')
+        result = chain(dict(spec, increment=.1))
+        self.assertEqual(result['on_grid'], ['-0.6', '-0.4'])
+        self.assertEqual(result['closed'], ['1.2', '1.8'])
+        bad = chain(dict(spec, increment=1))
+        self.assertFalse(bad['feasible'])
+        self.assertNotIn('on_grid', bad)
+        self.assertNotIn('closed', bad)
+        for step in (-.01, 0):
+            with self.assertRaises(ValueError):
+                chain(dict(spec, increment=step))
+
     def test_forward_checks_both_limits_not_only_span(self):
         result = chain(dict(terms=[['s', 1]], ranges=dict(s=[.01, .1]), target=[.1, .3]))
         self.assertFalse(result['feasible'])
