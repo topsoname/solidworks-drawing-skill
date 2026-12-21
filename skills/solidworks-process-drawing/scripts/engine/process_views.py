@@ -248,7 +248,7 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
                f'{k} 装夹后的投影对齐位置不符')
     evidence = ('edge_plan', 'index_edges', 'profile_edges', 'plate_references',
                 'through_edges', 'seat_edges', 'coordinate_edges', 'taper_edges', 'panel_views', 'angle_views',
-                'ring_views', 'fork_views', 'sheet_views', 'blank_views')
+                'ring_views', 'fork_views', 'sheet_views', 'blank_views', 'cross_views')
     if any(k in proof for k in evidence) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view
@@ -270,6 +270,7 @@ def build(api, req):
     require(proof.get('profile') != 'blank' or proof.get('blank_views'), '缺少落料外周和原边的投影依据')
     require(proof.get('profile') != 'sheet' or proof.get('sheet_views'), '缺少冲孔板面与折弯截面的投影依据')
     require(proof.get('profile') != 'fork' or proof.get('fork_views'), '缺少叉形件孔口、板厚及台面投影依据')
+    require(proof.get('profile') != 'cross' or proof.get('cross_views'), '缺少交叉孔投影依据')
     require(proof.get('profile') != 'ring' or proof.get('ring_views'), '缺少径向孔的相贯边证据')
     require(proof.get('profile') != 'angle' or proof.get('angle_views'), '缺少角形料的加工和截面依据')
     require(proof.get('profile') != 'panel' or proof.get('panel_views'), '缺少铣削轮廓投影依据')
@@ -311,7 +312,11 @@ def build(api, req):
             doc.SetUserPreferenceToggle(6, False)
             for view in views.values():
                 view.SetDisplayMode4(False, 1, False, False, False)
-            if 'ring_views' in proof:
+            if 'cross_views' in proof:
+                from process_cross_view import apply
+                api.prepare_proof(doc)
+                apply(api, doc, views, scan, proof['cross_views'], plan['feature_views'])
+            elif 'ring_views' in proof:
                 from process_ring_view import apply
                 api.prepare_proof(doc)
                 apply(api, doc, views, scan, proof['ring_views'])

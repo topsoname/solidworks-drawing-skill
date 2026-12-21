@@ -575,6 +575,41 @@ process.cmd project before.json after.json --front=-Y --up=+Z --same-frame
 
 比较两件前必须核实原点、方向和单位相同。看图能区分的方向列入 `distinguishing_views`。`changes` 分别给出增加、消失、实虚线变化和仅来源边改变的区间。最后一种不会单独改变图面外观，这类视图列入 `only_source_changed`，不能沿用原边的关联。若 `same_lines` 为真，仍可能存在实虚线变化。结果仅供审查视向，不识别加工方法、推定尺寸、改变标注或代替 `stage` 及原生视图复开检查。
 
+### 矩形件交叉孔
+
+来料为六平面矩形件，已有一个轴向直通圆孔。本序在与它垂直的方向上增加一个有整圆入口的直孔，两轴须相交。用当前版本的 `inspect` 重新读取两件。可先单独查本序的六向投影。
+
+```bat
+process.cmd project after.json --front=+Y --up=+Z --bores
+```
+
+以下为自建试件示例，尺寸单位为 mm。来料的 Z 向通孔直径 20，沿 +Y 面朝内新增直径 14 的孔，其轴心的 X、Z 坐标分别为 0、17。沿孔轴以外的两个模型轴按 X、Y、Z 的顺序填写 `xy`。装夹面仅代表此例的输入。
+
+```json
+{
+  "units":"mm",
+  "planes":{"top":"+Z","base":"-Z","front":"+Y","back":"-Y","side":"-X","clampside":"+X"},
+  "stock":{
+    "base":{"kind":"plane"},
+    "top":{"kind":"plane","from":"base","size":[40,40]},
+    "front":{"kind":"plane"},
+    "back":{"kind":"plane","from":"front","size":[52,52]},
+    "side":{"kind":"plane"},
+    "clampside":{"kind":"plane","from":"side","size":[72,72]},
+    "b0":{"kind":"hole","diameter":[20,20],"end":"through","entry":"top","xy":[0,0]}
+  },
+  "operations":[{
+    "id":"OP20","locate":["base","back","side"],"clamp":["clampside"],
+    "inspect_from":["base","side"],"setup_view":{"front":"+Y","up":"+Z"},
+    "steps":[{"feature":"b1","entry":"front","method":"cross_bore","intersects":"b0","diameter":[14,14],"end":"into_bore","xy":[0,17]}]
+  }]
+}
+```
+
+- 每序单列一个 `cross_bore`，`intersects` 指向原通孔。`into_bore` 表示全径交到原孔为止，远面没有开口，要求新孔最大直径不大于原孔最小直径。`through` 表示穿过工件，在相对端面也有完整孔口。仅靠两个出口无法判定从哪侧加工，`entry` 由工序指定。
+- 先核实原孔直径、轴心、两端开口及外形。逐条检查相贯边的两侧孔壁、参数端点、采样和轴截面交点。沿两孔公共法向看，等径正交时对照半椭圆的直线投影。异径正交时用大小半径 R、r 求曲线顶点到中心的距离 √(R²−r²)，近等径也按曲线复核。与实际轴线偏置、断边、缺失孔口或装夹可能干涉的情形分开处理。
+- 原生待审图检查各孔的正视圆边及内部相贯线的分支、细虚线和覆盖范围。显示折线允许的偏差仅用于检查软件显示，不能放宽实体或工艺公差。明确指定高亮时只改变本序入口圆边。工件交通不证明刀尖、全径行程、对壁避让或夹具让刀已核清。`tool_travel_verified` 维持为 `false`，不产生孔深或放行结论。
+
 ## 本序加工边
 
 工序可选 `"highlight":"red_thick"`。只在当前待审工作图的指定投影内改变本序原生边和轮廓的线色、线宽。未指定时沿用原显示。该选项仅适合已有工艺依据的显示方案和试件验证。用户未确认颜色时保持默认。

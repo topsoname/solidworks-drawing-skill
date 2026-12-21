@@ -82,6 +82,12 @@ class EntryPointTests(unittest.TestCase):
                 elif row['id'] == 'K4':
                     self.assertEqual(row['profile'], 'fork')
                     self.assertEqual(row['outgoing']['cross']['from_bottom'], ['34.94', '35.06'])
+                elif row.get('profile') == 'cross':
+                    self.assertEqual(row['control'], {'b1': ['cross_bore']})
+                    self.assertEqual(row['outgoing']['b1']['intersects'], 'b0')
+                    self.assertEqual(row['outgoing']['b1']['end'], 'into_bore')
+                    self.assertFalse(row['changes'][0]['tool_travel_verified'])
+                    self.assertEqual(row['depths'], {})
                 elif row['id'] == 'R2':
                     self.assertEqual(row['profile'], 'ring')
                     self.assertEqual(row['changes'][0]['index_station']['machine']['step_spaces'], 12)
@@ -190,7 +196,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*11 + ['chain']*2 + ['limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
+        self.assertCountEqual(covered, ['review']*12 + ['chain']*2 + ['limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

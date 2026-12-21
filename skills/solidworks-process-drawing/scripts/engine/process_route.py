@@ -379,6 +379,12 @@ def _check_chain(spec, before, after):
 
 
 def _operation(before, op, planes):
+    require(not any('intersects' in obj for obj in before.values()),
+            '相贯孔后续工序需另查孔壁及装夹接触')
+    if isinstance(op.get('steps'), list) and any(
+            isinstance(s, dict) and s.get('method') == 'cross_bore' for s in op['steps']):
+        from process_cross_stage import operation
+        return operation(before, op, planes)
     if any(v['kind'] == 'fork_stock' for v in before.values()):
         from process_fork_route import operation as fork_operation
         return fork_operation(before, op)

@@ -183,25 +183,37 @@ def resolve(plan, roles, visible, scan, profile_role=None):
     return found
 
 
-def _attributes(edges, values, *, strokes=None):
+def _segments(edges, values, *, ellipse=None):
     """GetPolylines7 stores variable-sized geometry before the display fields."""
     def count(x):
         require(isfinite(x) and x >= 0 and int(x) == x, '原生显示段计数无效')
         return int(x)
 
-    n = 0
+    n = padding = 0
     for edge in edges:
         require(n+2 <= len(values), '原生显示段缺头')
         kind = values[n]
-        start = n+2+count(values[n+1])
+        size = count(values[n+1])
+        # SW 2021 SP5 may reserve 17 unused values per edge-on ellipse.
+        # It stores the zero padding at the end of the array, not inline.
+        # Accept only the observed type and a confirmed model ellipse.
+        if kind == 0 and size == 17 and ellipse is not None and ellipse(edge):
+            padding += size
+            size = 0
+        start = n+2+size
         require(start+7 <= len(values), '原生显示段缺少线型')
-        color, _, _, weight, _, _, length = values[start:start+7]
+        color, style, font, weight, _, _, length = values[start:start+7]
         n = start+7+3*count(length)
         require(n <= len(values) and isfinite(color) and isfinite(weight), '原生显示段不完整')
-        if strokes is not None and kind == 0 and length == 2:
-            strokes.append(values[start+7:n])
+        yield edge, kind, color, style, font, weight, values[start+7:n]
+    require(n+padding == len(values) and not any(values[n:]), '原生显示段与返回边数不一致')
+
+
+def _attributes(edges, values, *, strokes=None):
+    for edge, kind, color, _, _, weight, points in _segments(edges, values):
+        if strokes is not None and kind == 0 and len(points) == 6:
+            strokes.append(points)
         yield edge, color, weight
-    require(n == len(values), '原生显示段与返回边数不一致')
 
 
 def _display(api, view, role):
@@ -266,6 +278,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     scan = scan_model(part, api.call, api.vector)
     require(geometry_signature(scan.faces) == proof['geometry']['after']['geometry_signature'],
             '加工边复核时的实际模型几何发生变化')
+    if 'cross_views' in proof:
+        from process_cross_view import readback as crossed_readback
+        return crossed_readback(api, views, proof, roles, scan)
     if 'blank_views' in proof:
         from process_blank_view import readback as blank_readback
         return blank_readback(api, views, proof, roles, scan)
