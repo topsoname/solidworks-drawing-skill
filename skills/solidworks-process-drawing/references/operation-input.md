@@ -38,7 +38,7 @@
 | `ream`、`bore`、`grind_id` | 同侧全长改径，给 `entry`、`diameter`、`max_offset`。仅镗孔支持在计划中给出纠偏后的 `xy`。铰孔不能凭直径达标认定位置合格 |
 | `taper_bore` | 贯通内锥，分别给大端 `entry`、小端 `exit`、两端直径 `large_diameter` 与 `small_diameter`、角度 `angle` 和 `max_offset` |
 | `turn`、`grind_od` | 外圆全长减径，给 `diameter`、`max_offset`。来料外圆用 `kind: shaft`、直径区间 `diameter`、轴线 `axis` 与中心 `xy` |
-| `tap` | 已有底孔，单独给 `entry`、规格 `size`、`end`。只有 `partial` 给有效牙深 `depth`。不从规格估算或批准底孔直径 |
+| `tap` | 已有底孔，单独给 `entry`、规格 `size`、`end`。只有 `partial` 给有效牙深 `depth`。可用 `tap_travel` 单查刀端行程。不从规格估算或批准底孔直径 |
 | `counterbore` | 已有底孔，给 `entry`、`diameter`、`depth`。不同起算面或与螺纹相交需另核实 |
 | `coat` | 在单个完整外圆或单层直通内孔上均匀涂覆，给单侧径向厚度 `thickness`，可另给涂后 `diameter` 要求 |
 | `keyseat` 孔内槽 | 新槽的 `bore` 为已有通孔名，`direction` 为径向如 `+Y`，`width` 为槽宽，`across_bore` 从槽底量至对侧孔壁。后续改径时重算跨孔尺寸 |
@@ -379,6 +379,40 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
 - `clear_below` 是从实际背面至钻尖扫掠范围内最近障碍的轴向净空。与 `min_gap` 同给，扣去尖端伸出后须有正间隙并达到下限。两项都省略时 `backing.status` 为 `unknown`。净空取自输入，未模拟夹具实体、切屑、偏摆及进退刀全程。
 - `changes[].breakthrough` 按壁厚上下限计算，`stage` 的 `breakthrough.H` 按模型实测厚度重算。示例最坏净空余量为 1.58 mm，模型若厚 48 mm 则下限为 1.6 mm。可同时给转速（r/min）和每转进给（mm/r），`feed_seconds` 只计匀速单次进给，不含回程。
 - `views` 的 `through_openings` 核对图上可见进刀孔口、实体两端整圆、外法向和同一贯通圆柱面。出口来源标记为 `model`，钻入方向仍按工序依据指定。在本序改动端面或后续开槽、铰削等改变孔口时须分序核实。
+
+### 攻丝时分开核对牙深和刀端行程
+
+在已有直底孔的 `tap` 工步内可给 `tap_travel`，仅按已选切削丝锥的轴向尺寸试算。省略时仍按孔的各层终止条件检查，不代表已验证丝锥行程。以下为虚构量值的边界测试，单位 mm。
+
+```json
+{
+  "units": "mm", "planes": {"top": "+Z", "base": "-Z"},
+  "stock": {
+    "base": {"kind":"plane"}, "side": {"kind":"plane"}, "tab": {"kind":"plane"},
+    "top": {"kind":"plane", "from":"base", "size":[31,31.2]},
+    "h": {"kind":"hole", "entry":"top", "diameter":[9.7,9.8],
+          "end":"blind", "depth":[12,12.5], "point_angle":[118,118]}
+  },
+  "operations": [{
+    "id":"tap-H", "locate":["base","side"], "clamp":["tab"], "inspect_from":["top"],
+    "steps": [{
+      "method":"tap", "feature":"h", "entry":"top",
+      "size":"M11×1.25", "end":"partial", "depth":[7,8],
+      "tap_travel":{
+        "tool":"T7", "basis":"试算给定的轴向尺寸", "thread_size":"M11×1.25",
+        "application":"partial_only", "lead_in":[3.1,3.3], "projection":[0.1,0.2],
+        "min_gap":0.7, "tip_from_entry":[10.5,11.2]
+      }
+    }]
+  }]
+}
+```
+
+- 给出刀具标识、依据、与本工步一致的规格。按已核实的适用条件选 `through_only`（必须切出后退刀）、`partial_only`（仅核实了中途退刀）或 `either`。通底孔的局部螺纹也按中途退刀检查。
+- `projection` 是刀具最前点至切入锥起始处的轴向距离，无突出部时明确给零区间。`lead_in` 从该处量至第一个完整牙型。两者之和从刀端位置扣一次。所有范围按独立极限组合核对。入口为实际螺纹起算平面，另有沉台、复杂入口、挤压成形等情况需另核。
+- 盲底孔以完整圆柱终点为界，不利用钻尖锥体。若示例底孔深度为 12 至 12.5，刀端离圆柱终点还剩 0.8 至 2，完整牙型终点在入口后 7 至 8。对通底孔，需有已核实的壁厚和背面至障碍的可用范围 `clear_below`。两种情况都给正的最小净距 `min_gap`。
+- 只有攻通时给 `min_full_exit`，表示第一个完整牙型至少需要越出背面多少。厚件限制最浅行程，薄件限制最深行程。按已选刀具和工况给出，不从公称规格推算。
+- `changes[].tap_travel.tip_window` 是满足上述轴向条件的刀端区间。给出包含过冲的实际最深位置范围 `tip_from_entry` 时，另核对两端，输出 `full_from_entry` 与 `remaining`。前者为按刀端位置推得的完整牙型起始刃所在位置。它可以在工件外。后者为至限制位置的剩余距离。缺实际范围时仅给 `window_only`。行程数据不进入零件尺寸和深度链，不证明排屑、刀柄避让、牙型质量或程序可执行性。
 
 ### 钻套引偏
 

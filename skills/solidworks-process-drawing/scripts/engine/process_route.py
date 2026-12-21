@@ -428,12 +428,18 @@ def _operation(before, op, planes):
     for i, step in enumerate(op['steps'], 1):
         try:
             require(isinstance(step, dict), '工步需要对象')
-            cut = {k: v for k, v in step.items() if k not in ('guide', 'breakthrough')}
+            cut = {k: v for k, v in step.items() if k not in ('guide', 'breakthrough', 'tap_travel')}
             if tapered:
                 from process_taper import cut as cut_taper
                 extra = cut_taper(state, cut, planes, _distances(state, planes))
             else:
                 extra = _cut(state, cut)
+            if 'tap_travel' in step:
+                from process_tapping import check as check_tap
+                require(step['method'] == 'tap', '丝锥行程只适用于攻丝工步')
+                hole = state[step['feature']]
+                span = _distances(state, planes).get(hole['entry'])
+                extra['tap_travel'] = check_tap(step['tap_travel'], hole, span)
             if 'breakthrough' in step:
                 from process_through import check as check_through
                 require(step['method'] == 'drill', '越程核对只适用于钻孔工步')

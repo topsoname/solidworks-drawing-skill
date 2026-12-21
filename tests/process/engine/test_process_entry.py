@@ -149,6 +149,11 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(item['requirement']['upper']['rule'], 'maximum')
                     self.assertEqual(item['requirement']['lower']['rule'], '16_percent')
                     self.assertFalse(item['copy_checked'])
+                elif row['id'] == 'tap-H':
+                    travel = row['changes'][0]['tap_travel']
+                    self.assertEqual(travel['tip_window'], ['10.5', '11.2'])
+                    self.assertEqual(travel['remaining'], ['0.8', '2'])
+                    self.assertEqual(row['outgoing']['h']['thread']['depth'], ['7', '8'])
                 elif row['id'] == 'drill-H':
                     self.assertEqual(row['depths']['H']['pilot']['min_clearance'], '28.492668839')
                     guide = row['changes'][0]['guide']
@@ -243,7 +248,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*12 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
+        self.assertCountEqual(covered, ['review']*13 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'drill_web', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):
