@@ -13,6 +13,55 @@ from process_depth import choose, compact
 from process_projection import DIRECTIONS, correction, frames, orientation
 
 
+_FRAME = (25, 105, 1175, 826)
+_SCALES = (.02, .05, .1, .2, .4, .5, 1., 2., 2.5, 4., 5., 10., 20., 50., 100.)
+
+
+def _outline_shift(rectangles):
+    """Translate all centers together, retaining scale and projected alignment."""
+    delta = []
+    for i in (0, 1):
+        start = min(r[i] for r in rectangles)
+        end = max(r[i+2] for r in rectangles)
+        low, high = _FRAME[i], _FRAME[i+2]
+        # Leave room for the 4-decimal readback at both sides of the sheet.
+        if end-start >= high-low-.0002:
+            return None
+        delta.append(0 if low+.0001 < start and end < high-.0001
+                     else (low+high-start-end)/2)
+    for i, (a, b, c, d) in enumerate(rectangles):
+        for x, y, z, w in rectangles[:i]:
+            if not (c < x or z < a or d < y or w < b):
+                return None
+    return delta
+
+
+def _fit_facets(api, doc, views, plan, center, span, setup):
+    # A face box can include more of a sloping support surface than the part.
+    # Never use that envelope to infer stock, a feature size or the model center.
+    while True:
+        api.prepare_proof(doc)
+        boxes = [[round(x*1000, 4) for x in view.GetOutline] for view in views.values()]
+        require(all(all(isfinite(x) for x in box) and box[2] > box[0] and box[3] > box[1]
+                    for box in boxes), '待审视图实际边界无效')
+        shift = _outline_shift(boxes)
+        if shift is not None:
+            if any(shift):
+                for xy in plan['centers'].values():
+                    xy[0] += shift[0]
+                    xy[1] += shift[1]
+                _align(api, doc, center, views, plan)
+            return
+        plan.update(view_plan(span, setup=setup, projection_views=list(views),
+                              after_denominator=plan['denominator']))
+        scale = plan['denominator']
+        doc.GetCurrentSheet.SetScale(1., scale, True, True)
+        for view in views.values():
+            view.ScaleRatio = api.vec([1., scale])
+        ensure(doc.ForceRebuild3(False) and not doc.Extension.NeedsRebuild2, '投影视图调整比例后重建失败')
+        _align(api, doc, center, views, plan)
+
+
 def binding(stage, report, source):
     require(re.fullmatch(r'[\w-]{1,32}', identifier(stage)), '工序编号需为短名称')
     require(source.is_file() and source.suffix.lower() == '.sldprt', '需要本序的原生模型')
@@ -50,14 +99,17 @@ def _stepped_turning(measured, normal):
             and sum('normal' in row for row in measured.values()) == len(journals)+1)
 
 
-def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None, slab=None):
+def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None, slab=None,
+              *, projection_views=(), after_denominator=0):
     """Add first-angle projections for current entry faces hidden from the default three."""
     require(len(span) == 3 and all(isfinite(x) and x > 0 for x in span), '模型范围无效')
     axes = frames(setup)
     roles = {basis[2]: k for k, basis in axes.items()}
     require(all(v in roles for v in (view_from or {}).values()), '进刀面未对应常规视图')
     entries = {name: roles[v] for name, v in (view_from or {}).items()}
-    required = set(entries.values())
+    require(not projection_views or (not entries and not measured and set('FRU') <= set(projection_views)
+            and set(projection_views) <= axes.keys()), '全平面投影需要主、右、俯视向')
+    required = set(entries.values()).union(projection_views)
     x, y, z = (span['XYZ'.index(axis[1])] for axis in axes['F'])
     horizontal = ['R', 'F']
     vertical = ['U', 'F']
@@ -148,8 +200,8 @@ def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None,
     def occupied(order, sizes, d):
         return sum(sizes[key] for key in order)/d + 80*(len(order)-1)
 
-    denominator = next((d for d in (.02, .05, .1, .2, .4, .5, 1., 2., 2.5, 4., 5., 10., 20., 50., 100.)
-                        if occupied(horizontal, widths, d) <= 1060
+    denominator = next((d for d in _SCALES if d > after_denominator
+                        and occupied(horizontal, widths, d) <= 1060
                         and occupied(vertical, heights, d) <= 620), None)
     require(denominator is not None, '当前纸幅无法放下投影')
 
@@ -232,8 +284,9 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
         ensure(view.GetDisplayMode2 == 1, '隐线显示方式不符')
         ensure(not view.GetAnnotations, '模板自动生成了未经确认的标注')
         bounds = [round(x*1000, 4) for x in view.GetOutline]
-        ensure(25 < bounds[0] < bounds[2] < 1175 and 105 < bounds[1] < bounds[3] < 826,
-               '实际视图超出工序可用图幅')
+        ensure(_FRAME[0] < bounds[0] < bounds[2] < _FRAME[2]
+               and _FRAME[1] < bounds[1] < bounds[3] < _FRAME[3],
+               f'{k} 实际视图超出工序可用图幅 {bounds} mm')
         for other in result.values():
             a, b, c, d = other['outline']
             ensure(c < bounds[0] or d < bounds[1] or bounds[2] < a or bounds[3] < b,
@@ -248,7 +301,7 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
                f'{k} 装夹后的投影对齐位置不符')
     evidence = ('edge_plan', 'index_edges', 'profile_edges', 'plate_references',
                 'through_edges', 'seat_edges', 'coordinate_edges', 'taper_edges', 'panel_views', 'angle_views',
-                'ring_views', 'fork_views', 'sheet_views', 'blank_views', 'cross_views')
+                'ring_views', 'fork_views', 'sheet_views', 'blank_views', 'cross_views', 'facet_views')
     if any(k in proof for k in evidence) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view
@@ -270,6 +323,7 @@ def build(api, req):
     require(proof.get('profile') != 'blank' or proof.get('blank_views'), '缺少落料外周和原边的投影依据')
     require(proof.get('profile') != 'sheet' or proof.get('sheet_views'), '缺少冲孔板面与折弯截面的投影依据')
     require(proof.get('profile') != 'fork' or proof.get('fork_views'), '缺少叉形件孔口、板厚及台面投影依据')
+    require(proof.get('profile') != 'facet' or proof.get('facet_views'), '缺少平面交线与来源依据')
     require(proof.get('profile') != 'cross' or proof.get('cross_views'), '缺少交叉孔投影依据')
     require(proof.get('profile') != 'ring' or proof.get('ring_views'), '缺少径向孔的相贯边证据')
     require(proof.get('profile') != 'angle' or proof.get('angle_views'), '缺少角形料的加工和截面依据')
@@ -301,7 +355,8 @@ def build(api, req):
             setup = proof['fixture'].get('setup_view')
             span, center = _model_range(model.GetBodies2(0, False))
             plan = view_plan(span, proof['view_from'], setup, proof['outgoing'],
-                             proof.get('depth_views'), proof.get('slab'))
+                             proof.get('depth_views'), proof.get('slab'),
+                             projection_views=proof.get('facet_views', {}).get('views', ()))
             keys = plan['model_views']
             native = dict(denominator=plan['denominator'], model_center=center,
                           centers={key: plan['centers'][k] for k, key in keys.items()})
@@ -312,7 +367,9 @@ def build(api, req):
             doc.SetUserPreferenceToggle(6, False)
             for view in views.values():
                 view.SetDisplayMode4(False, 1, False, False, False)
-            if 'cross_views' in proof:
+            if 'facet_views' in proof:
+                _fit_facets(api, doc, views, plan, center, span, setup)
+            elif 'cross_views' in proof:
                 from process_cross_view import apply
                 api.prepare_proof(doc)
                 apply(api, doc, views, scan, proof['cross_views'], plan['feature_views'])

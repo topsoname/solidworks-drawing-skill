@@ -126,7 +126,8 @@ class VisibilityTests(TestCase):
             with self.assertRaises(ValueError):
                 shell(report)
 
-    def test_optional_native_trace_is_all_or_nothing(self):
+    @staticmethod
+    def _native():
         src = example()
         indices = {geometry_signature([f]): f['j'] for f in src['faces']}
         edges = []
@@ -140,6 +141,10 @@ class VisibilityTests(TestCase):
         scan = SimpleNamespace(faces=src['faces'], adj=lambda e: e.adj)
         doc = SimpleNamespace(GetBodies2=lambda *a: [SimpleNamespace(GetEdges=edges)])
         api = SimpleNamespace(vector=lambda a, n: a, call=lambda x: x)
+        return src, doc, scan, api, edges
+
+    def test_optional_native_trace_is_all_or_nothing(self):
+        src, doc, scan, api, edges = self._native()
         result = facets(doc, scan, api)
         self.assertEqual(len(result['planar_edges']), len(edges))
         self.assertEqual(shell(src)[1], shell(dict(src, **result))[1])
@@ -147,4 +152,42 @@ class VisibilityTests(TestCase):
         self.assertEqual(facets(doc, scan, api), {})
         edges[0].GetCurve.IsLine = True
         edges[1].adj = [-5, 1]
+        self.assertEqual(facets(doc, scan, api), {})
+
+    def test_actual_plane_intersection_can_be_returned_as_spcurve(self):
+        src, doc, scan, api, edges = self._native()
+        edge = edges[0]
+        edge.GetCurve.Identity = 3006
+        edge.GetCurve.IsLine = False
+        a, b = src['planar_edges'][0]['ends']
+        def at(t, order):
+            return [x+t*t*(y-x) for x, y in zip(b, a)]
+        edge.Evaluate2 = at
+        result = facets(doc, scan, api)
+        self.assertEqual(shell(src)[1], shell(dict(src, **result))[1])
+        record, = [e for e in result['planar_edges'] if 'intersection' in e]
+        self.assertEqual(len(record['intersection']['points']), 9)
+        record['intersection']['points'][4][2] += .01
+        with self.assertRaises(ValueError):
+            shell(dict(src, **result))
+
+    def test_unproved_spcurve_must_not_be_treated_as_a_chord(self):
+        src, doc, scan, api, edges = self._native()
+        edge = edges[0]
+        edge.GetCurve.Identity = 3006
+        edge.GetCurve.IsLine = False
+        a, b = src['planar_edges'][0]['ends']
+        def at(t, order):
+            return [x+t*(y-x) for x, y in zip(a, b)]
+        for wrong in [lambda t: [x+(.01 if t == .5 else 0) for x in at(t, 0)],
+                      lambda t: at(1-t if t == .25 else t, 0),
+                      lambda t: at(t*.99, 0)]:
+            edge.Evaluate2 = lambda t, order: wrong(t)
+            self.assertEqual(facets(doc, scan, api), {})
+        edge.Evaluate2 = at
+        edge.GetCurve.Identity = 3004
+        self.assertEqual(facets(doc, scan, api), {})
+        edge.GetCurve.Identity = 3006
+        i, j = edge.adj
+        scan.faces[i]['props'] = scan.faces[j]['props']
         self.assertEqual(facets(doc, scan, api), {})

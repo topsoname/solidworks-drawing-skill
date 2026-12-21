@@ -575,6 +575,22 @@ process.cmd project before.json after.json --front=-Y --up=+Z --same-frame
 
 比较两件前必须核实原点、方向和单位相同。看图能区分的方向列入 `distinguishing_views`。`changes` 分别给出增加、消失、实虚线变化和仅来源边改变的区间。最后一种不会单独改变图面外观，这类视图列入 `only_source_changed`，不能沿用原边的关联。若 `same_lines` 为真，仍可能存在实虚线变化。结果仅供审查视向，不识别加工方法、推定尺寸、改变标注或代替 `stage` 及原生视图复开检查。
 
+### 保存全平面件的待审投影
+
+未指定 `--native` 时，`project` 只读报告，不启动 SOLIDWORKS。要核对实际显示，在末尾明确指定与最后一份报告匹配的 SLDPRT。该入口仅适用于上述全平面直边件。
+
+```bat
+process.cmd project part.json --front=-Y --up=+Z --native part.SLDPRT
+process.cmd project before.json after.json --front=+Y --up=+Z --same-frame --native after.SLDPRT
+process.cmd project part.json --front=-Y --up=+Z --native part.SLDPRT --six-views
+```
+
+- 默认按装夹方向建主、右、俯三个第一角法视图。比较两件时绘制后一件，只有当三个视向均看不出变化、其他常规方向能区分时，才自动增补一个能区分的方向。六向都看不出区别时保留比较结果，不能判定两件完全相同。可指定 `--six-views` 一次核实全部方向。
+- 对两实面相交形成的特殊曲线边，只有两面均为平面且不平行、交线方向正确、实际边长等于端点间距、有限边的端点和内部取点都沿该直线连续单向排列时才接受。端视积聚成一点时检查该点位置，不按一段线计长。
+- 先用实体极点确定位置和比例，建图后按各视图实际占用的范围复查。越界时先整组平移，保持对齐。确实放不下或视图重叠时，按下一个较小比例重新排布。视图外框不用于量取实体尺寸。
+- 保存前、复开后和异目录试开时核对每个视图的模型、配置、转换方向、投影边两端和相邻面。只允许相同实体边的同一种线型在同一段范围内拆分或合并。缺段、重复线、实虚分界或关联错误均不通过。
+- 输出的 `native` 给出工作副本、检查报告和原生显示预览。图中不加尺寸、加工标记或检验符号，不能代替工序图、加工批准或正式交付。交叉孔的原生检查用 `views`。
+
 ### 矩形件交叉孔
 
 来料为六平面矩形件，已有一个轴向直通圆孔。本序在与它垂直的方向上增加一个有整圆入口的直孔，两轴须相交。用当前版本的 `inspect` 重新读取两件。可先单独查本序的六向投影。
@@ -874,7 +890,7 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 
 ## 命令与边界
 
-在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`recheck`、`parting`、`fit`、`project`、`compare`、`stage`、`sequence` 无需启动 CAD。
+在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`recheck`、`parting`、`fit`、不带 `--native` 的 `project`、`compare`、`stage`、`sequence` 无需启动 CAD。
 
 ```text
 python process.py review route.json

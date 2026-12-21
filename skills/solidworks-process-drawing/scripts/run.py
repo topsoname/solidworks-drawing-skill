@@ -102,6 +102,9 @@ def execute(argv=None):
     p = actions.add_parser('project', help='核对直边实体投影的遮挡、来源或交叉孔外口和相贯边')
     p.add_argument('scan', type=Path, metavar='SCAN.json')
     p.add_argument('--bores', action='store_true', help='核对单件两个相贯孔的外口和侧向投影')
+    p.add_argument('--native', type=Path, metavar='MODEL.SLDPRT',
+                   help='核对最后一件全平面模型的无标注原生投影，另存工作副本')
+    p.add_argument('--six-views', action='store_true', help='与 --native 合用，复核所有六向投影')
     p.add_argument('other', type=Path, nargs='?', metavar='OTHER.json')
     p.add_argument('--front', required=True, help='主视观察端，如 --front=-Y')
     p.add_argument('--up', required=True, help='图面朝上方向，如 --up=+Z')
@@ -162,7 +165,11 @@ def execute(argv=None):
         return emit(sequence(load(args.route, exact=True), [load(p) for p in args.reports],
                              same_frame=args.same_frame, intermediate=checkpoints))
     if cmd == 'project':
+        if args.six_views and not args.native:
+            raise ValueError('--six-views 需要 --native 和全平面原生模型')
         if args.bores:
+            if args.native:
+                raise ValueError('交叉孔原生图需经工序核对，请用 views')
             if args.other is not None or args.same_frame:
                 raise ValueError('相贯孔投影需要单件读回')
             from process_cross import project
@@ -171,8 +178,21 @@ def execute(argv=None):
         other = load(args.other) if args.other is not None else None
         if args.other is not None and not isinstance(other, dict):
             raise ValueError('第二份读回无效')
-        return emit(project(load(args.scan), dict(front=args.front, up=args.up),
-                            other, same_frame=args.same_frame))
+        first = load(args.scan)
+        setup_view = dict(front=args.front, up=args.up)
+        analysis = project(first, setup_view, other, same_frame=args.same_frame)
+        if args.native:
+            from process_facet_view import plan
+            from process_views import binding
+            target = other if other is not None else first
+            proof = plan(target, setup_view, analysis, six=args.six_views)
+            spec = binding(proof['stage'], target, args.native.resolve(strict=True))
+            from desktop_tasks import run_task
+            path, saved = run_task('views', operation=proof, preview=True, **spec)
+            analysis['native'] = dict(report=str(path), preview=str(path.with_suffix('.bmp')),
+                                      **{k: saved[k] for k in ('drawing', 'model', 'status', 'views',
+                                                               'reopened', 'relocated', 'released')})
+        return emit(analysis)
     if cmd == 'compare':
         from process_compare import compare
         return emit(compare(load(args.before), load(args.after), same_frame=args.same_frame))

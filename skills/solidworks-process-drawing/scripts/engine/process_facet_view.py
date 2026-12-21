@@ -1,0 +1,126 @@
+"""Read back line positions, styles and source edges for a faceted model.
+
+A pending projection check never supplies a machining plan, dimensions or datums.
+"""
+from collections import defaultdict
+from fractions import Fraction
+from math import dist, isfinite
+
+from process_chain import require
+from process_compare import geometry_signature
+from process_facets import boundaries, facets, shell
+from process_projection import frames
+from process_visibility import _coords, _project, _view
+
+
+def _sources(edges):
+    return [dict(edge_mm=_coords(edge), faces=sorted(adj)) for edge, adj in sorted(edges.items())]
+
+
+def plan(report, setup, analysis, *, six=False):
+    info, edges, _ = shell(report)
+    directions = frames(setup)
+    require(analysis['sources'][-1] == {name: info[name] for name in
+            ('model_digest', 'config', 'geometry_signature')}
+            and all(tuple(analysis['views'][k]['basis']) == v for k, v in directions.items()),
+            '待核实体或装夹方向与投影分析不符')
+    keys = list(directions) if six else ['F', 'R', 'U']
+    changes = analysis.get('distinguishing_views', [])
+    if changes and not set(changes).intersection(keys):
+        keys.append(next(k for k in ('L', 'D', 'B') if k in changes))
+    check = dict(views=keys, edges=_sources(edges), distinguishing=[k for k in keys if k in changes])
+    return dict(stage='PROJECTION', profile='facet', status='review_only', released=False,
+                fixture=dict(setup_view=dict(setup)), view_from={}, outgoing={}, groups=[],
+                geometry=dict(after=info), facet_views=check)
+
+
+def _edge(points):
+    return tuple(sorted(tuple(float(Fraction(v)) for v in p) for p in points))
+
+
+def _ranges(basis, strokes):
+    # All distances are along the same physical edge. Separate coincident
+    # segments with a different depth, a different owner or a different style.
+    groups = defaultdict(list)
+    for owner, style, points in strokes:
+        a, b = [_project(p, basis)[:2] for p in owner]
+        length = dist(a, b)
+        require(len(points) == 2 and style in ('visible', 'hidden'), '实体直边或投影区间无效')
+        if not length:
+            # An edge parallel to the view direction can be returned as a
+            # point. Its model endpoints and the two adjacent faces were checked.
+            require(owner[0] != owner[1] and dist(*points) < 1e-7
+                    and all(dist(p, a) <= .00002 for p in points), '端视投影未在实际端点退化为点')
+            continue
+        axis = [(y-x)/length for x, y in zip(a, b)]
+        positions = []
+        for p in points:
+            t = sum((x-y)*z for x, y, z in zip(p, a, axis))
+            on = [x+t*z for x, z in zip(a, axis)]
+            require(isfinite(t) and -.00002 <= t <= length+.00002 and dist(p, on) <= .00002,
+                    '显示段偏离实际边或超出端点')
+            positions.append(t)
+        start, stop = sorted(positions)
+        require(start < stop, '原生显示段退化为一个点')
+        groups[owner, style].append((start, stop))
+    result = {}
+    for key, parts in groups.items():
+        runs = []
+        for a, b in sorted(parts):
+            if runs and abs(runs[-1][1]-a) < 1e-7:
+                runs[-1] = (runs[-1][0], b)
+            else:
+                require(not runs or a > runs[-1][1], '同一实体边的显示段重叠')
+                runs.append((a, b))
+        result[key] = runs
+    return result
+
+
+def check(expected, observed):
+    """Normalize harmless splits before checking the source, extent and visibility."""
+    lines = [(_edge(s['edge_mm']), s['style'], _edge(s['line_mm'])) for s in expected['strokes']]
+    target = _ranges(expected['basis'], lines)
+    seen = _ranges(expected['basis'], observed)
+    require(target and target.keys() == seen.keys(), '投影缺边、线型不同或实际来源边改变')
+    for key, pairs in target.items():
+        actual = seen[key]
+        require(len(pairs) == len(actual) and all(abs(a-c) <= .00002 and abs(b-d) <= .00002
+                for (a, b), (c, d) in zip(pairs, actual)), '实虚线覆盖区间或遮挡边界不符')
+    return dict(source_edges=len({edge for edge, _ in target}),
+                visible_runs=sum(len(v) for (_, style), v in target.items() if style == 'visible'),
+                hidden_runs=sum(len(v) for (_, style), v in target.items() if style == 'hidden'))
+
+
+def _record(api, view, key, scan, sources):
+    from process_edges import _display, _faces, _segments
+    xf = view.ModelToViewTransform.ArrayData
+    pos = view.Position
+    delta = [(pos[i]-xf[9+i])*1000/xf[12] for i in range(2)]
+    for edge, kind, color, style, _, weight, raw in _segments(*_display(api, view, key)):
+        require(kind == 0 and len(raw) == 6 and color != 255 and (style, weight) in ((0, 1), (1, 0))
+                and edge is not None and hasattr(edge, 'GetCurveParams3'), f'{key} 投影边线型或来源未核清')
+        cp = api.call(edge.GetCurveParams3)
+        owner = _edge(api.vector(api.call(p), 7) for p in (cp.StartPoint, cp.EndPoint))
+        faces = _faces(scan, scan.adj(edge))
+        ids = sorted(geometry_signature([f]) for f in faces)
+        require(owner in sources and ids == sources[owner], f'{key} 原生投影边未关联原两侧面')
+        points = [tuple(raw[i+j]*1000+delta[j] for j in range(2)) for i in (0, 3)]
+        yield owner, 'hidden' if style else 'visible', points
+
+
+def readback(api, views, proof, scan):
+    spec = proof['facet_views']
+    require(set(views) == set(spec['views']), '全平面件的待核视图不符')
+    info = proof['geometry']['after']
+    part = views['F'].ReferencedDocument
+    trace = facets(part, scan, api)
+    shape = (info, *boundaries(scan.faces, trace.get('planar_edges')))
+    current = _sources(shape[1])
+    require(current == spec['edges'], '复核时实际直边或相邻面改变')
+    sources = {_edge(row['edge_mm']): row['faces'] for row in current}
+    basis = frames(proof['fixture']['setup_view'])
+    result = {}
+    for key, view in views.items():
+        data = check(_view([shape], basis[key]), _record(api, view, key, scan, sources))
+        result[key] = dict(facet_projection=data)
+    return result

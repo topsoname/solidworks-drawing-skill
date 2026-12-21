@@ -46,6 +46,31 @@ class EntryPointTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn('隔离', bad.stderr)
 
+    def test_projection_is_read_only_unless_a_matching_native_part_is_supplied(self):
+        from .test_process_visibility import example
+        first = self.work/'before.json'
+        other = self.work/'after.json'
+        first.write_text(json.dumps(example()), 'utf8')
+        other.write_text(json.dumps(example(True)), 'utf8')
+        args = ('project', str(first), str(other), '--front=-Y', '--up=+Z', '--same-frame')
+        result = self.run_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertNotIn('native', report)
+        self.assertEqual(report['distinguishing_views'], ['R'])
+        invalid = self.run_cli(*args, '--six-views')
+        self.assertEqual(invalid.returncode, 2)
+        part = self.work/'wrong.SLDPRT'
+        part.write_bytes(b'Not a native part')
+        invalid = self.run_cli(*args, '--native', str(part))
+        self.assertEqual(invalid.returncode, 2, invalid.stderr)
+        self.assertIn('模型内容不符', invalid.stderr)
+        invalid = self.run_cli('project', str(first), '--front=-Y', '--up=+Z',
+                               '--bores', '--native', str(part))
+        self.assertEqual(invalid.returncode, 2)
+        self.assertEqual(part.read_bytes(), b'Not a native part')
+        self.assertFalse(list(self.work.rglob('*.SLDDRW')))
+
     def test_documented_inputs_execute_without_cad(self):
         document = (SKILL/'references'/'operation-input.md').read_text('utf8')
         examples = re.findall(r'```json\n(.*?)```', document, re.S)

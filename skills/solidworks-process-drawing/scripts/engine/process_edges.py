@@ -278,6 +278,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     scan = scan_model(part, api.call, api.vector)
     require(geometry_signature(scan.faces) == proof['geometry']['after']['geometry_signature'],
             '加工边复核时的实际模型几何发生变化')
+    if 'facet_views' in proof:
+        from process_facet_view import readback as facet_readback
+        return facet_readback(api, views, proof, scan)
     if 'cross_views' in proof:
         from process_cross_view import readback as crossed_readback
         return crossed_readback(api, views, proof, roles, scan)

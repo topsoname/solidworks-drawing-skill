@@ -13,6 +13,31 @@ def _faces(records):
     return by_id
 
 
+def _intersection(ends, faces, proof):
+    """Accept an SPCURVE only on the unique common line of two planar faces."""
+    fields(proof, ('kind', 'points'))
+    pts = proof['points']
+    require(proof['kind'] == 3006 and isinstance(pts, list) and len(pts) == 9,
+            '平面交线缺少完整的有限边记录')
+    a, b = ends
+    direction = [y-x for x, y in zip(a, b)]
+    length = dist(a, b)
+    u, v = [_vector(f['props'], 3) for f in faces]
+    require(length > 1e-6 and all(abs(dot(n, n)-1) < 1e-6 for n in (u, v))
+            and 1-abs(dot(u, v)) > 1e-8 and all(abs(dot(n, direction)) <= 1e-6 for n in (u, v)),
+            '非平行两面的方向与交线不符')
+    require(all(dist(p, _vector(q, 3)) <= 1e-6 for p, q in zip(ends, (pts[0], pts[-1]))),
+            '交线两端与有限边不对应')
+    prior = None
+    for p in pts:
+        offset = [x-y for x, y in zip(_vector(p, 3), a)]
+        t = dot(direction, offset)/(length*length)
+        point = [x+t*d for x, d in zip(a, direction)]
+        require(dist(p, point) <= 1e-6 and (prior is None or t > prior),
+                '交线采样偏离或沿有限边回折')
+        prior = t
+
+
 def facets(doc, scan, api):
     """Omit this optional trace if the model or a COM edge is unsupported."""
     if not scan.faces or any(f['code'][0] != 4001 for f in scan.faces):
@@ -22,18 +47,29 @@ def facets(doc, scan, api):
         if len(bodies) != 1:
             return {}
         lookup = _faces(scan.faces)
+        records = {lookup[f['j']]: f for f in scan.faces}
         rows = []
         for edge in api.call(bodies[0].GetEdges):
             curve = api.call(edge.GetCurve)
-            if api.call(curve.Identity) != 3001 or not api.call(curve.IsLine):
+            kind = api.call(curve.Identity)
+            if kind != 3006 and (kind != 3001 or not api.call(curve.IsLine)):
                 return {}
             p = api.call(edge.GetCurveParams3)
             ends = sorted(api.vector(api.call(point), 7) for point in (p.StartPoint, p.EndPoint))
             adj = sorted(lookup[j] for j in scan.adj(edge))
-            length = curve.GetLength3(api.call(p.UMinValue), api.call(p.UMaxValue))*1000
+            lo, hi = api.call(p.UMinValue), api.call(p.UMaxValue)
+            length = curve.GetLength3(lo, hi)*1000
             if len(set(adj)) != 2 or len(adj) != 2 or not isclose(dist(*ends), length, abs_tol=1e-6):
                 return {}
-            rows.append(dict(ends=ends, faces=adj, length_mm=round(length, 8)))
+            row = dict(ends=ends, faces=adj, length_mm=round(length, 8))
+            if kind == 3006:
+                require(lo < hi, '平面交线参数范围无效')
+                pts = [api.vector(edge.Evaluate2(lo+(hi-lo)*i/8, 0)[:3], 8) for i in range(9)]
+                if dist(pts[-1], ends[0]) < dist(pts[0], ends[0]):
+                    pts.reverse()
+                row['intersection'] = dict(kind=kind, points=pts)
+                _intersection(ends, [records[k] for k in adj], row['intersection'])
+            rows.append(row)
         if rows:
             return dict(planar_edges=sorted(rows, key=lambda r: r['ends']))
     except (TypeError, AttributeError, IndexError, KeyError, ValueError):
@@ -92,7 +128,12 @@ def shell(report):
     faces = report['faces']
     require(all(f['code'][0] == 4001 for f in faces) and not info['source_issues']
             and not report['holes'], '只接受无待查项的单实体全平面读回')
-    rows = report.get('planar_edges')
+    return info, *boundaries(faces, report.get('planar_edges'))
+
+
+def boundaries(faces, rows):
+    """The same topology and metrics must hold in a saved report and in the live part."""
+    require(faces and all(f['code'][0] == 4001 for f in faces), '需要全平面实体')
     require(isinstance(rows, list) and rows, '请用当前 inspect 重新提取单实体直边和相邻面')
     require(all(type(f.get('j')) is int and f['j'] >= 0 for f in faces), '缺少扫描面号')
     lookup = _faces(faces)
@@ -101,7 +142,7 @@ def shell(report):
     edges = {}
     graph = defaultdict(set)
     for item in rows:
-        fields(item, ('ends', 'length_mm', 'faces'))
+        fields(item, ('ends', 'length_mm', 'faces'), ('intersection',))
         pair, adj = item['ends'], item['faces']
         require(isinstance(adj, list) and len(adj) == 2 and adj[0] != adj[1]
                 and all(isinstance(k, str) and k in specs for k in adj), '实体边的两侧面不唯一')
@@ -109,6 +150,8 @@ def shell(report):
         a, b = sorted(tuple(map(number, _vector(p, 3))) for p in pair)
         require(a != b and (a, b) not in edges and number(item['length_mm']) > 0
                 and isclose(dist(a, b), float(item['length_mm']), abs_tol=1e-6), '实体边重复或弦长不符')
+        if 'intersection' in item:
+            _intersection(sorted(pair), [specs[k] for k in adj], item['intersection'])
         graph[a].add(b)
         graph[b].add(a)
         edges[a, b] = tuple(sorted(adj))
@@ -129,4 +172,4 @@ def shell(report):
             '需要单连通闭合实体')
     volume6 = sum(dot(normal(loop), loop[0]) for loop in loops.values())
     require(volume6 > 0, '外法向或实体体积无效')
-    return info, edges, loops
+    return edges, loops
