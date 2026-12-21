@@ -46,6 +46,26 @@ class EntryPointTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn('隔离', bad.stderr)
 
+    def test_half_section_requires_a_longitudinal_view_and_a_matching_model(self):
+        from .test_process_half_section import fixture
+        path = self.work/'turned.json'
+        path.write_text(json.dumps(fixture('round')), 'utf8')
+        args = ('project', str(path), '--front=-Y', '--up=+Z', '--half-section', 'right')
+        result = self.run_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data['divider']['line_style'], 'thin_chain')
+        self.assertEqual(data['section_boundary'][4]['kind'], 'quarter_arc')
+        self.assertFalse(data['released'])
+        self.assertNotIn('native', data)
+        part = self.work/'different.SLDPRT'
+        part.write_bytes(b'wrong file')
+        for switches in (('--same-frame',), ('--bodies',), ('--bores',),
+                         ('--native', str(part)), ('--native', str(part), '--six-views')):
+            self.assertEqual(self.run_cli(*args, *switches).returncode, 2)
+        self.assertEqual(self.run_cli(*args[:-1], 'bottom').returncode, 2)
+        self.assertFalse(self.home.exists())
+
     def test_two_body_review_requires_its_own_mode_and_two_solids(self):
         from .test_process_body_pair import fixture
         path = self.work/'pair.json'

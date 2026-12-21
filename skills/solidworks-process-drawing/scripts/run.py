@@ -102,10 +102,12 @@ def execute(argv=None):
     p = actions.add_parser('project', help='核对直边实体投影、共有体积和保留面，或交叉孔外口和相贯边')
     p.add_argument('scan', type=Path, metavar='SCAN.json')
     mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--half-section', choices=('left', 'right', 'top', 'bottom'),
+                      help='核对同轴通孔件的轴向半剖，按图面指定剖开侧')
     mode.add_argument('--bodies', action='store_true', help='分开核实两直边实体的接触和共同投影')
     mode.add_argument('--bores', action='store_true', help='核对单件两个相贯孔的外口和侧向投影')
     p.add_argument('--native', type=Path, metavar='MODEL.SLDPRT',
-                   help='核对最后一件全平面模型的无标注原生投影，另存工作副本')
+                   help='核对全平面实体的无标注原生投影，或用临时实体核实半剖几何')
     p.add_argument('--six-views', action='store_true', help='与 --native 合用，复核所有六向投影')
     p.add_argument('other', type=Path, nargs='?', metavar='OTHER.json')
     p.add_argument('--front', required=True, help='主视观察端，如 --front=-Y')
@@ -169,6 +171,25 @@ def execute(argv=None):
     if cmd == 'project':
         if args.six_views and not args.native:
             raise ValueError('--six-views 需要 --native 和全平面原生模型')
+        if args.half_section:
+            if args.six_views or args.other is not None or args.same_frame:
+                raise ValueError('半剖只核对一份同轴通孔件报告，不生成六视图')
+            from process_half_section import project
+            first = load(args.scan)
+            setup_view = dict(front=args.front, up=args.up)
+            analysis = project(first, setup_view, args.half_section)
+            if args.native:
+                from process_views import binding
+                from desktop_tasks import run_task
+                spec = binding('SECTION', first, args.native.resolve(strict=True))
+                request = dict(setup=setup_view, cut_side=args.half_section, expected=analysis)
+                path, saved = run_task('inspect', part=spec['part'], section=request)
+                proof = saved['native_section']
+                if (proof['status'] != 'geometry_checked' or proof['released'] is not False or
+                        any(proof[k] != analysis[k] for k in ('source', 'basis', 'cut_side'))):
+                    raise ValueError('原生剖切结果与指定模型、方向或剖开侧不一致')
+                analysis['native'] = dict(report=str(path), **proof)
+            return emit(analysis)
         if args.bores:
             if args.native:
                 raise ValueError('交叉孔原生图需经工序核对，请用 views')

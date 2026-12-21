@@ -177,7 +177,7 @@ def attach(profile,scan,case):
     profile['actions']=targets.get('actions',[])
 
 
-def brief(api,part):
+def brief(api,part,section=None):
     """Read the source in isolation. No drawing, dimension, note or save operation."""
     from turret_scan import scan_model
     from process_taper_stage import rims
@@ -186,6 +186,7 @@ def brief(api,part):
     from process_sheet_native import native
     from process_blank_scan import contours
     from process_facets import facets
+    from process_section_trace import rings
     from process_flat_trace import trace as end_flat
     from process_cross_trace import traces as crossed
     from turret_production import feature_work
@@ -197,14 +198,18 @@ def brief(api,part):
         ph,ledger,issues=feature_work(scan)
         hint=from_geometry(vars(scan),filename=part.name)
         faces=[dict(f,key=face_key(f)) for f in scan.faces]
-        return dict(model_digest=before,config=scan.config,faces=faces,wizards=scan.wizards,
+        result=dict(model_digest=before,config=scan.config,faces=faces,wizards=scan.wizards,
                     solid_count=len(doc.GetBodies2(0,False) or ()),
                     holes=ph['holes'],inventory=ledger['summary'],issues=issues,
                     example_fixture_candidate=hint,rule_state=status(model=part,config=scan.config),
                     **rims(doc,scan,api),**external_rims(doc,scan,api),**traces(doc,scan,api),
-                    **end_flat(doc,scan,api),
+                    **end_flat(doc,scan,api),**rings(doc,scan,api),
                     **native(api,doc),**contours(doc,scan,api),**facets(doc,scan,api),
                     **crossed(doc,scan,api))
+        if section is not None:
+            from process_section_native import prove
+            result['native_section']=prove(api,doc,result,section)
+        return result
     finally:
         api.sw.CloseDoc(doc.GetTitle)
         ensure(before==digest(part),'分析期间源文件发生变化')

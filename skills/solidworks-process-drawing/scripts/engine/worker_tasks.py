@@ -28,7 +28,7 @@ def perform(name,req,api):
         from shop_rules import brief
         part=Path(req['part']).resolve(strict=True)
         ensure(part.suffix.lower()=='.sldprt','请选择原生零件')
-        report.update(brief(api,part))
+        report.update(brief(api,part,section=req.get('section')))
     elif action in ("assembly","audit","register"):
         part=Path(req['part']).resolve(strict=True)
         docpath=Path(req['document']).resolve(strict=True)
