@@ -335,11 +335,16 @@ def _check_chain(spec, before, after):
 
 def _operation(before, op, planes):
     _depths(before, planes)
-    fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors'))
+    fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors', 'setup_view'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
     fixture = {}
+    if 'setup_view' in op:
+        from process_projection import frames
+        require(isinstance(op['setup_view'], dict), '装夹视向需给出正面和上方')
+        frames(op['setup_view'])
+        fixture['setup_view'] = deepcopy(op['setup_view'])
     if 'restraint' in op:
         fixture['restraint'] = restraint(op['restraint'], locate)
     if 'pins' in op:

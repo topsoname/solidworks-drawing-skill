@@ -4,6 +4,7 @@
 
 | 审图时容易漏看的地方 | 核对方法 | 原资料 |
 |---|---|---|
+| 进刀端和主视方向混用 | 按本序装夹选主视方向与图上方，保留孔口正视及表达轴向深度所需的投影。三维的标准视向仅作为构建投影的起点 | [工序卡片与示例](https://www.tup.tsinghua.edu.cn/upload/books/yz/088877-01.pdf#page=23) · [支座车削示例](https://www.tup.tsinghua.edu.cn/upload/books/yz/098154-01.pdf#page=23) · [视图角度](https://help.solidworks.com/2021/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~Angle.html) · [模型到图纸的变换](https://help.solidworks.com/2021/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IView~ModelToViewTransform.html) |
 | 图上同一根轴线在各序的作用 | 先标明工序尺寸的起算面，再独立核对定位、夹紧和检验。基准重合后还要核对定位副的位移 | [机械制造技术基础的基准示例](https://www.zstp.edu.cn/__local/E/7F/39/261A74EC24486A20AD8C35AE2DD_73911382_2FFB00.pdf) · [工装夹具试题四](https://www.zstp.edu.cn/__local/3/76/33/184783CFC4A72FD079B2474677D_8EB69733_22078.pdf) |
 | 定位点数、单向运动和独立运动混用 | 以本序必需限制的运动为目标。理想闭合接触的约束矩阵只用六个刚体运动分量。夹紧、间隙和力学稳定性单独评审 | [夹具判断题原解析](https://www.zstp.edu.cn/__local/8/E1/33/9931B3895019D88C233DF8C04B2_A9E3E06E_2A100.pdf) · [Carr Lane 定位与夹紧](https://www.carrlane.com/engineering-resources/fixture-design-principles/locating-clamping-principles/ctl) |
 | 两孔定位可能因孔距差卡死 | 只在明确使用圆柱销和菱形销时核对减窄方向。给足两孔及销的极限尺寸、孔距、削边形状后，再核算间隙和圆弧带的让位条件。接触长度另核。 | [一圆一菱的原解析](https://testbook.com/question-answer/a-diamond-pin-is-used-in-conjunction-with-a-round--62d569fff83cd8c9e427508a) · [Carr Lane 定位销](https://www.carrlane.com/product/locating-pins/locating-pins) |

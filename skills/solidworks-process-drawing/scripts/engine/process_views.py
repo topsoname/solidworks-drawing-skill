@@ -9,6 +9,7 @@ from drawing_copies import digest
 from drawing_delivery import ensure
 from process_chain import identifier, require
 from process_compare import _read, geometry_signature, opening_signature
+from process_projection import DIRECTIONS, correction, frames, orientation
 
 
 def binding(stage, report, source):
@@ -19,23 +20,54 @@ def binding(stage, report, source):
     return dict(stage=stage, part=str(source), expected=info['model_digest'], config=info['config'])
 
 
-DIRECTIONS = {'+Z': 'F', '-Z': 'B', '+X': 'R', '-X': 'L', '+Y': 'U', '-Y': 'D'}
+def _straight_sleeve(measured, normal):
+    """Two end planes, matching OD and through ID, at most one through keyseat."""
+    if not measured:
+        return False
+    rows = list(measured.values())
+    ends = [row['end'] for row in rows if 'end' in row]
+    walls = [row for row in rows if 'diameter' in row]
+    slots = [row for row in rows if 'axis_to_floor' in row]
+    if (len(walls) != 2 or len(slots) > 1 or len(rows) != 4+len(slots)
+            or sorted(ends) != ['+'+normal[1], '-'+normal[1]]):
+        return False
+    return (all(w['axis'] == normal[1] and not {'flat_bottom', 'counterbore'}.intersection(w)
+                for w in walls)
+            and walls[0]['center'] == walls[1]['center']
+            and sum('entry_evidence' in w for w in walls) == 1)
 
 
-def view_plan(span, view_from=None):
+def view_plan(span, view_from=None, setup=None, measured=None):
     """Add first-angle projections for current entry faces hidden from the default three."""
     require(len(span) == 3 and all(isfinite(x) and x > 0 for x in span), '模型范围无效')
-    required = set((view_from or {}).values())
-    require(required.issubset(DIRECTIONS), '进刀面未对应常规视图')
-    x, y, z = span
+    axes = frames(setup)
+    roles = {basis[2]: k for k, basis in axes.items()}
+    require(all(v in roles for v in (view_from or {}).values()), '进刀面未对应常规视图')
+    entries = {name: roles[v] for name, v in (view_from or {}).items()}
+    required = set(entries.values())
+    x, y, z = (span['XYZ'.index(axis[1])] for axis in axes['F'])
     horizontal = ['R', 'F']
     vertical = ['U', 'F']
-    if '-Z' in required:
+    if 'B' in required:
         horizontal.insert(0, 'B')
-    if '-X' in required:
+    if 'L' in required:
         horizontal.append('L')
-    if '-Y' in required:
+    if 'D' in required:
         vertical.append('D')
+    if setup:
+        # Preserve first-angle layout. Drop the opposing auxiliary view only
+        # when no entry on this operation needs it.
+        if 'L' in required and 'R' not in required:
+            horizontal = ['F', 'L'] + (['B'] if 'B' in required else [])
+        if 'D' in required and 'U' not in required:
+            vertical = ['F', 'D']
+        if len(required) == 1:
+            role = next(iter(required))
+            if role in ('R', 'L', 'U', 'D') and _straight_sleeve(measured, axes[role][2]):
+                if role in ('R', 'L'):
+                    vertical = ['F']
+                else:
+                    horizontal = ['F']
     # The clearance is in paper mm. Extra opposing entries consume another gap each.
     widths = {'R': z, 'F': x, 'B': x, 'L': z}
     heights = {'U': z, 'F': y, 'D': z}
@@ -61,21 +93,39 @@ def view_plan(span, view_from=None):
     ys = positions(vertical, heights, 466)
     centers = {k: [xs.get(k, xs['F']), ys.get(k, ys['F'])]
                for k in 'FRUBLD' if k in xs or k in ys}
-    return dict(denominator=denominator, centers=centers)
+    return dict(denominator=denominator, centers=centers, feature_views=entries,
+                basis={k: axes[k] for k in centers},
+                model_views={k: DIRECTIONS[axes[k][2]] for k in centers})
 
 
-def _orientation(key, matrix):
-    require(len(matrix) == 16 and all(isfinite(n) for n in matrix) and matrix[12] > 0,
-            '工序视图变换无效')
-    # Column 3 of the SOLIDWORKS ModelToViewTransform is the viewing normal in model axes.
-    normal = (matrix[2], matrix[5], matrix[8])
-    sign_axis = next(axis for axis, name in DIRECTIONS.items() if name == key)
-    expected = [0., 0., 0.]
-    expected['XYZ'.index(sign_axis[1])] = 1. if sign_axis[0] == '+' else -1.
-    require(all(abs(a-b) < 1e-7 for a, b in zip(normal, expected)), f'{key} 视向与所需端面不符')
+def _orientation(key, matrix, basis=None):
+    orientation(key, matrix, basis or frames()[key])
 
 
-def _readback(api, doc, model, config, names, title):
+def _align(api, doc, scan, views, plan):
+    """Use only the new drawing views. No change to model orientations."""
+    center = [(min(f['code'][2][j] for f in scan.faces)
+               + max(f['code'][2][j+3] for f in scan.faces))/2000. for j in range(3)]
+    changed = False
+    for key, view in views.items():
+        angle = correction(view.ModelToViewTransform.ArrayData, plan['basis'][key])
+        if abs(angle) > 1e-7:
+            view.Angle = view.Angle+angle
+            changed = True
+    if changed:
+        ensure(doc.ForceRebuild3(False) and not doc.Extension.NeedsRebuild2, '装夹视图旋转后重建失败')
+    for key, view in views.items():
+        transform = view.ModelToViewTransform.ArrayData
+        _orientation(key, transform, plan['basis'][key])
+        x, y = plan['centers'][key]
+        px, py = api.project(transform, center)[:2]
+        if max(abs(x-px), abs(y-py)) > .001:
+            ox, oy = view.Position[:2]
+            view.Position = api.vec([ox+(x-px)/1000., oy+(y-py)/1000.])
+    return center
+
+
+def _readback(api, doc, model, config, names, title, plan, center):
     api.check_path(doc, model)
     api.prepare_proof(doc)
     ensure(not doc.GetUserPreferenceToggle(6), '原点显示设置未保留')
@@ -96,7 +146,12 @@ def _readback(api, doc, model, config, names, title):
                    '工序投影视图相交')
         result[k] = dict(name=view.GetName2, outline=bounds,
                          transform=[round(t, 9) for t in view.ModelToViewTransform.ArrayData])
-        _orientation(k, result[k]['transform'])
+        xf = view.ModelToViewTransform.ArrayData
+        _orientation(k, xf, plan['basis'][k])
+        ensure(abs(xf[12]-1/plan['denominator']) < 1e-7, '视图倍率与本序计划不符')
+        xy = api.project(xf, center)[:2]
+        ensure(all(abs(a-b) < .02 for a, b in zip(xy, plan['centers'][k])),
+               f'{k} 装夹后的投影对齐位置不符')
     return result
 
 
@@ -132,14 +187,20 @@ def build(api, req):
             physical, _, issues = feature_work(scan)
             ensure(not issues and opening_signature(scan.wizards, physical['holes'])
                    == proof['geometry']['after']['opening_signature'], '原生孔口与本序读回不一致')
-            doc, views = layout(vars(api), model, scan, created,
-                                drawing_plan=view_plan(scan.span, proof['view_from']), sheet_name=title)
+            setup = proof['fixture'].get('setup_view')
+            plan = view_plan(scan.span, proof['view_from'], setup, proof['outgoing'])
+            keys = plan['model_views']
+            native = dict(denominator=plan['denominator'],
+                          centers={key: plan['centers'][k] for k, key in keys.items()})
+            doc, made = layout(vars(api), model, scan, created, drawing_plan=native, sheet_name=title)
+            views = {k: made[key] for k, key in keys.items()}
+            center = _align(api, doc, scan, views, plan)
             # Only the new drawing's settings. swDisplayOrigins=6, swHIDDEN_GREYED=1.
             doc.SetUserPreferenceToggle(6, False)
             for view in views.values():
                 view.SetDisplayMode4(False, 1, False, False, False)
             names = {k: v.GetName2 for k, v in views.items()}
-            first = _readback(api, doc, part, scan.config, names, title)
+            first = _readback(api, doc, part, scan.config, names, title, plan, center)
             err, warn = api.v(), api.v()
             ensure(not doc.GetPathName and not drawing.exists(), '只能新建待审工作副本')
             ok = doc.Extension.SaveAs(str(drawing), 0, 1, api.nul, err, warn)
@@ -149,7 +210,7 @@ def build(api, req):
             api.close_job(folder, created)
         try:
             saved = api.open_for_proof(drawing)
-            current = _readback(api, saved, part, scan.config, names, title)
+            current = _readback(api, saved, part, scan.config, names, title, plan, center)
             ensure(first == current, '复开后视图或变换不一致')
         finally:
             api.close_job(folder, [])
@@ -162,7 +223,7 @@ def build(api, req):
                     shutil.copyfile(file, other/file.name)
                 try:
                     doc = api.open_for_proof(other/drawing.name)
-                    moved = _readback(api, doc, other/part.name, scan.config, names, title)
+                    moved = _readback(api, doc, other/part.name, scan.config, names, title, plan, center)
                     ensure(moved == current, '异目录复开后视图或变换不一致')
                     if req.get('preview') is True:
                         image = Path(req['result']).with_suffix('.bmp')
@@ -173,5 +234,5 @@ def build(api, req):
     ensure(digest(part) == digest(source) == req['expected'], '工序模型内容改变')
     return dict(stage=stage, model_digest=req['expected'], config=scan.config, operation=proof,
                 drawing=str(drawing), model=str(part), views=first,
-                feature_views={k: DIRECTIONS[v] for k, v in proof['view_from'].items()},
+                feature_views=plan['feature_views'], model_views=keys, basis=plan['basis'],
                 status='unannotated', reopened=True, relocated=True, released=False)
