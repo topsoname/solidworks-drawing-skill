@@ -450,7 +450,15 @@ def review(route):
     """Commit a stage only after all its checks succeed. Never release a drawing."""
     fields(route, ('units', 'stock', 'operations'), ('planes',))
     require(route['units'] == 'mm', '当前工序分析只接受 mm')
-    current = _stock(route['stock'])
+    stock = route['stock']
+    bar = None
+    if isinstance(stock, dict) and any(isinstance(v, dict) and v.get('kind') == 'bar' for v in stock.values()):
+        from process_turning import Bar
+        require('planes' not in route, '阶梯轴的两端按 ends 和 axis 定向')
+        bar = Bar(stock)
+        current = bar.describe()
+    else:
+        current = _stock(stock)
     if 'planes' in route:
         planes = route['planes']
         require(isinstance(planes, dict) and planes, '需要平面到模型外端的对应关系')
@@ -465,7 +473,7 @@ def review(route):
     report = dict(units='mm', status='review_only', released=False, operations=[])
     for i, op in enumerate(ops):
         try:
-            row = _operation(current, op, route.get('planes', {}))
+            row = bar.operation(op, i+1) if bar else _operation(current, op, route.get('planes', {}))
         except ValueError as exc:
             report.update(status='hold', failed=ids[i], reason=str(exc), pending=ids[i+1:])
             break

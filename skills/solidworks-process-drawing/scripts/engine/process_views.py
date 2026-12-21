@@ -38,6 +38,15 @@ def _straight_sleeve(measured, normal):
             and sum('entry_evidence' in w for w in walls) == 1)
 
 
+def _solid_turning(measured, normal):
+    if not measured:
+        return False
+    journals = [wall for wall in measured.values() if 'span' in wall]
+    return (len(journals) >= 1 and len(measured) == 2*len(journals)+1
+            and all(wall.get('axis') == normal[1] for wall in journals)
+            and sum('normal' in row for row in measured.values()) == len(journals)+1)
+
+
 def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None):
     """Add first-angle projections for current entry faces hidden from the default three."""
     require(len(span) == 3 and all(isfinite(x) and x > 0 for x in span), '模型范围无效')
@@ -64,7 +73,9 @@ def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None)
             vertical = ['F', 'D']
         if len(required) == 1:
             role = next(iter(required))
-            if role in ('R', 'L', 'U', 'D') and _straight_sleeve(measured, axes[role][2]):
+            if role in ('R', 'L', 'U', 'D') and (
+                    _straight_sleeve(measured, axes[role][2])
+                    or _solid_turning(measured, axes[role][2])):
                 if role in ('R', 'L'):
                     vertical = ['F']
                 else:
@@ -158,9 +169,16 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
         xy = api.project(xf, center)[:2]
         ensure(all(abs(a-b) < .02 for a, b in zip(xy, plan['centers'][k])),
                f'{k} 装夹后的投影对齐位置不符')
-    if 'edge_plan' in proof or 'index_edges' in proof or plan['depth_targets']:
+    if any(k in proof for k in ('edge_plan', 'index_edges', 'profile_edges')) or plan['depth_targets']:
         from process_edges import readback
-        marks, ends, groups = readback(api, views, proof, plan['feature_views'], plan['depth_targets'])
+        from process_turning_view import profile_view
+        side = profile_view(proof, plan['basis'])
+        marks, ends, groups, lengths, lines = readback(
+            api, views, proof, plan['feature_views'], plan['depth_targets'], side)
+        if side:
+            result[side]['journal_lengths'] = lengths
+            if lines:
+                result[side]['machined_outlines'] = lines
         for group in groups:
             result[group['view']].setdefault('indexed_patterns', []).append(group)
         for mark in marks:
@@ -218,7 +236,9 @@ def build(api, req):
             if 'edge_plan' in proof:
                 from process_edges import apply
                 api.prepare_proof(doc)
-                apply(api, doc, views, scan, proof, plan['feature_views'])
+                from process_turning_view import profile_view
+                apply(api, doc, views, scan, proof, plan['feature_views'],
+                      profile_view(proof, plan['basis']))
             names = {k: v.GetName2 for k, v in views.items()}
             first = _readback(api, doc, part, scan.config, names, title, plan, center, proof)
             err, warn = api.v(), api.v()

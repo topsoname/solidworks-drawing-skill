@@ -1,0 +1,183 @@
+"""Axial turning and grinding of a solid coaxial stepped bar with square shoulders."""
+from collections import Counter
+from copy import deepcopy
+
+from process_chain import bounds, fields, fmt, identifier, number, pair, require, spread
+from process_fixture import vector
+from process_projection import frames
+
+
+class Bar:
+    """Keep an exact signed expression for each station, including superseded datums."""
+
+    def __init__(self, stock):
+        require(len(stock) == 1, '阶梯轴需从一根实心圆棒开始')
+        name, spec = next(iter(stock.items()))
+        fields(spec, ('kind', 'axis', 'xy', 'ends', 'diameter', 'length'))
+        require(spec['axis'] in ('X', 'Y', 'Z'), '棒料轴向无效')
+        self.axis, self.center = spec['axis'], pair(vector(spec['xy'], 2))
+        require(isinstance(spec['ends'], list) and len(spec['ends']) == 2,
+                '需按模型坐标递增方向给出棒料两端')
+        a, b = map(identifier, spec['ends'])
+        require(len({identifier(name), a, b}) == 3, '端面、轴段须分别命名')
+        self.faces = [a, b]
+        self.journals = [name]
+        self.diameters = {name: bounds(spec['diameter'], True)}
+        self.ranges = {'stock': bounds(spec['length'], True)}
+        self.position = {a: Counter(), b: Counter(stock=1)}
+        self.offsets = {name: {}}
+
+    def _difference(self, first, second):
+        # Counter subtraction with '-' would silently discard negative coefficients.
+        diff = self.position[second].copy()
+        diff.subtract(self.position[first])
+        return {key: value for key, value in diff.items() if value}
+
+    def dimension(self, first, second):
+        require(first in self.faces and second in self.faces and first != second,
+                '轴向尺寸须引用两个现存的不同端面或轴肩')
+        if self.faces.index(first) > self.faces.index(second):
+            first, second = second, first
+        terms = self._difference(first, second)
+        limits = spread(terms, self.ranges)
+        require(limits[0] > 0, f'{first} 与 {second} 可能重合或倒序')
+        return dict(ends=[first, second], terms=terms, size=pair(limits))
+
+    def normal(self, face):
+        i = self.faces.index(face)
+        if i in (0, len(self.journals)):
+            return ('+' if i else '-')+self.axis
+        left, right = self.journals[i-1:i+1]
+        a, b = self.diameters[left], self.diameters[right]
+        p, q = self.offsets[left], self.offsets[right]
+        shift = sum(abs(p.get(k, 0)-q.get(k, 0)) for k in p.keys() | q.keys())
+        require(max(a[0]-b[1], b[0]-a[1]) > 2*shift,
+                f'{face} 相邻轴径可能相交或台肩高度不足')
+        return ('+' if a[0] > b[1] else '-')+self.axis
+
+    def describe(self):
+        state = {f: dict(kind='shoulder' if f in self.faces[1:-1] else 'plane',
+                         normal=self.normal(f)) for f in self.faces}
+        for i, j in enumerate(self.journals):
+            ends = self.faces[i:i+2]
+            state[j] = dict(kind='journal', ends=ends, axis=self.axis, xy=self.center,
+                            diameter=pair(self.diameters[j]),
+                            length=self.dimension(*ends)['size'])
+        return state
+
+    def _write_station(self, face, step, term):
+        ref = identifier(step['from'])
+        require(ref in self.faces and ref != face, '轴向起算面无效')
+        sign = 1 if self.faces.index(face) > self.faces.index(ref) else -1
+        self.ranges[term] = bounds(step['size'], True)
+        self.position[face] = self.position[ref].copy()
+        self.position[face][term] = sign
+        return dict(reference=ref, size=pair(self.ranges[term]), term=term)
+
+    def face(self, name, step, term):
+        fields(step, ('method', 'feature', 'from', 'size'), ('allowance',))
+        require(name in self.faces, '未找到车削或磨削的平面')
+        prior = self.position[name].copy()
+        info = self._write_station(name, step, term)
+        prior.subtract(self.position[name])
+        sign = 1 if self.normal(name)[0] == '+' else -1
+        terms = {k: sign*v for k, v in prior.items() if v}
+        stock = spread(terms, self.ranges)
+        require(stock[0] > 0, f'{name} 不能保证有端面余量，范围 {pair(stock)} mm')
+        if 'allowance' in step:
+            low, high = bounds(step['allowance'])
+            require(0 <= low <= stock[0] and stock[1] <= high, '端面余量超限')
+        return dict(info, stock=pair(stock), stock_terms=terms)
+
+    def radial(self, name, step, term):
+        from process_route import _allowance
+        common = ('method', 'feature', 'diameter', 'max_offset')
+        change = {}
+        if step['method'] == 'turn_step':
+            fields(step, (*common, 'source', 'end', 'shoulder', 'from', 'size'), ('allowance',))
+            source, end, face = (identifier(step[k]) for k in ('source', 'end', 'shoulder'))
+            require(source in self.journals, '需指定待分段的已有外圆')
+            require(name != face and not {name, face}.intersection(self.journals+self.faces),
+                    '新轴段与轴肩应分别命名且不能重名')
+            i = self.journals.index(source)
+            require(end in self.faces[i:i+2], '待车削一端不属于指定轴段')
+            self.journals.insert(i+int(end == self.faces[i+1]), name)
+            self.faces.insert(i+1, face)
+            self.offsets[name] = dict(self.offsets[source])
+            change.update(source=source, shoulder=face, end=end)
+            change.update(self._write_station(face, step, term))
+        else:
+            fields(step, common, ('allowance',))
+            require(name in self.journals, '没有对应的已加工轴段')
+            source = name
+        change.update(_allowance(pair(self.diameters[source]), step['diameter'], step, False))
+        self.diameters[name] = bounds(step['diameter'], True)
+        self.offsets[name][term] = number(step['max_offset'])
+        return change
+
+    def distances(self, items):
+        require(isinstance(items, list), '轴向校核项需为数组')
+        records = []
+        for item in items:
+            fields(item, ('from', 'to'), ('target',))
+            a, b = identifier(item['from']), identifier(item['to'])
+            result = self.dimension(a, b)
+            if 'target' in item:
+                x, y = bounds(item['target'], True)
+                lo, hi = bounds(result['size'])
+                require(x <= lo and hi <= y, f'{a} 与 {b} 间距范围 {pair((lo, hi))} mm 超限')
+                result['target'] = pair((x, y))
+            records.append(result)
+        return records
+
+    def operation(self, op, ordinal):
+        from process_route import _references
+        fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'),
+               ('distances', 'setup_view', 'shaft_view', 'highlight'))
+        before = self.describe()
+        locate = _references(op['locate'], before, '装夹定位')
+        clamp = _references(op['clamp'], before, '夹紧接触')
+        require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
+        controls, changes, fixture, display = {}, [], {}, {}
+        if 'setup_view' in op:
+            require(isinstance(op['setup_view'], dict), '需指定装夹方向')
+            frames(op['setup_view'])
+            fixture['setup_view'] = deepcopy(op['setup_view'])
+        for index, step in enumerate(op['steps'], 1):
+            try:
+                require(isinstance(step, dict), '工步需要对象')
+                method, name = identifier(step.get('method')), identifier(step.get('feature'))
+                term = f'{ordinal}.{index}'
+                normals = {k: self.normal(k) for k in self.faces}
+                if method in ('face', 'grind_face'):
+                    require(all(c.get('reference') != name for c in changes),
+                            f'{name} 已作本序轴向起点，后续再加工该面需分开核实')
+                    change = self.face(name, step, term)
+                else:
+                    require(method in ('turn_step', 'turn', 'grind_od'), '未支持的阶梯轴工步')
+                    change = self.radial(name, step, term)
+                state = self.describe()
+                require(all(normals[k] == self.normal(k) for k in normals), '原轴肩方向发生逆转')
+                targets = [name]
+                if 'shoulder' in change:
+                    targets.append(change['shoulder'])
+                for target in targets:
+                    require(target not in locate+clamp, f'{target} 与本次装夹面重叠')
+                    require(target not in controls, f'{target} 同一工序重复加工需另核分步状态')
+                    controls[target] = [method]
+                changes.append(dict(method=method, feature=name, result=state[name], **change))
+            except ValueError as exc:
+                raise ValueError(f'工步 {index} · {exc}') from exc
+        inspect_from = _references(op['inspect_from'], state, '检验起点')
+        if 'shaft_view' in op:
+            end = identifier(op['shaft_view'])
+            require(end in (self.faces[0], self.faces[-1]), '轴端观察方向需指定真实端面')
+            display['shaft_view'] = end
+        if 'highlight' in op:
+            require(op['highlight'] == 'red_thick' and 'shaft_view' in display,
+                    '阶梯轴突出加工边需指定轴端及 red_thick')
+            display['highlight'] = op['highlight']
+        return dict(id=op['id'], profile='bar', locate=locate, clamp=clamp, inspect_from=inspect_from,
+                    incoming=before, outgoing=state, control=controls, changes=changes, fixture=fixture,
+                    context_only=[k for k in state if k not in controls],
+                    distances=self.distances(op.get('distances', [])), **display)

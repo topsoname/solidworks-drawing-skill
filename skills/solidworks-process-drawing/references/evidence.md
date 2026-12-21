@@ -25,9 +25,10 @@
 | 轴槽误用孔槽尺寸，或把开槽当作整轴减径 | 识别轴槽所在的外圆和真实槽口，按同侧理论母线或对侧实际母线分别核对磨前、磨后值 | [轴键槽例 5 图与解](https://fztr.file.gkfz.net/pdf/535e686b4ff4980966daf4a111e2f88c.pdf#page=163) · [对侧母线量法图 3](https://download.zikao365.com/shiti/36561.pdf#page=4) |
 | 将有效硬化层按外加层处理 | 从热后界面扣减累计径向磨量，按磨后极限反推初始层深。多次磨削消去中间直径，保留各次偏移 | [偏心轴图 2-25](https://yingxiao2.s3.cn-north-1.amazonaws.com.cn/2020/pdf13/1581571430638.pdf#page=52) · [例 3-4](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111412038.pdf#page=29) |
 | 用孔中截面偏移代替出口引偏 | 按工步区分刀具和钻套，计入导向段、排屑间距和实际孔深。分别核单侧偏移与贯穿区间上的轴线变化 | [连杆钻夹具例 3-5](https://yingxiao2.s3.cn-north-1.amazonaws.com.cn/2020/pdf13/1581571430638.pdf#page=147) · [快换钻套例 4](https://dspace.library.khai.edu/xmlui/bitstream/handle/123456789/8116/Knyazyev_Fundamentals.pdf?isAllowed=y&sequence=1#page=95) |
+| 把几段轴径当成通长圆柱，或两次累加共用基准误差 | 轴段分开追踪，保留各次起点与有向尺寸。只突出本序直径和轴端，校验前后材料区间、轴肩法向与相邻圆边 | [换基准示例](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111576013.pdf#page=16) · [六道工序与公差图表](https://theses.lib.polyu.edu.hk/bitstream/200/2530/1/b16927291.pdf#page=31) |
 
 ## 如何复核改动
 
-本模块覆盖工序状态、主轴方向上的简单圆柱及平面、具有完整台肩与独立原生孔记录的单层平底沉孔、平底盲孔、普通孔向导整圆锥底盲孔和单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
+本模块覆盖工序状态、主轴方向上的简单圆柱及平面、实心直肩阶梯轴、具有完整台肩与独立原生孔记录的单层平底沉孔、平底盲孔、普通孔向导整圆锥底盲孔和单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
 
 在仓库根目录分两个进程执行 `python -m unittest discover -s tests` 和 `python -m unittest discover -s tests/process`。前者验证设计，后者验证工艺副本及新增检查。程序复核见 [工序测试](../../../tests/process/engine)。

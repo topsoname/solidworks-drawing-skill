@@ -316,6 +316,10 @@ def stage(route, stage_id, before, after, *, same_frame):
     try:
         row = next((item for item in plan['operations'] if item['id'] == name), None)
         require(row is not None, plan.get('reason', '工序不存在'))
+        if row.get('profile') == 'bar':
+            from process_turning_stage import verify
+            result.update(verify(row, before, after, same_frame))
+            return result
         require('planes' in route, '需提供平面与模型端面的对应关系')
         planes = route['planes']
         deposits = {}

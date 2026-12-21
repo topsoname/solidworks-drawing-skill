@@ -1,0 +1,202 @@
+"""Bind a stepped, solid turning profile to two scans in a fixed work coordinate system."""
+from math import dist, pi
+
+from process_chain import bounds, fmt, number, require
+from process_compare import AXES, EPS, _axis, _read
+
+
+def _sequence(state):
+    """Follow the declared endpoints. The scan is never paired by face enumeration."""
+    face = next(k for k, v in state.items() if v['kind'] == 'plane' and v['normal'][0] == '-')
+    faces = [face]
+    journals = []
+    while True:
+        following = [k for k, v in state.items() if v['kind'] == 'journal' and v['ends'][0] == face]
+        if not following:
+            break
+        require(len(following) == 1 and following[0] not in journals, '轴段顺序有分叉或闭环')
+        journal, = following
+        journals.append(journal)
+        face = state[journal]['ends'][1]
+        faces.append(face)
+    require(len(journals)+len(faces) == len(state), '轴向轮廓未连通')
+    return faces, journals
+
+
+def _check(value, interval, label):
+    lo, hi = bounds(interval, True)
+    require(lo <= value <= hi, f'{label} 实测 {fmt(value)} mm 超出 {interval}')
+
+
+def _plane(flat, i, center, radii, sign, position):
+    kind, area, box = flat['code']
+    if kind != 4001 or _axis(flat['props']) != i or sign*flat['props'][i] <= 0:
+        return False
+    if max(abs(box[j]-position) for j in (i, i+3)) > EPS:
+        return False
+    low, high = sorted(radii)
+    for j, x in zip([a for a in range(3) if a != i], center):
+        if abs(box[j]-x+high) > EPS or abs(box[j+3]-x-high) > EPS:
+            return False
+    return abs(area-pi*(high**2-low**2)) <= max(.0001, 2*pi*(high+low)*EPS)
+
+
+def match(state, report):
+    info, planes, cylinders = _read(report)
+    require(not info['source_issues'] and not info['unsupported_faces'], '阶梯轴存在额外或未识别表面')
+    require(not report['holes'] and not report.get('wizards'), '实心轴出现孔口或孔特征')
+    faces, journals = _sequence(state)
+    require(len(faces) == sum(planes.values()) and len(cylinders) == len(journals),
+            '轴段数或端面与轴肩数不符')
+    axis = state[journals[0]]['axis']
+    center = list(map(float, state[journals[0]]['xy']))
+    i = AXES.index(axis)
+    walls = sorted(cylinders, key=lambda w: w['span'][0])
+    result, radii = {}, [0.]
+    for name, wall in zip(journals, walls):
+        require(wall['axis'] == axis and wall['side'] == 'outer' and wall['complete']
+                and dist(wall['center'], center) <= EPS, f'{name} 轴向、轴心或材料侧不符')
+        _check(number(wall['diameter']), state[name]['diameter'], name+' 直径')
+        radii.append(wall['diameter']/2)
+        result[name] = {k: wall[k] for k in ('axis', 'center', 'diameter', 'span')}
+    radii.append(0.)
+    flat = [f for f in report['faces'] if f['code'][0] == 4001]
+    for j, name in enumerate(faces):
+        positions = []
+        if j:
+            positions.append(walls[j-1]['span'][1])
+        if j < len(walls):
+            positions.append(walls[j]['span'][0])
+        sign = 1 if state[name]['normal'][0] == '+' else -1
+        require(sign*(radii[j]-radii[j+1]) > EPS, f'{name} 台肩材料侧与计划不符')
+        candidates = [f for f in flat if all(_plane(f, i, center, radii[j:j+2], sign, pos)
+                                             for pos in positions)]
+        require(len(candidates) == 1, f'{name} 端面或轴肩未与相邻圆柱完整衔接')
+        item = candidates[0]
+        flat.remove(item)
+        coord = item['code'][2][i]
+        result[name] = dict(coordinate=coord, normal=state[name]['normal'])
+    for journal in journals:
+        a, b = state[journal]['ends']
+        width = number(result[b]['coordinate'])-number(result[a]['coordinate'])
+        _check(width, state[journal]['length'], journal+' 轴向长度')
+    return info, result
+
+
+def _position(state, key):
+    return number(state[key]['coordinate'])
+
+
+def _transition(row, incoming, outgoing):
+    """Do not accept an extra cut just because both endpoints remain in tolerance."""
+    old, new = row['incoming'], row['outgoing']
+    for key, obj in old.items():
+        if key in row['control']:
+            continue
+        a, b = incoming[key], outgoing[key]
+        if obj['kind'] == 'journal':
+            require(a['diameter'] == b['diameter'] and a['center'] == b['center'],
+                    f'{key} 非本序改径，直径或轴心发生变化')
+        else:
+            require(a == b, f'{key} 非本序加工，端面或轴肩发生变化')
+    prior = dict(incoming)
+    records = []
+    for c in row['changes']:
+        name = c['feature']
+        record = dict(feature=name, method=c['method'])
+        if 'radial_stock' in c:
+            original = prior[c.get('source', name)]
+            finished = outgoing[name]
+            radial = (number(original['diameter']) - number(finished['diameter']))/2
+            _check(radial, c['radial_stock'], name+' 单边余量')
+            offset = number(c['max_offset'])
+            r2 = sum((number(a)-number(b))**2 for a, b in zip(original['center'], finished['center']))
+            require(r2 <= offset**2, f'{name} 轴线偏移超限')
+            record['radial_stock'] = fmt(radial)
+        if 'reference' in c:
+            face = c.get('shoulder', name)
+            length = abs(_position(prior, c['reference']) - _position(outgoing, face))
+            _check(length, c['size'], face+' 本序轴向尺寸')
+            record.update(reference=c['reference'], face=face, size=fmt(length))
+            if 'stock' in c:
+                sign = 1 if new[face]['normal'][0] == '+' else -1
+                stock = sign*(_position(prior, face)-_position(outgoing, face))
+                _check(stock, c['stock'], face+' 端面余量')
+                record['stock'] = fmt(stock)
+            prior[face] = outgoing[face]
+        prior[name] = outgoing[name]
+        records.append(record)
+    for d in row['distances']:
+        a, b = d['ends']
+        _check(_position(outgoing, b)-_position(outgoing, a), d['size'], f'{a} 到 {b}')
+    # Compare the complete physical intervals, including both sides of each shifted shoulder.
+    for a in incoming.values():
+        if 'diameter' not in a:
+            continue
+        for b in outgoing.values():
+            if 'diameter' not in b:
+                continue
+            if max(a['span'][0], b['span'][0]) < min(a['span'][1], b['span'][1]):
+                require(b['diameter'] + 2*dist(a['center'], b['center']) <= a['diameter'],
+                        '轴向重叠区间出现未解释的材料增加')
+    return records
+
+
+def _rim(journal, face, wall, direction, high):
+    center = list(wall['center'])
+    center.insert(AXES.index(wall['axis']), wall['span'][high])
+    return dict(journal=journal, face=face, entry=direction, role='outside', center=center,
+                diameter=wall['diameter'], sweep=360., extent=wall['span'])
+
+
+def contour(row, measured):
+    """Pick the near edge at each affected step. Never emphasize a hidden end ring."""
+    faces, journals = _sequence(row['outgoing'])
+    end = row['shaft_view']
+    direction = measured[end]['normal']
+    high = int(direction[0] == '+')
+    features = set(row['control'])
+    targets, covered = [], set()
+    nearer = 0
+    sequence = list(enumerate(journals))
+    for i, journal in sequence[::-1] if high else sequence:
+        face = faces[i+high]
+        owners = [key for key in (face, journal) if key in features]
+        wall = measured[journal]
+        if owners and wall['diameter'] > nearer and measured[face]['normal'] == direction:
+            targets.append(dict(_rim(journal, face, wall, direction, high),
+                                feature=owners[0], controls=owners))
+            covered.update(owners)
+        nearer = max(nearer, wall['diameter'])
+    require(covered == features, '指定轴端不能看清本序全部轮廓，需另核观察方向')
+    return targets
+
+
+def verify(row, before, after, same_frame):
+    require(same_frame is True, '阶梯轴需确认相同坐标系、方向和单位')
+    a, old = match(row['incoming'], before)
+    b, new = match(row['outgoing'], after)
+    require(a['model_digest'] != b['model_digest'] or a['config'] != b['config'], '两序模型及配置完全相同')
+    records = _transition(row, old, new)
+    result = dict(status='review_only', geometry=dict(before=a, after=b, actual=records, issues=[]),
+                  incoming=old, outgoing=new, view_from={}, groups=[], depths={}, chains={})
+    for key in ('profile', 'changes', 'control', 'context_only', 'fixture', 'distances',
+                'locate', 'clamp', 'inspect_from'):
+        result[key] = row[key]
+    result['profile_edges'] = [
+        dict(_rim(k, face, new[k], '-+'[j]+new[k]['axis'], j), feature=k)
+        for k, obj in row['outgoing'].items() if obj['kind'] == 'journal'
+        for j, face in enumerate(obj['ends'])]
+    if 'shaft_view' in row:
+        direction = new[row['shaft_view']]['normal']
+        result['view_from'] = {name: direction for name in row['control']}
+    if 'highlight' in row:
+        result['edge_plan'] = contour(row, new)
+        # A complete end disc may be emphasized in profile. Projecting a whole
+        # shoulder rim would also color the uncut material inside its annulus.
+        result['end_edges'] = [dict(e, feature=e['face'], in_profile=True)
+                               for e in result['profile_edges'] if e['face'] in row['control']
+                               and row['outgoing'][e['face']]['kind'] == 'plane']
+        result['outline_plan'] = [dict(new[k], feature=k) for k in row['control']
+                                  if row['outgoing'][k]['kind'] == 'journal']
+    return result
