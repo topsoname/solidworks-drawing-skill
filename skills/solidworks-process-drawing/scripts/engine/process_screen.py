@@ -1,6 +1,8 @@
 """Exact 2D line intersections and closed polygon containment on the image plane."""
+from collections import defaultdict
 from itertools import combinations
 
+from process_chain import require
 from process_contours import cycle
 
 
@@ -45,3 +47,32 @@ def _split(segments):
                 cuts[ab].add(q)
                 cuts[cd].add(q)
     return {line: sorted(values) for line, values in cuts.items()}
+
+
+def add_edges(edges, key, boundary):
+    for a, b in cycle(boundary):
+        require(a != b, '投影实面有退化边')
+        if a[0] != b[0]:
+            edges[tuple(sorted((a, b)))].symmetric_difference_update((key,))
+
+
+def cells(edges):
+    """Between consecutive crossings the order of every boundary is fixed."""
+    xs = sorted({x for cuts in _split(edges).values() for x, _ in cuts})
+    for left, right in zip(xs, xs[1:]):
+        events = defaultdict(set)
+        for ((a, b), (c, d)), members in edges.items():
+            if a <= left and right <= c:
+                slope = (d-b)/(c-a)
+                # Several collinear edges can cover the same open strip.
+                y = (b+slope*(left-a), b+slope*(right-a))
+                events[y].symmetric_difference_update(members)
+        inside = set()
+        for low, high in sorted(events, key=sum):
+            if inside:
+                require(lo <= low and hi <= high and (lo, hi) != (low, high),
+                        '投影轮廓在分区内仍有交叉')
+                yield ((left, lo), (right, hi), (right, high), (left, low)), frozenset(inside)
+            inside.symmetric_difference_update(events[low, high])
+            lo, hi = low, high
+        require(not inside, '投影截线未闭合')

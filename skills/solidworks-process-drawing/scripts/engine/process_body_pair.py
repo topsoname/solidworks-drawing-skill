@@ -2,8 +2,9 @@
 from collections import defaultdict
 from fractions import Fraction
 
-from process_chain import fmt, pair, require, sqrt_interval
+from process_chain import fmt, require
 from process_compare import _read
+from process_contact_regions import regions
 from process_contours import region_of, rings, transform
 from process_edge_projection import coords, _length
 from process_facets import _cross, _faces, boundaries, cycle, dot
@@ -135,10 +136,11 @@ def contact(shapes):
                 for k, loop in second[2].items()}
     patches = []
     for ka, row in _coverage(a, opposite).items():
-        (n, _), _, area, _ = a[ka]
+        area = a[ka][2]
         for kb, fraction in row['by_face'].items():
             projected = area*Fraction(fraction)/2
-            patches.append(dict(faces=[ka, kb], area_mm2=pair(sqrt_interval(projected**2*dot(n, n))),
+            support = regions(a[ka], opposite[kb], projected)
+            patches.append(dict(support, faces=[ka, kb],
                                 fractions=[fraction, fmt(2*projected/b[kb][2])]))
     result = dict(solids=counts['solids'], single_solid=False, common_mm3='0')
     if patches:

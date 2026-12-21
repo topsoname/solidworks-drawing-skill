@@ -3,33 +3,11 @@ from collections import defaultdict
 from fractions import Fraction
 
 from process_chain import fmt, require
-from process_contours import cycle, transform, vertices
+from process_contours import transform, vertices
 from process_facets import dot
 from process_material import _det, _fan, _height, _integral6, _volume
 from process_projection import vector
-from process_screen import _split
-
-
-def _cells(edges):
-    """Between consecutive crossings the order of every boundary is fixed."""
-    xs = sorted({x for cuts in _split(edges).values() for x, _ in cuts})
-    for left, right in zip(xs, xs[1:]):
-        events = defaultdict(set)
-        for ((a, b), (c, d)), members in edges.items():
-            if a <= left and right <= c:
-                slope = (d-b)/(c-a)
-                # Several collinear edges can cover the same open strip.
-                y = (b+slope*(left-a), b+slope*(right-a))
-                events[y].symmetric_difference_update(members)
-        inside = set()
-        for low, high in sorted(events, key=sum):
-            if inside:
-                require(lo <= low and hi <= high and (lo, hi) != (low, high),
-                        '投影轮廓在分区内仍有交叉')
-                yield ((left, lo), (right, hi), (right, high), (left, low)), inside
-            inside.symmetric_difference_update(events[low, high])
-            lo, hi = low, high
-        require(not inside, '投影截线未闭合')
+from process_screen import add_edges, cells
 
 
 def _planes(surfaces, axis, eye):
@@ -44,10 +22,7 @@ def _planes(surfaces, axis, eye):
         planes[key] = -n[i]/forward, -n[j]/forward, offset/forward
         areas[key] = scale*forward/2
         boundary = transform(loop, lambda p: (p[i]-p[axis]*eye[i], p[j]-p[axis]*eye[j]))
-        for a, b in cycle(boundary):
-            require(a != b, '投影实面有退化边')
-            if a[0] != b[0]:
-                edges[tuple(sorted((a, b)))].symmetric_difference_update((key,))
+        add_edges(edges, key, boundary)
     return planes, areas, edges
 
 
@@ -76,7 +51,7 @@ def _sweep(surfaces, axis, eye):
     nearest = defaultdict(lambda: defaultdict(Fraction))
     layers = defaultdict(Fraction)
     volume6 = gaps6 = Fraction(0)
-    for poly, inside in _cells(edges):
+    for poly, inside in cells(edges):
         keys = _order(poly, inside, planes, areas)
         area = sum(_det(*tri) for tri in _fan(poly))/2
         layers[len(keys)//2] += area
