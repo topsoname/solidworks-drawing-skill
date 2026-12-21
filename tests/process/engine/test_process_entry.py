@@ -72,6 +72,7 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(row['outgoing']['S']['outline']['edges_kept'], ['C', 'D'])
                     self.assertEqual(row['control'], {'h': ['pierce'], 'S': ['blank']})
                     self.assertEqual(row['cutting']['factor'], '1.1')
+                    self.assertEqual(row['outgoing']['S']['outline']['ligaments']['edge'], '1.7')
                 elif row['id'] == 'B1':
                     self.assertEqual(row['profile'], 'sheet')
                     bend = row['outgoing']['S']['bend']

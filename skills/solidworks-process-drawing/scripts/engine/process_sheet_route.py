@@ -49,18 +49,24 @@ def _pierce(sheet, step, inspect):
     return hole
 
 
+def separation(p, q):
+    """Smallest squared center distance and largest sum of radii on the flat."""
+    distance2 = 0
+    for key, field in [('along', 'from_fixed'), ('across', 'from_side')]:
+        # Difference from the same reference cancels the common blank size.
+        if p[key]['from'] == q[key]['from']:
+            delta = _minus(bounds(p[key]['size']), bounds(q[key]['size']))
+        else:
+            delta = _minus(bounds(p[field]), bounds(q[field]))
+        distance2 += max(0, delta[0], -delta[1])**2
+    total = sum(bounds(v['diameter'])[1] for v in (p, q))
+    return distance2, total/2
+
+
 def _spacing(holes):
     for (a, p), (b, q) in combinations(holes.items(), 2):
-        distance2 = 0
-        for key, field in [('along', 'from_fixed'), ('across', 'from_side')]:
-            # Difference from the same reference cancels the common blank size.
-            if p[key]['from'] == q[key]['from']:
-                delta = _minus(bounds(p[key]['size']), bounds(q[key]['size']))
-            else:
-                delta = _minus(bounds(p[field]), bounds(q[field]))
-            distance2 += max(0, delta[0], -delta[1])**2
-        total = sum(bounds(v['diameter'])[1] for v in (p, q))
-        require(4*distance2 > total**2, f'{a} 和 {b} 冲孔可能交叠或相切')
+        distance2, radii = separation(p, q)
+        require(distance2 > radii**2, f'{a} 和 {b} 冲孔可能交叠或相切')
 
 
 def operation(before, op):
@@ -96,7 +102,7 @@ def operation(before, op):
         if blank:
             from process_blank_route import station
             require(steps[-1].get('feature') == stock, '落料对象须为当前条料')
-            plan = station(sheet, steps[-1], inspect)
+            plan = station(sheet, steps[-1], inspect, len(state)-1)
             state[stock].update(state='blanked', outline=plan)
             control[stock] = ['blank']
             changes.append(dict(feature=stock, method='blank', result=plan))

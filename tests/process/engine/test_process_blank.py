@@ -85,6 +85,38 @@ def verify(job, old, new):
 
 
 class Blanking(TestCase):
+    def test_actual_gaps_keep_both_earlier_pierces_and_stock_edges(self):
+        for shared, prior in product((False, True), repeat=2):
+            job = route(shared, prior)
+            op = job['operations'][-1]
+            old, new = part(int(prior), shared), part(2, shared)
+            proof = verify(job, old, new)
+            info = proof['shearing']['ligaments']
+            self.assertIsNone(info['limits'])
+            gap, = info['to_outline']
+            self.assertEqual(gap['model_gap'], '2')
+            self.assertEqual(gap['source'], 'prior' if prior else 'pierce')
+            point, = gap['witnesses']
+            self.assertEqual(point['source'], 'kept' if shared else 'blank')
+            self.assertEqual(point['points'], [[18, 2]])
+            self.assertNotIn('lower', gap)
+            op['steps'][-1]['ligaments'] = dict(basis='fixture', edge=1.5, outline_shift=.1)
+            pierce = job['operations'][0]['steps'][0]
+            pierce.update(diameter=[4, 4.2])
+            pierce['along']['size'] = [17.7, 18.3]
+            proof = verify(job, old, new)
+            self.assertEqual(proof['status'], 'review_only', proof.get('reason'))
+            info = proof['shearing']['ligaments']['to_outline'][0]
+            self.assertEqual(info['lower'], '1.5')
+            op['steps'][-1]['ligaments']['edge'] = '1.50000000001'
+            blocked = verify(job, old, new)
+            self.assertEqual(blocked['status'], 'hold')
+            self.assertIn('孔边距下界', blocked['reason'])
+            self.assertNotIn('edge_plan', blocked)
+            if prior:
+                run = sequence(job, [part(0, shared), old, new], same_frame=True)
+                self.assertEqual(run['status'], 'hold')
+
     def test_station_changes_force_and_center_but_not_net_area(self):
         for shared, prior, hole in product((False, True), repeat=3):
             if prior and not hole:
@@ -226,12 +258,24 @@ class Blanking(TestCase):
     def test_edge_midpoint_comes_from_trimmed_arc_not_an_unbounded_curve(self):
         # Only the upper half of this circle belongs to the actual part.
         edge = SimpleNamespace(GetClosestPointOn=lambda x, y, z: (x, abs(y), z))
-        mid = _midpoint(edge, [.01, 0, 0], [0., 0., 0., 0., 0., -1., .01], pi)
+        mid = _midpoint(edge, [.01, 0, 0], [-.01, 0, 0], [0., 0., 0., 0., 0., -1., .01], pi)
         self.assertAlmostEqual(mid[0], 0)
         self.assertAlmostEqual(mid[1], .01)
         ambiguous = SimpleNamespace(GetClosestPointOn=lambda *args: args)
         with self.assertRaisesRegex(ValueError, '唯一'):
-            _midpoint(ambiguous, [.01, 0, 0], [0., 0., 0., 0., 0., 1., .01], pi)
+            _midpoint(ambiguous, [.01, 0, 0], [-.01, 0, 0], [0., 0., 0., 0., 0., 1., .01], pi)
+
+    def test_reflex_contour_can_contain_both_candidate_midpoints(self):
+        edge = SimpleNamespace(GetClosestPointOn=lambda *args: args)
+        for z in (1, -1):
+            circle = (0., 0., 0., 0., 0., z, .01)
+            for y in (.01, -.01):
+                for p, q in [((.01, 0, 0), (0, y, 0)), ((0, y, 0), (.01, 0, 0))]:
+                    mid = _midpoint(edge, p, q, circle, 1.5*pi)
+                    self.assertAlmostEqual(mid[0], -.01/2**.5)
+                    self.assertAlmostEqual(mid[1], -y/2**.5)
+            with self.assertRaisesRegex(ValueError, '唯一'):
+                _midpoint(edge, (.01, 0, 0), (-.01, 0, 0), circle, 1.5*pi)
 
     def test_outer_length_uses_both_spans_and_does_not_apply_to_cut_only(self):
         job = route()
@@ -303,5 +347,6 @@ class Blanking(TestCase):
                     self.assertEqual(proof['status'], 'review_only', (order, signs, entry, proof.get('reason')))
                     result = proof['shearing']
                     self.assertAlmostEqual(result['net_area'], ref['net_area'])
+                    self.assertEqual(result['ligaments']['to_outline'][0]['model_gap'], '2')
                     for axis, value in zip(result['axes'], result['pressure_center']):
                         self.assertAlmostEqual(value, expected['XYZ'.index(axis)])

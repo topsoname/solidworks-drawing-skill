@@ -120,6 +120,12 @@ def verify(row, before, after, same_frame):
     sums.update(strip_area=material, gross_ratio=sums['gross_area']/material, net_ratio=sums['net_area']/material)
     t = old[key]['thickness']
     data = _metrics(sums, sheet, row, t)
+    if new:
+        from process_ligament import measure
+        gaps, issues = measure(row, targets, axes, new, spec.get('ligaments', {}))
+        data['ligaments'] = gaps
+        if issues:
+            return dict(status='hold', reason='，'.join(issues), shearing=data)
     width = sheet['width_direction'][1]
     new[key] = dict(section='sheet', state='blanked', width_axis=width, thickness=t,
                     edges_kept=kept, **extent)

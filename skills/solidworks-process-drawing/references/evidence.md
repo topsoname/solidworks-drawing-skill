@@ -4,6 +4,8 @@
 
 | 审图时容易漏看的地方 | 核对方法 | 原资料 |
 |---|---|---|
+| 用孔心距代替孔口净距，或把已切掉的圆弧当成实体边 | 对照同外形不同孔径的工艺案例，从实际轮廓量最短余料，再单独核算两孔之间的余料。适用标准、材料和冲裁顺序须先确定 | [工艺分析图 3-46 至 3-48](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111555803.pdf#page=59) · [GB/T 30570—2014 状态及名称](https://std.samr.gov.cn/gb/search/gbDetailed?id=bvUX8TzqNCY%3D&mode=p) |
+| 只换配合字母，漏了极限偏差在换基准制时的修正 | 分别由两组孔轴上下限复核有符号差，保留公差带宽度和偏差方向。教材例题只检验计算，查表须另对版本 | [例 2-7 和 2-8](https://www.tup.tsinghua.edu.cn/upload/books/yz/067730-01.pdf#page=16) · [例 2-10](https://www.tup.tsinghua.edu.cn/upload/books/yz/067730-01.pdf#page=30) |
 | 齿宽、槽宽同值，或只有起算边在磨损 | 从保留材料判定两端的运动，分别核对增大、减小与不变。汇总数值冲突时回到题图、算式、成图和制件极限 | [冲裁刃口配作图题与原解](https://www.sdwcvc.edu.cn/__local/B/48/4A/C41CB0500F881E4FF6D8015DCDA_DDEF5119_57F455.pdf#page=39) · [外缘到槽中心的算例](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111571834.pdf#page=41) |
 | 双边间隙当单边用，或拿一副实测尺寸证明互换 | 先分冲孔与落料、独立加工与配作，再从两件的极限反算间隙。附加偏差取自本次工艺资料。教材数表不作默认值 | [独立加工算例](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111571834.pdf#page=38) · [单边间隙算例](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111555803.pdf#page=81) · [冲裁间隙的影响](https://www.misumi-techcentral.com/tt/en/press/2009/08/005-clearance-in-the-blanking-operation.html) |
 | 沿用的条料边、已经冲好的孔和本序剪切混在一起 | 用前后两份模型分清原边、落料、新孔与旧孔。材料按封闭轮廓算外形及净面积，实际剪切按本序刃长算。两者的边界不同 | [《冲压工艺与模具设计》第 2 版例 3-1](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111555803.pdf#page=42) · [例 3-2 两种排样](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111555803.pdf#page=51) · [工序选择](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111555803.pdf#page=62) |

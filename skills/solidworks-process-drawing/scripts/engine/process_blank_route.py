@@ -19,13 +19,16 @@ def initial(stock):
     return state
 
 
-def station(sheet, step, inspect):
+def station(sheet, step, inspect, count):
     fields(step, ('method', 'feature', 'entry', 'along', 'across', 'edges_kept'),
-           ('outer_length', 'net_area'))
+           ('outer_length', 'net_area', 'ligaments'))
     refs = step['edges_kept']
     require(isinstance(refs, list) and all(s in sheet['ends']+sheet['sides'] for s in refs)
             and len(set(refs)) == len(refs), '需明确保留的条料原边，整周冲裁时填空列表')
     result = dict(entry=step['entry'], edges_kept=sorted(refs))
+    if 'ligaments' in step:
+        from process_ligament import limits
+        result['ligaments'] = limits(step['ligaments'], count)
     for axis, names, dim in (('along', 'ends', 'length'), ('across', 'sides', 'width')):
         plan = step[axis]
         fields(plan, ('from', 'offset', 'span'))

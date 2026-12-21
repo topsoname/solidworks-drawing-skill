@@ -28,13 +28,18 @@ def split(faces, i):
     return caps, walls
 
 
-def _midpoint(edge, point, circle, angle):
+def _midpoint(edge, point, end, circle, angle):
     """Use the actual edge. Its parameter origin can differ from that of GetCurve."""
     o, axis = circle[:3], circle[3:6]
     a = [x-y for x, y in zip(point, o)]
     b = [axis[j-2]*a[j-1]-axis[j-1]*a[j-2] for j in range(3)]
     choices = []
     for sign in (1, -1):
+        # On a sweep >= 240 degrees both candidate midpoints may lie on the
+        # trimmed edge. Only the right direction also reaches the other end.
+        finish = [x+u*cos(angle)+sign*v*sin(angle) for x, u, v in zip(o, a, b)]
+        if dist(finish, end) > 1e-8:
+            continue
         p = [x+u*cos(angle/2)+sign*v*sin(angle/2) for x, u, v in zip(o, a, b)]
         on_edge = edge.GetClosestPointOn(*p)[:3]
         if dist(p, on_edge) <= 1e-8:
@@ -55,7 +60,7 @@ def rim(edge, api):
                   length=round(cv.GetLength3(lo, hi)*1000, 8))
     if kind == 3002:
         circle = api.call(cv.CircleParams)
-        result['mid'] = api.vector(_midpoint(edge, p, circle, hi-lo), 8)
+        result['mid'] = api.vector(_midpoint(edge, p, q, circle, hi-lo), 8)
     return result
 
 
