@@ -1,6 +1,6 @@
 """Bind the plan to two aligned stage scans. Supports straight through bores and simple stock."""
 from copy import deepcopy
-from math import dist
+from math import dist, sqrt
 
 from process_chain import bounds, identifier, number, require
 from process_compare import AXES, EPS, _compare, _read
@@ -213,10 +213,15 @@ def _match(state, planes, report):
     for name, slot in state.items():
         if slot['kind'] != 'keyseat':
             continue
-        evidence = keyed.pop(slot['bore'], None)
+        evidence = keyed.pop(slot.get('shaft', slot.get('bore')), None)
         require(evidence and evidence['direction'] == slot['direction'], f'{name} 的实际槽向或轮廓不符')
         _in_range(evidence['width'], slot['width'], name+' 槽宽')
-        _in_range(evidence['across_bore'], slot['across_bore'], name+' 跨孔尺寸')
+        if 'shaft' in slot:
+            for metric, label in (('depth', ' 槽深'), ('across_shaft', ' 对侧母线跨距'),
+                                  ('axis_to_floor', ' 轴心至槽底')):
+                _in_range(evidence[metric], slot[metric], name+label)
+        else:
+            _in_range(evidence['across_bore'], slot['across_bore'], name+' 跨孔尺寸')
         result[name] = evidence
     require(not keyed, '模型有未列入本序或来料的键槽')
     return result
@@ -255,6 +260,26 @@ def _depth_views(state, measured, controls):
         hints[name] = dict(preferred=best, projections=projections,
                            needs_review=unresolved or bool(projections[best]['overlap']))
     return hints
+
+
+def _shaft_envelope(key, state, measured, envelope):
+    """A through slot clips one radial extremum to the chord at its mouth."""
+    wall = measured[key]
+    radius = wall['diameter']/2
+    radial = [axis for axis in AXES if axis != wall['axis']]
+    limits = {axis: [center-radius, center+radius] for axis, center in zip(radial, wall['center'])}
+    for name, obj in state.items():
+        if obj.get('shaft') != key:
+            continue
+        slot = measured[name]
+        axis = slot['direction'][1]
+        sign = 1 if slot['direction'][0] == '+' else -1
+        chord = sqrt(radius**2-(slot['width']/2)**2)
+        limits[axis][int(sign > 0)] = wall['center'][radial.index(axis)] + sign*chord
+    for axis in radial:
+        require(all(abs(a-b) <= EPS for a, b in zip(envelope[axis], limits[axis])),
+                f'{key} 外圆或槽口与外形范围不一致')
+    return radial
 
 
 def _record_count(rows):
@@ -317,20 +342,22 @@ def stage(route, stage_id, before, after, *, same_frame):
                 if abs(x-y) > EPS:
                     shifted.add(('-+'[i])+axis)
         expected = {planes[k] for k, methods in row['control'].items() if 'face' in methods}
-        for key, methods in row['control'].items():
-            if row['outgoing'][key]['kind'] != 'shaft':
+        for key, obj in row['outgoing'].items():
+            if obj['kind'] != 'shaft':
                 continue
-            # Turning changes both radial extrema, not either end face.
-            for side in ('incoming', 'outgoing'):
-                wall = result[side][key]
-                envelope = delta['before' if side == 'incoming' else 'after']['envelope']
-                radial = [axis for axis in AXES if axis != wall['axis']]
-                for axis, center in zip(radial, wall['center']):
-                    radius = wall['diameter'] / 2
-                    require(all(abs(a-b) <= EPS for a, b in
-                                zip(envelope[axis], (center-radius, center+radius))),
-                            f'{key} 外圆与外形范围不一致')
+            # An unrelated inside cut need not span the whole stock envelope.
+            if key not in row['control'] and not any(
+                    row['outgoing'][k].get('shaft') == key for k in row['control']):
+                continue
+            for side, scan in (('incoming', 'before'), ('outgoing', 'after')):
+                radial = _shaft_envelope(key, row[side], result[side], delta[scan]['envelope'])
+            if key in row['control']:
+                for axis in radial:
                     expected.update(('-'+axis, '+'+axis))
+            for controlled in row['control']:
+                slot = row['outgoing'][controlled]
+                if slot.get('shaft') == key:
+                    expected.add(slot['direction'])
         require(shifted == expected, '外形变化与计划加工面不一致')
         for feature, a in result['incoming'].items():
             b = result['outgoing'][feature]
@@ -365,7 +392,10 @@ def stage(route, stage_id, before, after, *, same_frame):
                 view_from[key] = planes[key]
             if obj['kind'] == 'shaft' and 'shaft_view' in row:
                 view_from[key] = planes[row['shaft_view']]
-            if obj['kind'] == 'keyseat':
+            if obj['kind'] == 'keyseat' and 'shaft' in obj:
+                if 'shaft_view' in row:
+                    view_from[key] = planes[row['shaft_view']]
+            elif obj['kind'] == 'keyseat':
                 obj = row['outgoing'][obj['bore']]
             if obj['kind'] == 'hole':
                 view_from[key] = planes[obj['entry']]

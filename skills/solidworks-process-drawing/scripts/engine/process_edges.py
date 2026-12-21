@@ -21,9 +21,13 @@ def _slot_edges(info, slot, hole, station, extent):
     side = 1 if slot['direction'][0] == '+' else -1
     half = slot['width']/2
     radius = hole['diameter']/2
-    require(0 < half < radius < slot['axis_to_floor'], '未核实直通键槽尺寸')
+    require(0 < half < radius, '键槽开口超出圆柱面')
     bottom = slot['axis_to_floor']
     mouth = sqrt(radius**2-half**2)
+    if 'across_shaft' in slot:
+        require(0 < bottom < mouth, '未核实外圆键槽尺寸')
+    else:
+        require(radius < bottom, '未核实直通键槽尺寸')
 
     def point(across, along):
         p = origin.copy()
@@ -35,6 +39,16 @@ def _slot_edges(info, slot, hole, station, extent):
     for label, start, end in (('floor', a, b), ('side_minus', a, point(-half, mouth)),
                               ('side_plus', b, point(half, mouth))):
         yield dict(info, role=label, segment=[start, end], extent=extent)
+
+
+def _remaining_arc(key, wall, state, measured, parent):
+    slots = [measured[k] for k, v in state.items() if v.get(parent) == key]
+    require(len(slots) <= 1, '同一圆柱多槽的剩余圆弧需另核实')
+    if not slots:
+        return 360.
+    ratio = slots[0]['width']/wall['diameter']
+    require(0 < ratio < 1, '键槽开口超出圆柱面')
+    return round(360-degrees(2*asin(ratio)), 3)
 
 
 def edge_plan(row, measured, directions, envelope):
@@ -53,11 +67,12 @@ def edge_plan(row, measured, directions, envelope):
         if feature['kind'] == 'shaft':
             wall = measured[key]
             require(wall['axis'] == axis, '外圆端视图的轴向与模型不符')
+            sweep = _remaining_arc(key, wall, state, measured, 'shaft')
             plan.append(dict(info, role='outside', center=_center(wall, at),
-                             diameter=wall['diameter'], sweep=360, extent=extent))
+                             diameter=wall['diameter'], sweep=sweep, extent=extent))
             continue
         if feature['kind'] == 'keyseat':
-            hole = measured[feature['bore']]
+            hole = measured[feature.get('shaft', feature.get('bore'))]
             require(hole['axis'] == axis, '键槽视向与孔轴不一致')
             plan.extend(_slot_edges(info, measured[key], hole, at, extent))
             continue
@@ -73,15 +88,9 @@ def edge_plan(row, measured, directions, envelope):
         elif 'flat_bottom' in wall or 'drill_point' in wall:
             bottom = wall.get('drill_point') or wall['flat_bottom']
             extent = sorted([at, bottom['station']])
-        slots = [measured[k] for k, v in state.items() if v.get('bore') == key]
-        require(len(slots) <= 1, '同孔多槽的剩余圆弧需另核实')
-        sweep = 360.
-        if slots:
-            ratio = slots[0]['width']/wall['diameter']
-            require(0 < ratio < 1, '键槽开口超出内孔')
-            sweep -= degrees(2*asin(ratio))
+        sweep = _remaining_arc(key, wall, state, measured, 'bore')
         plan.append(dict(info, role='shoulder' if counter else 'mouth', center=_center(wall, at),
-                         diameter=wall['diameter'], sweep=round(sweep, 3), extent=extent))
+                         diameter=wall['diameter'], sweep=sweep, extent=extent))
     require(plan, '本序没有可强调的加工边')
     return plan
 

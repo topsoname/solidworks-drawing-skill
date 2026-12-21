@@ -61,6 +61,7 @@ def _slot(wall, box, planes):
         return (near(p[i], start) and near(p[i+3], end) and
                 abs(p[6]-height*width) <= EPS*(height+width))
 
+    outside = wall['side'] == 'outer'
     candidates = []
     for depth, across in (radial, radial[::-1]):
         for floor in planes[depth]:
@@ -70,9 +71,14 @@ def _slot(wall, box, planes):
             base = floor[depth]-center[depth]
             sign = 1 if base > 0 else -1
             half = width/2
-            if abs(base) <= radius or not near(floor[across]+half, center[across]):
+            if not near(floor[across]+half, center[across]):
                 continue
             chord = sqrt(radius*radius - half*half)
+            if outside:
+                if not EPS < abs(base) < chord-EPS or floor[7] != sign:
+                    continue
+            elif abs(base) <= radius:
+                continue
             edge = center[depth]+sign*chord
             if not (near(box[across], center[across]-radius)
                     and near(box[across+3], center[across]+radius)
@@ -85,12 +91,18 @@ def _slot(wall, box, planes):
             lo, hi = sorted((edge, floor[depth]))
             walls = [p for p in planes[across] if rectangle(p, axis, hi-lo)
                      and near(p[depth], lo) and near(p[depth+3], hi)]
-            if not all(sum(near(p[across], x) for p in walls) == 1
-                       for x in (floor[across], floor[across+3])):
+            if not all(sum(near(p[across], x) and (not outside or p[7] == normal)
+                           for p in walls) == 1
+                       for x, normal in ((floor[across], 1), (floor[across+3], -1))):
                 continue
-            candidates.append(dict(direction=('+' if base > 0 else '-')+AXES[depth],
-                                   width=round(width, 6), axis_to_floor=round(abs(base), 6),
-                                   across_bore=round(abs(base)+radius, 6)))
+            candidate = dict(direction=('+' if base > 0 else '-')+AXES[depth],
+                             width=round(width, 6), axis_to_floor=round(abs(base), 6))
+            if outside:
+                candidate.update(depth=round(radius-abs(base), 6),
+                                 across_shaft=round(abs(base)+radius, 6))
+            else:
+                candidate['across_bore'] = round(abs(base)+radius, 6)
+            candidates.append(candidate)
     return candidates[0] if len(candidates) == 1 else None
 
 
@@ -277,7 +289,7 @@ def _read(report):
         if kind == 4002:
             wall = _cylinder(f, box, area)
             if wall:
-                if not wall["complete"] and wall["side"] == "inner":
+                if not wall["complete"]:
                     interrupted.append((wall, box))
                 cylinders.append(wall)
                 sources.append(f)

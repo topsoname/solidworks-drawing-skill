@@ -5,6 +5,7 @@ from process_case import grind_case
 from process_chain import bounds, chain, fields, fmt, identifier, number, pair, require
 from process_coating import after_grind, apply_layer
 from process_point import clearance
+from process_shaft import cut_slot, update_shaft_slots
 from process_fixture import restraint, round_diamond, vector
 
 
@@ -98,7 +99,7 @@ def _depths(state, planes):
     spans = _distances(state, planes)
     result = {}
     for name, obj in state.items():
-        if obj['kind'] == 'keyseat':
+        if obj['kind'] == 'keyseat' and 'bore' in obj:
             face = state[obj['bore']]['entry']
             require(face not in planes or planes[face][1] != obj['direction'][1],
                     f'{name} 槽深方向不能与基孔同轴')
@@ -220,8 +221,11 @@ def _cut(state, step):
     require('hardened_case' not in old or method in ('grind_od', 'grind_id'),
             '已有有效硬化层的后续工步需单独核对，当前只支持磨削')
     if method == 'coat':
+        require(not any(s.get('shaft') == feature for s in state.values()), '带轴键槽外圆的涂覆需另核')
         return apply_layer(state, feature, step)
     if method == 'keyseat':
+        if 'shaft' in step:
+            return cut_slot(state, feature, step)
         return _keyseat(state, feature, step)
     if method == 'face':
         return _face(state, feature, step)
@@ -231,11 +235,13 @@ def _cut(state, step):
         state[feature] = _hole(state, step)
         return {}
     if method in ('turn', 'grind_od'):
-        fields(step, (*keys, 'max_offset', 'diameter'), ('allowance', 'remaining', 'case_depth', 'case_target'))
+        fields(step, (*keys, 'max_offset', 'diameter'),
+               ('allowance', 'remaining', 'case_depth', 'case_target', 'slot_target'))
         require(old.get('kind') == 'shaft', '缺少前序外圆')
         extra = _allowance(old['diameter'], step['diameter'], step, False)
         extra.update(grind_case(old, step))
         after_grind(old, step)
+        extra.update(update_shaft_slots(state, feature, step))
         old['diameter'] = pair(bounds(step['diameter'], True))
         return extra
     require(method in ('bore', 'ream', 'grind_id', 'tap', 'counterbore'), '未支持的加工方法')
@@ -339,7 +345,8 @@ def _check_chain(spec, before, after):
             layer, field = measure.split('_')
             value = obj.get(layer, {}).get(field)
         else:
-            require(measure in ('size', 'diameter', 'depth', 'width', 'across_bore'), '不支持的测量类型')
+            require(measure in ('size', 'diameter', 'depth', 'width', 'across_bore',
+                                'across_shaft', 'axis_to_floor'), '不支持的测量类型')
             value = obj.get(measure)
         require(value is not None, f'{name} 缺少 {measure} 的量取依据')
         require(tuple(link) not in seen, '同一测量量需共用一个量名')
@@ -383,7 +390,10 @@ def _operation(before, op, planes):
             name, method = step['feature'], step['method']
             require(name not in locate + clamp, f'加工面 {name} 与装夹接触重合，需核实接触区域或分装夹')
             if method == 'keyseat':
-                require(step['bore'] not in locate + clamp, '插槽区域与基孔装夹可能干涉')
+                if 'shaft' in step:
+                    require(step['shaft'] not in locate + clamp, '铣槽区域与外圆装夹可能干涉')
+                else:
+                    require(step['bore'] not in locate + clamp, '插槽区域与基孔装夹可能干涉')
             changes.append(dict(feature=name, method=method, result=deepcopy(state[name]), **extra))
             methods = controls.setdefault(name, [])
             require(not methods or 'coat' not in methods + [method], '涂覆与该面的切削须分序核对实际层厚')
@@ -405,11 +415,14 @@ def _operation(before, op, planes):
     if 'shaft_view' in op:
         end = _plane(state, op['shaft_view'])
         shafts = [state[k] for k in controls if state[k]['kind'] == 'shaft']
+        shafts.extend(state[state[k]['shaft']] for k in controls if 'shaft' in state[k])
         require(shafts and end in planes and all(obj.get('axis') == planes[end][1] for obj in shafts),
                 '外圆端视图需指定与本序外圆同轴的实际端面')
         display['shaft_view'] = end
     if 'highlight' in op:
         require(op['highlight'] == 'red_thick', '加工边显示方式无效')
+        require('shaft_view' in display or not any('shaft' in state[k] for k in controls),
+                '突出轴键槽须指定外圆端视图')
         require(all(state[k]['kind'] in ('hole', 'keyseat') or
                     state[k]['kind'] == 'shaft' and 'shaft_view' in display for k in controls),
                 '本序含未支持的加工轮廓，请单独复核')
