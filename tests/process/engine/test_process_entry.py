@@ -46,6 +46,22 @@ class EntryPointTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
             self.assertIn('隔离', bad.stderr)
 
+    def test_profile_checks_one_report_and_only_uses_explicit_levels(self):
+        from .test_process_blank import part
+        path = self.work/'profile.json'
+        path.write_text(json.dumps(part(2)), 'utf8')
+        args = ('project', str(path), '--front=+Z', '--up=+Y')
+        result = self.run_cli(*args, '--profile', '--level-direction', 'vertical')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data['round_openings'][0]['center_mm'], [18, 6])
+        self.assertEqual(data['level_direction'], 'vertical')
+        self.assertFalse(data['released'])
+        for bad in (('--profile', '--bores'), ('--profile', '--same-frame'), ('--profile', '--bodies'),
+                    ('--profile', '--six-views'), ('--level-direction', 'vertical')):
+            self.assertEqual(self.run_cli(*args, *bad).returncode, 2)
+        self.assertFalse(self.home.exists())
+
     def test_half_section_requires_a_longitudinal_view_and_a_matching_model(self):
         from .test_process_half_section import fixture
         path = self.work/'turned.json'

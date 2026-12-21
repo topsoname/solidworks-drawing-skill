@@ -281,6 +281,9 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     if 'flat_views' in proof:
         from process_flat_view import readback as flat_readback
         return flat_readback(api, views, proof, roles, scan)
+    if 'contour_views' in proof:
+        from process_profile_view import readback as profile_readback
+        return profile_readback(api, views, proof, scan)
     if 'facet_views' in proof:
         from process_facet_view import readback as facet_readback
         return facet_readback(api, views, proof, scan)

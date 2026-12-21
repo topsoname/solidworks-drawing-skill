@@ -303,7 +303,8 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
     evidence = ('edge_plan', 'index_edges', 'profile_edges', 'plate_references',
                 'through_edges', 'seat_edges', 'tap_pilots', 'coordinate_edges', 'taper_edges',
                 'panel_views', 'angle_views',
-                'ring_views', 'fork_views', 'sheet_views', 'blank_views', 'cross_views', 'facet_views', 'flat_views')
+                'ring_views', 'fork_views', 'sheet_views', 'blank_views', 'cross_views',
+                'facet_views', 'contour_views', 'flat_views')
     if any(k in proof for k in evidence) or plan['depth_targets']:
         from process_edges import readback
         from process_turning_view import profile_view
@@ -326,6 +327,7 @@ def build(api, req):
     require(proof.get('profile') != 'blank' or proof.get('blank_views'), '缺少落料外周和原边的投影依据')
     require(proof.get('profile') != 'sheet' or proof.get('sheet_views'), '缺少冲孔板面与折弯截面的投影依据')
     require(proof.get('profile') != 'fork' or proof.get('fork_views'), '缺少叉形件孔口、板厚及台面投影依据')
+    require(proof.get('profile') != 'contour' or proof.get('contour_views'), '缺少两端轮廓及投影依据')
     require(proof.get('profile') != 'facet' or proof.get('facet_views'), '缺少平面交线与来源依据')
     require(proof.get('profile') != 'cross' or proof.get('cross_views'), '缺少交叉孔投影依据')
     require(proof.get('profile') != 'ring' or proof.get('ring_views'), '缺少径向孔的相贯边证据')
@@ -360,9 +362,10 @@ def build(api, req):
             paired = proof.get('profile') == 'facet' and 'body_edges' in proof['facet_views']
             ensure(len(solids) == (2 if paired else 1), '实际实体数量与待验项目不符')
             span, center = _model_range(solids)
+            projection = proof.get('facet_views', proof.get('contour_views', {}))
             plan = view_plan(span, proof['view_from'], setup, proof['outgoing'],
                              proof.get('depth_views'), proof.get('slab'),
-                             projection_views=proof.get('facet_views', {}).get('views', ()))
+                             projection_views=projection.get('views', ()))
             keys = plan['model_views']
             native = dict(denominator=plan['denominator'], model_center=center,
                           centers={key: plan['centers'][k] for k, key in keys.items()})
@@ -373,7 +376,7 @@ def build(api, req):
             doc.SetUserPreferenceToggle(6, False)
             for view in views.values():
                 view.SetDisplayMode4(False, 1, False, False, False)
-            if 'facet_views' in proof:
+            if projection:
                 _fit_facets(api, doc, views, plan, center, span, setup)
             elif 'cross_views' in proof:
                 from process_cross_view import apply

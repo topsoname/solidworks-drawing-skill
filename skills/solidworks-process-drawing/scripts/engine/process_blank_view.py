@@ -26,14 +26,18 @@ def check_plan(targets, seen, measured, matrix):
 
 
 def _thickness(api, view, role, scan, proof):
+    plan = proof['blank_views']
+    return check_thickness(api, view, role, scan, plan['targets'], plan['opposite'],
+                           proof['view_from'][plan['stock']], proof['shearing']['thickness'])
+
+
+def check_thickness(api, view, role, scan, targets, opposite, normal, thickness):
     from process_edges import _display, _attributes, _faces
     from turret_scan import _geometry
-    plan = proof['blank_views']
-    front = {e['panel_faces'] for e in plan['targets'] if e['outer']}
-    back = set(plan['opposite'])
+    front = {e['panel_faces'] for e in targets if e['outer']}
+    back = set(opposite)
     matrix = view.ModelToViewTransform.ArrayData
     project, scale = _projector(matrix), matrix[12]
-    normal = proof['view_from'][plan['stock']]
     j = AXES.index(normal[1])
     dx, dy = matrix[3*j:3*j+2]
     require(abs(dx*dx+dy*dy-1) < 1e-6, '落料侧向投影没有给出真实厚度')
@@ -52,7 +56,7 @@ def _thickness(api, view, role, scan, proof):
     require(all(group and max(group)-min(group) <= EPS*scale+1e-5 for group in levels),
             '侧视图缺少两板面轮廓或板厚不一致')
     value = (max(levels[1])-max(levels[0]))/scale * (1 if normal[0] == '+' else -1)
-    require(abs(value-float(proof['shearing']['thickness'])) < EPS+1e-5/scale, '投影板厚与来料不符')
+    require(abs(value-float(thickness)) < EPS+1e-5/scale, '投影板厚与来料不符')
     return round(value, 5)
 
 

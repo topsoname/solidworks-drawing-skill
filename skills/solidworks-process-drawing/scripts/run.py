@@ -99,15 +99,18 @@ def execute(argv=None):
                    help='同一装夹内按工步顺序重复给出工序号与中间读回')
     p.add_argument('--same-frame', action='store_true', required=True,
                    help='已核实全部模型的坐标系、方向和单位一致')
-    p = actions.add_parser('project', help='核对直边实体投影、共有体积和保留面，或交叉孔外口和相贯边')
+    p = actions.add_parser('project', help='核对直边体、等厚轮廓、相贯孔投影或同轴孔半剖')
     p.add_argument('scan', type=Path, metavar='SCAN.json')
     mode = p.add_mutually_exclusive_group()
+    mode.add_argument('--profile', action='store_true', help='核对等厚轮廓的直线、圆弧过渡和圆孔')
+    p.add_argument('--level-direction', choices=('horizontal', 'vertical'),
+                   help='单侧相切时，指定过肩部端点的图面构造线方向')
     mode.add_argument('--half-section', choices=('left', 'right', 'top', 'bottom'),
                       help='核对同轴通孔件的轴向半剖，按图面指定剖开侧')
     mode.add_argument('--bodies', action='store_true', help='分开核实两直边实体的接触和共同投影')
     mode.add_argument('--bores', action='store_true', help='核对单件两个相贯孔的外口和侧向投影')
     p.add_argument('--native', type=Path, metavar='MODEL.SLDPRT',
-                   help='核对全平面实体的无标注原生投影，或用临时实体核实半剖几何')
+                   help='核对无标注原生投影，或用临时实体核实半剖几何')
     p.add_argument('--six-views', action='store_true', help='与 --native 合用，复核所有六向投影')
     p.add_argument('other', type=Path, nargs='?', metavar='OTHER.json')
     p.add_argument('--front', required=True, help='主视观察端，如 --front=-Y')
@@ -171,7 +174,11 @@ def execute(argv=None):
                              same_frame=args.same_frame, intermediate=checkpoints))
     if cmd == 'project':
         if args.six_views and not args.native:
-            raise ValueError('--six-views 需要 --native 和全平面原生模型')
+            raise ValueError('--six-views 需要 --native 和原生模型')
+        if args.level_direction and not args.profile:
+            raise ValueError('--level-direction 只用于 --profile')
+        if args.profile and (args.other is not None or args.same_frame):
+            raise ValueError('等厚轮廓只核对一份实体报告')
         if args.half_section:
             if args.six_views or args.other is not None or args.same_frame:
                 raise ValueError('半剖只核对一份同轴通孔件报告，不生成六视图')
@@ -198,21 +205,27 @@ def execute(argv=None):
                 raise ValueError('相贯孔投影需要单件读回')
             from process_cross import project
             return emit(project(load(args.scan), dict(front=args.front, up=args.up)))
-        if args.bodies:
-            from process_body_pair import project
-        else:
-            from process_visibility import project
-        other = load(args.other) if args.other is not None else None
-        if args.other is not None and not isinstance(other, dict):
-            raise ValueError('第二份读回无效')
         first = load(args.scan)
         setup_view = dict(front=args.front, up=args.up)
-        analysis = project(first, setup_view, other, same_frame=args.same_frame)
-        if args.native:
+        if args.profile:
+            from process_profile import plan, project
+            analysis = project(first, setup_view, args.level_direction)
+            target, options = first, {}
+        else:
+            if args.bodies:
+                from process_body_pair import project
+            else:
+                from process_visibility import project
             from process_facet_view import plan
-            from process_views import binding
+            other = load(args.other) if args.other is not None else None
+            if args.other is not None and not isinstance(other, dict):
+                raise ValueError('第二份读回无效')
+            analysis = project(first, setup_view, other, same_frame=args.same_frame)
             target = other if other is not None else first
-            proof = plan(target, setup_view, analysis, six=args.six_views, two_bodies=args.bodies)
+            options = dict(two_bodies=args.bodies)
+        if args.native:
+            from process_views import binding
+            proof = plan(target, setup_view, analysis, six=args.six_views, **options)
             spec = binding(proof['stage'], target, args.native.resolve(strict=True))
             from desktop_tasks import run_task
             path, saved = run_task('views', operation=proof, preview=True, **spec)

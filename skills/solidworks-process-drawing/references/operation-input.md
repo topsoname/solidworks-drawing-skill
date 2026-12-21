@@ -740,7 +740,7 @@ process.cmd project pair.json --bodies --front=-Y --up=+Z --native pair.SLDPRT -
 
 ### 保存全平面件的待审投影
 
-未指定 `--native` 时，`project` 只读报告，不启动 SOLIDWORKS。要核对实际显示，在末尾明确指定与最后一份报告匹配的 SLDPRT。该入口仅适用于上述全平面直边件。
+未指定 `--native` 时，`project` 只读报告，不启动 SOLIDWORKS。要核对实际显示，在末尾明确指定与最后一份报告匹配的 SLDPRT。本节以下三个例子用于上述全平面直边件，等厚件和半剖的核对方法见后文。
 
 ```bat
 process.cmd project part.json --front=-Y --up=+Z --native part.SLDPRT
@@ -753,6 +753,19 @@ process.cmd project part.json --front=-Y --up=+Z --native part.SLDPRT --six-view
 - 先用实体极点确定位置和比例，建图后按各视图实际占用的范围复查。越界时先整组平移，保持对齐。确实放不下或视图重叠时，按下一个较小比例重新排布。视图外框不用于量取实体尺寸。
 - 保存前、复开后和异目录试开时核对每个视图的模型、配置、转换方向、投影边两端和相邻面。相同实体边的同一种线型可在同一段范围内拆分或合并。双实体同位棱按上节验证。缺段、同源重复线、实虚分界或关联错误均不通过。
 - 输出的 `native` 给出工作副本、检查报告和原生显示预览。图中不加尺寸、加工标记或检验符号，不能代替工序图、加工批准或正式交付。交叉孔的原生检查用 `views`。
+
+### 等厚件的轮廓交点与孔心位置
+
+```bat
+process.cmd project profile.json --profile --front=+Z --up=+Y
+process.cmd project profile.json --profile --front=+Z --up=+Y --level-direction horizontal
+process.cmd project profile.json --profile --front=+Z --up=+Y --native profile.SLDPRT --six-views
+```
+
+- 输入一份排除读回问题的单实体 `inspect` 报告。观察端必须正对完整平面，另一端有相同外形，直壁或圆柱壁贯穿全厚。外环可有直线、圆弧和整圆，内环限完整圆孔。先核相邻两面、边长、弧中点、走向及正反两面闭环净面积。
+- `transitions` 分别列出各弧的结果。小于半圆且两端各有唯一相切直边时，沿两边向修剪掉的部分延长，取稳定交点 `virtual_sharp`。只有一侧相切时，另一端只给出肩部位置。须另有依据明确经过该端点的构造线方向。在图上沿水平取 `horizontal`，沿竖直取 `vertical`。构造线须垂直于该端的直壁，且交点须落在两弧端沿该方向的范围内。此时另列为 `level_intersection`。缺方向、无相切、交点超出上述范围时只列原因。实尖角保留为实边接点。
+- 坐标以模型原点为零，正向为主视图的右方与上方，背面也换回同一坐标系。每条边都能通过 `walls` 追到正背面各自的相邻面组合。仅有两个同类交点或仅有两个等径孔、且连线沿图面坐标轴时分别计算 `construction_span` 或 `opening_span`。两者同向时，`construction_minus_opening_center_mm` 给出沿该轴的交点中点坐标减孔组中点坐标。两侧有真实平直外缘才核算各自相对外缘中点的偏移。孔心到各实缘所在直线的垂距只供复核。孔的用途、加工次序、对称关系、定位基准与应标尺寸均须另外确定。
+- `--native` 生成无标注试图，默认主、右、俯、后四向。以正背面投影实边独立复算交点与孔心，侧向视图核实厚度。保存前、复开与换目录后均核对。需要时用 `--six-views` 补齐其余两向。保留待审状态。
 
 ### 同轴通孔件的轴向半剖
 
