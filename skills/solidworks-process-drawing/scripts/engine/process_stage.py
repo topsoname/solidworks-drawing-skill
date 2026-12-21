@@ -382,9 +382,14 @@ def stage(route, stage_id, before, after, *, same_frame):
             if 'xy' in obj:
                 obj['xy'] = result['outgoing'][key]['center']
         op = next(item for item in route['operations'] if item['id'] == name)
-        groups = _groups(op.get('groups', []), actual, row['control'])
+        groups = _groups(op.get('groups', []), actual, row['control'], planes)
         require(all(a['circle']['uniform'] == b['circle']['uniform'] for a, b in zip(groups, row['groups'])),
                 '实测分度与本序计划不一致')
+        for actual_group, planned in zip(groups, row['groups']):
+            if 'indexing' in planned:
+                require([s['feature'] for s in actual_group['indexing']['stations']] ==
+                        [s['feature'] for s in planned['indexing']['stations']],
+                        '实测圆周孔顺序与计划不同')
         view_from = {}
         for key in row['control']:
             obj = row['outgoing'][key]
@@ -402,6 +407,10 @@ def stage(route, stage_id, before, after, *, same_frame):
         if 'highlight' in row:
             from process_edges import edge_plan
             result['edge_plan'] = edge_plan(row, result['outgoing'], view_from, delta['after']['envelope'])
+        if any('indexing' in g for g in groups):
+            from process_index_view import index_edges
+            result['index_edges'] = index_edges(row, result['outgoing'], view_from,
+                                                delta['after']['envelope'])
         hints = _depth_views(row['outgoing'], result['outgoing'], row['control'])
         if hints:
             result['depth_views'] = hints

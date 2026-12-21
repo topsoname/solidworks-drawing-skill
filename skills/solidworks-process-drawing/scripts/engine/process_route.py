@@ -4,6 +4,7 @@ from copy import deepcopy
 from process_case import grind_case
 from process_chain import bounds, chain, fields, fmt, identifier, number, pair, require
 from process_coating import after_grind, apply_layer
+from process_indexing import stations
 from process_point import clearance
 from process_shaft import cut_slot, update_shaft_slots
 from process_fixture import restraint, round_diamond, vector
@@ -296,12 +297,12 @@ def _cut(state, step):
     return {}
 
 
-def _groups(groups, state, controls):
+def _groups(groups, state, controls, planes):
     from review_plan import pitch_circle
     require(isinstance(groups, list), '孔组需要数组')
     used, result = set(), []
     for group in groups:
-        fields(group, ('members', 'tolerance'), ('axis',))
+        fields(group, ('members', 'tolerance'), ('axis', 'indexing'))
         names = _references(group['members'], controls, '本工序圆周孔')
         require(not used.intersection(names), '同一孔重复编组')
         used.update(names)
@@ -312,13 +313,25 @@ def _groups(groups, state, controls):
         require(all(signature(n) == signature(names[0]) for n in names),
                 '加工内容、入口、层次或尺寸不同，不能合标')
         center = None
+        entry = planes.get(rows[0]['entry'])
+        reference = None
         if 'axis' in group:
             axis = identifier(group['axis'])
             require(axis not in names and 'xy' in state.get(axis, {}), '缺少独立定心轴线')
-            center = list(map(float, state[axis]['xy']))
+            datum = state[axis]
+            reference = datum.get('axis')
+            if datum['kind'] == 'hole':
+                reference = planes.get(datum['entry'], '')[1:]
+            require(not reference or not entry or reference == entry[1],
+                    '分度孔与定心轴线不平行')
+            center = list(map(float, datum['xy']))
         points = [list(map(float, r['xy'])) for r in rows]
         circle = pitch_circle(points, float(number(group['tolerance'])), center)
-        result.append(dict(members=names, circle=circle))
+        item = dict(members=names, circle=circle)
+        if 'indexing' in group:
+            require(entry and reference, '分度要有独立定心轴线及实际进刀方向')
+            item['indexing'] = stations(group['indexing'], names, state, group['axis'], entry)
+        result.append(item)
     return result
 
 
@@ -405,7 +418,7 @@ def _operation(before, op, planes):
         fixture['location_errors'] = check(op['location_errors'], before, locate, controls, planes,
                                            op.get('pins'))
     inspect_from = _references(op['inspect_from'], state, '检验起点')
-    groups = _groups(op.get('groups', []), state, controls)
+    groups = _groups(op.get('groups', []), state, controls, planes)
     require(isinstance(op.get('chains', {}), dict), '尺寸链需按名称提供')
     checks = {identifier(key): _check_chain(spec, before, state)
               for key, spec in op.get('chains', {}).items()}

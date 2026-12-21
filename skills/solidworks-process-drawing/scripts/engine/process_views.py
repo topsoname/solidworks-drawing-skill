@@ -158,9 +158,11 @@ def _readback(api, doc, model, config, names, title, plan, center, proof):
         xy = api.project(xf, center)[:2]
         ensure(all(abs(a-b) < .02 for a, b in zip(xy, plan['centers'][k])),
                f'{k} 装夹后的投影对齐位置不符')
-    if 'edge_plan' in proof or plan['depth_targets']:
+    if 'edge_plan' in proof or 'index_edges' in proof or plan['depth_targets']:
         from process_edges import readback
-        marks, ends = readback(api, views, proof, plan['feature_views'], plan['depth_targets'])
+        marks, ends, groups = readback(api, views, proof, plan['feature_views'], plan['depth_targets'])
+        for group in groups:
+            result[group['view']].setdefault('indexed_patterns', []).append(group)
         for mark in marks:
             result[mark['view']].setdefault('machined_edges', []).append(mark)
         for item in ends:

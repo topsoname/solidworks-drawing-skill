@@ -203,6 +203,11 @@ def readback(api, views, proof, roles, depth_targets):
     from turret_scan import _geometry, _projector, scan_model
 
     from process_depth import record
+    from process_index_view import capture, on_paper
+    indexed, by_view, matrices = {}, {}, {}
+    for g in proof['groups']:
+        if 'indexing' in g:
+            by_view[roles[g['members'][0]]] = g['indexing']['entry']
     wanted = proof.get('edge_plan', [])
     part = views['F'].ReferencedDocument
     scan = scan_model(part, api.call, api.vector)
@@ -211,18 +216,20 @@ def readback(api, views, proof, roles, depth_targets):
     seen, found = {}, {}
     for role, view in views.items():
         inspect_depth = any(t['view'] == role for t in depth_targets.values())
-        if not wanted and not inspect_depth:
+        rims = [e for e in proof.get('index_edges', []) if e['entry'] == by_view.get(role)]
+        if not wanted and not inspect_depth and not rims:
             continue
         data = api.v(pythoncom.VT_VARIANT, None)
         edges = view.GetPolylines7(1, data)
         require(edges and data.value, f'{role} 缺少原生线条记录')
         matrix = view.ModelToViewTransform.ArrayData
+        matrices[role] = matrix
         project = _projector(matrix)
         for edge, color, weight in _attributes(edges, data.value):
             styled = color == 255 or weight == 3
             if styled:
                 require(color == 255 and weight == 3 and edge is not None, f'{role} 线宽与颜色不符')
-            elif not inspect_depth or edge is None or not hasattr(edge, 'GetCurveParams3'):
+            elif not (inspect_depth or rims) or edge is None or not hasattr(edge, 'GetCurveParams3'):
                 # Silhouette entities also occur in this collection. There is no
                 # model edge to bind to those generated outlines.
                 continue
@@ -230,6 +237,8 @@ def readback(api, views, proof, roles, depth_targets):
             if not styled and (not shape or shape[1] != 'c'):
                 continue
             adjacent = _faces(scan, scan.adj(edge))
+            if rims:
+                capture(rims, shape, adjacent, matrix, project, indexed)
             if inspect_depth:
                 record(role, depth_targets, shape, adjacent, matrix, project, found)
             if not styled:
@@ -244,4 +253,5 @@ def readback(api, views, proof, roles, depth_targets):
             seen[i] = mark
     require(len(seen) == len(wanted), '部分本序加工边样式未保存')
     require(set(found) == set(depth_targets), '未能在选定视图复核所有孔深终止边')
-    return [seen[i] for i in range(len(wanted))], [found[k] for k in sorted(found)]
+    return ([seen[i] for i in range(len(wanted))], [found[k] for k in sorted(found)],
+            on_paper(proof, roles, matrices, indexed))
