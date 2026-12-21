@@ -23,10 +23,10 @@ public static class ReviewRelay{
 }
 '@
 
-if ($Payload.program -cnotmatch '^(turret_job|sample|audit|assembly|register|inspect)-[a-f0-9]{32}$') {throw 'Unknown task'}
+if ($Payload.program -cnotmatch '^(turret_job|sample|audit|assembly|register|inspect|views)-[a-f0-9]{32}$') {throw 'Unknown task'}
 $settings=Get-Content -LiteralPath (Join-Path $OutputRoot 'scripts\interpreter.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($settings.home -ne $Payload.source) {throw 'Changed workspace'}
-$env:SW_DRAWING_HOME=$settings.home
+$env:SW_PROCESS_HOME=$settings.home
 $env:PYTHONUTF8="1"
 $env:PYTHONDONTWRITEBYTECODE="1"
 $env:REVIEW_ROOT=$OutputRoot

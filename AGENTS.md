@@ -1,5 +1,16 @@
 # 制图项目
 
+同一仓库保留两个独立 Skill。先识别任务对象，再读相应规则。设计与工艺的本机目录、审批和回归测试分开。
+
+| 任务 | 入口 | 适用规则 |
+|---|---|---|
+| 设计工程图 | `start.cmd` 或 `python run.py` | [设计规则](skills/solidworks-drawing/AGENTS.md) |
+| 工艺与工序图 | `process.cmd` 或 `python process.py` | [工序规则](skills/solidworks-process-drawing/AGENTS.md) |
+
+工艺先核对来料、装夹、加工与检验。只有该序实物和前后模型与路线相符，才进入工艺视图生成。没有明确确认不做标注，不能以成品设计图代替工序工作图。原题由助手独立作答并核对原解，复用结论用虚构工程数据验证。不要公开任何生产数据或工作记录。
+
+## 设计工程图
+
 首次使用先读 [首次确认流程](skills/solidworks-drawing/AGENTS.md#首次使用先确认本件方案)。先确认标注是否受加工内容影响，有关时确认具体关系和加工面、重要面的识别依据。用户只给判定规则或精度范围时，先推导本件答案并取得认可，随后才可创建标注。用户已确认的同类规则保存在本地并优先使用。
 
 现行制图原则统一维护在 [Skill 的 AGENTS.md](skills/solidworks-drawing/AGENTS.md)。运行入口为 [start.cmd](start.cmd)，原生循环在 [drawing_loop.py](skills/solidworks-drawing/scripts/engine/drawing_loop.py)，可复用的读回、判定、换方案及回退逻辑在 [quality_loop.py](skills/solidworks-drawing/scripts/engine/quality_loop.py)。

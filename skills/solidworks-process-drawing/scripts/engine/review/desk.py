@@ -33,7 +33,7 @@ def main(task):
     name,_,key=task.partition('-')
     ensure(re.fullmatch(r'[0-9a-f]{32}',key),'任务编号不符')
     pool=Path(os.environ['REVIEW_ROOT']).resolve()
-    ensure(pool==ROOT/'worker' and name in ('sample','turret_job','assembly','audit','register','inspect'),
+    ensure(pool==ROOT/'worker' and name in ('sample','turret_job','assembly','audit','register','inspect','views'),
            "未知的任务或工作目录")
     request=json.loads((pool/'scripts'/(task+'.json')).read_text('utf-8-sig'))
     if name!='turret_job':ensure(request['key']==key,'任务与请求不匹配')

@@ -1,0 +1,19 @@
+# 工序判断的验证依据
+
+下面记录从公开解题资料中抽出的复核方法和适用范围。题目及其解析归原网站或作者所有。程序回归一律使用另造的虚构几何和尺寸。本项目不收录题库。
+
+| 审图时容易漏看的地方 | 核对方法 | 原资料 |
+|---|---|---|
+| 图上同一根轴线在各序的作用 | 先标明工序尺寸的起算面，再独立核对定位、夹紧和检验。基准重合后还要核对定位副的位移 | [机械制造技术基础的基准示例](https://www.zstp.edu.cn/__local/E/7F/39/261A74EC24486A20AD8C35AE2DD_73911382_2FFB00.pdf) · [工装夹具试题四](https://www.zstp.edu.cn/__local/3/76/33/184783CFC4A72FD079B2474677D_8EB69733_22078.pdf) |
+| 定位点数、单向运动和独立运动混用 | 以本序必需限制的运动为目标。理想闭合接触的约束矩阵只用六个刚体运动分量。夹紧、间隙和力学稳定性单独评审 | [夹具判断题原解析](https://www.zstp.edu.cn/__local/8/E1/33/9931B3895019D88C233DF8C04B2_A9E3E06E_2A100.pdf) · [Carr Lane 定位与夹紧](https://www.carrlane.com/engineering-resources/fixture-design-principles/locating-clamping-principles/ctl) |
+| 两孔定位可能因孔距差卡死 | 只在明确使用圆柱销和菱形销时核对减窄方向。还需另核算配合、间距和接触长度 | [一圆一菱的原解析](https://testbook.com/question-answer/a-diamond-pin-is-used-in-conjunction-with-a-round--62d569fff83cd8c9e427508a) · [Carr Lane 定位销](https://www.carrlane.com/product/locating-pins/locating-pins) |
+| 铰孔尺寸达标后跳过位置核对 | 核对预孔、改径和最小单边余量，移心由明确的纠偏工步处理 | [加工顺序](https://testbook.com/question-answer/for-producing-more-accurate-holes-the-sequence-of--5d5c0715fdb8bb72146a3a2c) · [铰削的能力边界](https://testbook.com/question-answer/reaming-is-primarily-used-for-achieving--69acb5fc5bb7ad2ad799faf2) |
+| 直径差误作单边去料量 | 区分外圆和内孔的增减方向。对键槽按槽底至对侧孔壁反算，计入最大径向偏移，逐项回代两端点 | [尺寸链计算方法，例 4-3、4-4](https://www.swcreo.com/wp-content/uploads/2025/03/%E5%B0%BA%E5%AF%B8%E9%93%BE%E8%AE%A1%E7%AE%97%E6%96%B9%E6%B3%95.pdf#page=26) |
+| 插槽、钻孔、去毛刺误合并到成品图上 | 对照路线分出本序、留给后续的要素和检验起点。工步划分还取决于本件设备和装夹 | [机械制造技术基础三套试题与参考解答](https://elearning.gdpepe.edu.cn/suite/portal/blob?key=18434687) |
+| 题库选项或走刀量被抄作图面数值 | 最近选项不能核准底孔直径。钻尖切入、越程与图上有效深度分开 | [钻孔与铰孔原解析](https://testbook.com/objective-questions/mcq-on-drilling-and-reaming--5eea6a0c39140f30f369e119) · [含钻尖与越程的计算题](https://testbook.com/question-answer/in-a-single-pass-drilling-operation-a-through-hol--565c4d4a995a2d0c5d4bf716) |
+
+## 如何复核改动
+
+本模块覆盖工序状态、主轴方向上的简单圆柱及平面、单个居中的直通键槽。检具间隙、受力变形、刀具适用性、表面质量与其他工序能力仍须依据本件资料判断。题库与原解析冲突时保留疑项，不把某个答案自动升为生产规则。
+
+在仓库根目录分两个进程执行 `python -m unittest discover -s tests` 和 `python -m unittest discover -s tests/process`。前者验证设计，后者验证工艺副本及新增检查。程序复核见 [工序测试](../../../tests/process/engine)。

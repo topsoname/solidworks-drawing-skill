@@ -7,8 +7,14 @@ import sys
 
 BASE = Path(__file__).resolve().parent
 SKILL = BASE.parents[1]
-DEFAULT_HOME = Path(os.environ.get("LOCALAPPDATA") or Path.home())/"SolidworksDrawing"
-ROOT = Path(os.environ.get("SW_DRAWING_HOME") or DEFAULT_HOME).expanduser().resolve()
+DEFAULT_HOME = Path(os.environ.get("LOCALAPPDATA") or Path.home())/"SolidworksProcessDrawing"
+ROOT = Path(os.environ.get("SW_PROCESS_HOME") or DEFAULT_HOME).expanduser().resolve()
+# Never consume design-side approvals, even when a custom directory is specified.
+_DESIGN_DEFAULT = DEFAULT_HOME.with_name("SolidworksDrawing")
+_DESIGN_HOME = Path(os.environ.get("SW_DRAWING_HOME") or _DESIGN_DEFAULT).expanduser().resolve()
+for directory in (_DESIGN_DEFAULT.resolve(), _DESIGN_HOME, SKILL):
+    if ROOT.is_relative_to(directory) or directory.is_relative_to(ROOT):
+        raise ValueError("工艺工作目录应与设计工作目录和 Skill 源码隔离")
 CONFIG = ROOT/"settings.json"
 OPTIONS = json.loads(CONFIG.read_text("utf-8-sig")) if CONFIG.is_file() else {}
 FORMATS = {"template": ".drwdot", "frame": ".slddrt", "standard": ".sldstd",
@@ -94,7 +100,7 @@ def check_paths(sample=False):
             needed[k] = p
     errors = []
     if ROOT == SKILL or ROOT.is_relative_to(SKILL) or SKILL.is_relative_to(ROOT):
-        errors.append("SW_DRAWING_HOME 应与 Skill 安装目录分开")
+        errors.append("SW_PROCESS_HOME 应与 Skill 安装目录分开")
     if not TEMPLATES.template:
         errors.append("请在 setup 中选择工程图模板")
     if not (HOST.name.lower() == "sldworks.exe" and HOST.is_file()):

@@ -1,0 +1,89 @@
+# 工序输入与模型核对
+
+这些是助手使用的输入约定。已有工艺卡、模型和检验依据由助手整理成仓库以外的 UTF-8 JSON。数值单位为 mm，区间按 `[下限, 上限]` 排列，单值可用相同上下限。以下虚构数据仅说明格式，不能充当生产参数。
+
+## 工序与工步
+
+```json
+{
+  "units": "mm",
+  "planes": {"base":"-Z", "top":"+Z", "side":"-X", "stop":"-Y", "pad":"+X"},
+  "stock": {
+    "base":{"kind":"plane"}, "side":{"kind":"plane"}, "stop":{"kind":"plane"},
+    "pad":{"kind":"plane"}, "top":{"kind":"plane","from":"base","size":[15.9,16.1]}
+  },
+  "operations": [
+    {
+      "id":"OP10", "locate":["base","side","stop"], "clamp":["pad"], "inspect_from":["base"],
+      "steps":[{"method":"face","feature":"top","from":"base","size":[14.98,15.02]}]
+    },
+    {
+      "id":"OP20", "locate":["base","side","stop"], "clamp":["pad"], "inspect_from":["base","side"],
+      "steps":[{"method":"drill","feature":"p","entry":"top","xy":[12,8],"diameter":[9.7,9.8],"end":"through"}]
+    },
+    {
+      "id":"OP30", "locate":["base","side","stop"], "clamp":["pad"], "inspect_from":["base","p"],
+      "steps":[{"method":"ream","feature":"p","entry":"top","diameter":[10,10.02],"max_offset":0.02}]
+    }
+  ]
+}
+```
+
+工序按数组顺序执行，每次重新装夹单列一项。编号唯一。定位与夹紧在进入本序前核实，检验起点在本序加工后核实。要素名由助手从本件建立，跨阶段指同一物理对象。失败工步不会提交部分结果。返回 `changes` 逐步保留加工结果，`control` 列出本序的加工对象与方法，`context_only` 列出其余对象。前序尺寸不会因本次工序而自动成为受控项。
+
+| 工步方法 | 除 `feature`、`method` 外的输入 |
+|---|---|
+| `face` | 现有外端面向内加工，`from` 是另一个平面，`size` 是间距区间。仅同起算面计算去料量 |
+| `drill` | 新孔的 `entry`、`diameter` 和 `end`。通孔用 `through`，盲孔用 `blind` 并给出 `depth`。核对实物或圆周孔还需孔心 `xy` |
+| `ream`、`bore` | 同侧全长改径，给 `entry`、`diameter`、`max_offset`。仅镗孔支持在计划中给出纠偏后的 `xy`。铰孔不能凭直径达标认定位置合格 |
+| `turn`、`grind_od` | 外圆全长减径，给 `diameter`、`max_offset`。来料外圆用 `kind: shaft`、直径区间 `diameter`、轴线 `axis` 与中心 `xy` |
+| `tap` | 已有底孔，单独给 `entry`、规格 `size`、`end`。只有 `partial` 给有效牙深 `depth`。不从规格估算或批准底孔直径 |
+| `counterbore` | 已有底孔，给 `entry`、`diameter`、`depth`。不同起算面或与螺纹相交需另核实 |
+| `keyseat` | 新槽的 `bore` 为已有通孔名，`direction` 为径向如 `+Y`，`width` 为槽宽，`across_bore` 从槽底量至对侧孔壁。后续改径时重算跨孔尺寸 |
+
+`max_offset` 是两个阶段轴线间的最大径向偏移，必须明确给出。零值需有同轴依据。孔的最小单边余量取新孔下限减原孔上限的一半，再扣除偏移。外圆反向计算。可用 `allowance` 明确本序允许的单边余量区间。来料直孔用 `kind: hole` 和与钻孔相同的几何字段。
+
+已用 `planes`、`from` 和 `size` 明确相对的平面时，每次去料后都检查盲底孔、局部牙深、沉孔的深度上限是否小于本序壁厚下限。`depths` 中 `min_clearance` 是该层终点到背面的最小名义间距，不包含钻尖、刀具退出或实体局部凹陷的影响。无法确定壁厚会标出 `wall_unknown`，不得据此批准生产。
+
+## 可选的工序检查
+
+- `groups` 为圆周孔组数组。每组给出本序孔名列表 `members`、拟合阈值 `tolerance` 和可选定心轴要素名 `axis`。仅有两孔必须有独立实测轴线。实测分度另按孔心重算，禁止从名义孔数推断均布。
+- `pins` 形如 `{"round":"a","diamond":"b","relief":[1,0]}`。`relief` 为销头减窄的方向。仅核对同平面孔的名义让位方向，孔距误差、插入间隙另算。
+- `restraint` 含 `required` 和 `contacts`。前者从 `Tx Ty Tz Rx Ry Rz` 选本序必需限制的分量。后者按实际独立定位接触给出 `{"on":"base","at":[10,5,0],"normal":[0,0,1]}`。位置和法向采用相同工件坐标系。仅在刚体、接触保持闭合、无摩擦的理想条件下判断。重复约束提示依赖关系，不能单靠点数断定夹紧充分。浮动元件先换算等效约束，辅助支承不代替定位。
+- `chains` 按名称保存本序的尺寸链。沿用 `chain` 输入，还可用 `bind` 从本序来料或出料提取区间。例如在上述 OP10 中加入 `"chains":{"removal":{"terms":[["a",1],["b",-1]],"bind":{"a":["incoming","top","size"],"b":["outgoing","top","size"]},"target":[0.88,1.12]}}`，改动任何一侧的尺寸都会重算去料区间。方向和系数须由测量关系确定。
+- `bind` 依次给出阶段 `incoming` 或 `outgoing`、要素名、测量量。支持 `size`、`diameter`、`depth`、`thread_depth`、`counterbore_depth`、`counterbore_diameter`、`width` 和 `across_bore`。同一测量在链内复用同名。外部给定量另放入 `ranges`，禁止手填覆盖已引用的区间。不要把已由其他环推得的结果再作为独立误差相加。
+
+## 极值法
+
+```json
+{
+  "terms":[["cut",1],["after",0.5],["before",-0.5]],
+  "ranges":{"before":[24.7,24.8],"after":[25,25.04]},
+  "target":[28,28.2],
+  "solve":"cut"
+}
+```
+
+`terms` 中每一项是量名和有符号系数。同一个量复用同名，合并系数后计算。独立误差用不同名称。给全所有 `ranges` 时正算封闭环，可加 `target` 检查是否落在许可范围。只缺一个组成环时用 `solve` 反求满足整个目标的允许区间。结果以精确十进制文本或分数显示，不能直接四舍五入放宽上下限。该例可用区间为 27.90 至 28.03 mm。统计法、非线性及角度链另行评审。
+
+## 命令与边界
+
+在仓库根目录使用以下命令。使用本地已安装的 Python 3.10+ 运行 `review`、`chain`、`compare`、`stage` 无需启动 CAD。
+
+```text
+python process.py review route.json
+python process.py chain chain.json
+python process.py inspect OP20.SLDPRT
+python process.py inspect OP30.SLDPRT
+python process.py compare before.json after.json --same-frame
+python process.py stage route.json OP30 before.json after.json --same-frame
+python process.py views route.json OP30 before.json after.json OP30.SLDPRT --same-frame
+```
+
+`before.json`、`after.json` 分别代指两次 `inspect` 给出的报告路径。先核实坐标原点、方向和单位，再传 `--same-frame`。没有配准时不自动平移或旋转。主轴为 Z 时孔心坐标取 X、Y，主轴为 X 时取 Y、Z，主轴为 Y 时取 X、Z。
+
+`planes` 将已命名的平面绑定到模型外端，如 `+Z` 是 Z 最大处。自动联查和建视图目前限主轴方向的简单板或直套，支持完整单层直通圆柱和有两侧壁、平槽底、剩余圆弧证据的单个居中直通键槽。斜孔、盲孔、复合层、多台阶、局部缺面以及移心造成的无法配对先留待复核。工序计划可表达的范围大于几何自动核对范围。几何提取的精度只用于候选匹配，不能代替制造或计量公差。
+
+对贯穿孔，圆柱面本身不证明从何处进刀。`entry_evidence` 为 `record` 时已有同向孔口记录，为 `route_only` 时由本序路线指定。矛盾的孔口记录会阻止建图。按本序孔口、键槽所在孔及受控端面的 `view_from` 组织第一角投影，必要时增加后视、左视或下视。复开时从实际视图变换核对朝向。
+
+`views` 在 Windows x64 上用独立的 SOLIDWORKS 2021 实例。调用前按需要执行 `process.cmd doctor` 和 `process.cmd setup --template "空白模板.drwdot"`。程序核对原生配置、内容摘要、视图、重建与同目录引用。只在新目录内生成待审工作副本。退出码 3 表示本序待处理或链不满足，2 表示输入或环境问题。退出码 0 也不代表生产批准。

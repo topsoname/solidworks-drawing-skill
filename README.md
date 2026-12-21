@@ -1,6 +1,30 @@
-# SOLIDWORKS 自动出工程图
+# SOLIDWORKS 设计工程图与工序图
 
-**[下载完整程序](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip)**　·　[制图引擎源码](skills/solidworks-drawing/scripts/engine)　·　[作者 B 站](https://space.bilibili.com/1786140213)
+| 模块 | 入口 | 当前用途 |
+|---|---|---|
+| [设计](skills/solidworks-drawing/SKILL.md) | `start.cmd` 或 `python run.py` | 从三维零件生成并复核原生设计工程图 |
+| [工艺](skills/solidworks-process-drawing/SKILL.md) | `process.cmd` 或 `python process.py` | 按装夹和工步规划受控内容，核对前后模型，生成未标注的工序工作图 |
+
+## 工艺模块
+
+工艺从本仓库的设计引擎完整复制后独立演进。设计入口、规则和缓存保持独立。两个 Skill 可以单独安装。使用时将相应的完整目录放入本机 skills 目录。
+
+1. 先根据来料、加工顺序、夹具和检验依据列工序。用 `python process.py review route.json` 检查要素是否已存在、孔的各层终点、余量和工序尺寸链。该步骤使用 Python 3.10+，无需 CAD。
+2. 用 `process.cmd inspect` 只读提取相邻工序模型，确认坐标系一致后用 `stage` 将本序计划与两份读回逐项核对。已有成品模型无法唯一确定毛坯、装夹和中间状态。
+3. 用 `views` 建本序原生投影，保存后在原目录和异目录重新打开。当前版本面向简单板件和直套，输出待审视图，未实施生产标注或批准加工。
+
+详见[工序输入与命令](skills/solidworks-process-drawing/references/operation-input.md)、[适用范围与验证依据](skills/solidworks-process-drawing/references/evidence.md)。实际路线、图纸与日志保存在本机。默认工艺目录为 `%LOCALAPPDATA%\SolidworksProcessDrawing`。
+
+回归验证在仓库根目录分两次运行，两个进程分别加载各自的制图引擎。
+
+```text
+python -m unittest discover -s tests
+python -m unittest discover -s tests/process
+```
+
+## 设计模块
+
+**[下载主分支程序](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip)**　·　[制图引擎源码](skills/solidworks-drawing/scripts/engine)　·　[作者 B 站](https://space.bilibili.com/1786140213)
 
 解压后，把一个或多个 `.SLDPRT` 拖到 **`start.cmd`** 上。也可以直接双击它选择零件。首件先确认标注是否随加工内容变化、检验基准和精度。有关时再确认影响范围、加工内容和重要加工面的识别方法。可以直接给本件答案，也可让 Skill 根据你的规则推导后交你确认。同类规则保存在本地。完成后会打开结果目录。原件保留，输出可编辑的 `.SLDDRW`、配套零件和压缩包。
 

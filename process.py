@@ -1,6 +1,6 @@
-"""Run the bundled Skill from the checkout root."""
+"""Run the process drawing Skill from the checkout root."""
 from pathlib import Path
 import runpy
 
-runpy.run_path(str(Path(__file__).resolve().parent / 'skills/solidworks-drawing/scripts/run.py'),
+runpy.run_path(str(Path(__file__).resolve().parent / 'skills/solidworks-process-drawing/scripts/run.py'),
                run_name='__main__')

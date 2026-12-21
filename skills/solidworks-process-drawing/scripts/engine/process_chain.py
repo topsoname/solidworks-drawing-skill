@@ -1,0 +1,114 @@
+"""Exact signed worst-case chains for independent closed ranges in one direction (mm)."""
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
+
+
+def require(condition, why):
+    if not condition:
+        raise ValueError(why)
+
+
+def fields(obj, required, optional=()):
+    require(isinstance(obj, dict), '需要对象')
+    missing = set(required).difference(obj)
+    extra = set(obj).difference(required, optional)
+    require(not missing, f'缺项 {sorted(missing)}')
+    require(not extra, f'未识别字段 {sorted(extra)}')
+
+
+def identifier(value):
+    require(isinstance(value, str) and value and value.strip() == value, '需要无首尾空格的非空标识')
+    return value
+
+
+def number(value):
+    require(type(value) in (int, float, str, Decimal), '需要有限十进制数')
+    try:
+        raw = Decimal(str(value))
+    except InvalidOperation:
+        raise ValueError('需要有限十进制数') from None
+    require(raw.is_finite() and -18 <= raw.as_tuple().exponent <= 18
+            and len(raw.as_tuple().digits) <= 36, '数值超出支持精度')
+    return Fraction(raw)
+
+
+def fmt(value):
+    """Emit exact decimal text whenever possible. Never round a limit outward."""
+    value = Fraction(value)
+    d = value.denominator
+    for factor in (2, 5):
+        while d % factor == 0:
+            d //= factor
+    if d != 1:
+        return str(value)
+    integer, residue = divmod(abs(value.numerator), value.denominator)
+    text = ('-' if value < 0 else '') + str(integer)
+    if residue:
+        text += '.'
+    while residue:
+        digit, residue = divmod(10 * residue, value.denominator)
+        text += str(digit)
+    return text
+
+
+def bounds(values, positive=False):
+    require(isinstance(values, (tuple, list)) and len(values) == 2, '需要上下限 [最小值, 最大值]')
+    lo, hi = map(number, values)
+    require(lo <= hi and (not positive or lo > 0), '上下限顺序或尺寸符号错误')
+    return lo, hi
+
+
+def pair(limits):
+    return [fmt(x) for x in limits]
+
+
+def spread(coefficients, ranges):
+    lo = hi = Fraction(0)
+    for name, k in coefficients.items():
+        x, y = ranges[name]
+        lo += min(k*x, k*y)
+        hi += max(k*x, k*y)
+    return lo, hi
+
+
+def chain(data):
+    """Evaluate the closing link or solve one component to guarantee the whole target."""
+    fields(data, ('terms', 'ranges'), ('target', 'solve'))
+    require(isinstance(data['terms'], list) and data['terms'], '尺寸链为空')
+    require(isinstance(data['ranges'], dict), '缺少已知环的上下限')
+    coefficients = {}
+    for item in data['terms']:
+        require(isinstance(item, list) and len(item) == 2, '每项需要 [量名, 有符号系数]')
+        name, k = identifier(item[0]), number(item[1])
+        require(k != 0, '单项系数不能为零')
+        # A shared measurement is one unknown, even if used on both sides of a step.
+        coefficients[name] = coefficients.get(name, 0) + k
+    ranges = {identifier(n): bounds(v) for n, v in data['ranges'].items()}
+    unknown = identifier(data['solve']) if 'solve' in data else None
+    result = dict(coefficients={n: fmt(v) for n, v in coefficients.items()})
+    if unknown:
+        require(unknown in coefficients and unknown not in ranges and 'target' in data,
+                '反算要有目标区间和一个未给定的组成环')
+        k = coefficients.pop(unknown)
+        require(k, '待求环合并后系数为零')
+    require(set(ranges) == set(coefficients), '已知量与组成环未逐一匹配')
+    lo, hi = spread(coefficients, ranges)
+    if 'target' in data:
+        tlo, thi = bounds(data['target'])
+        result['target'] = pair((tlo, thi))
+        result['budget'] = fmt((thi - tlo) - (hi - lo))
+    if unknown:
+        # Containment is required at *both* extremes, not ordinary interval subtraction.
+        lower, upper = tlo - lo, thi - hi
+        result.update(solve=unknown, other_links=pair((lo, hi)), feasible=lower <= upper)
+        if lower > upper:
+            return result
+        permit = sorted((lower / k, upper / k))
+        result['permitted'] = pair(permit)
+        ranges[unknown] = permit
+        coefficients[unknown] = k
+        lo, hi = spread(coefficients, ranges)
+    result['closed'] = pair((lo, hi))
+    if 'target' in data:
+        result['feasible'] = tlo <= lo and hi <= thi
+    return result

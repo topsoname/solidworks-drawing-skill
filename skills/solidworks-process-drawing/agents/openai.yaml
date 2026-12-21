@@ -1,4 +1,4 @@
 interface:
-  display_name: "SOLIDWORKS 自动出图"
-  short_description: "从三维零件生成原生工程图，循环改进孔系、尺寸链与布局"
-  default_prompt: "使用 $solidworks-drawing 出图。先读我的本机规则。首次先问标注与加工有无关系，有关时再确认影响、加工内容和重要面。按本件资料拟答供我选改。只给规则时，推导本件方案，连同基准和精度经我确认后再标注。后续同类件沿用已确认的规则，循环修正后给我结果。"
+  display_name: "SOLIDWORKS 工序图"
+  short_description: "按来料、工序和装夹分离本序尺寸，复核工序余量、孔系与尺寸链"
+  default_prompt: "使用 $solidworks-process-drawing 分析本次工序。先读工艺本机规则和工序依据，区分来料、本序和后续加工，分别核实装夹与检验起点。先只读核查，不继承设计图的批准或擅自标注。"

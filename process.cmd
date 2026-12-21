@@ -1,2 +1,2 @@
 @echo off
-"%~dp0skills\solidworks-drawing\start.cmd" %*
+"%~dp0skills\solidworks-process-drawing\start.cmd" %*

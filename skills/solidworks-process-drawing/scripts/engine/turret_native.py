@@ -39,7 +39,7 @@ def fast_mode(sw,hide=True):
         sw.CommandInProgress=before
 
 
-def layout(api,part,scan,created,*,drawing_plan=None):
+def layout(api,part,scan,created,*,drawing_plan=None,sheet_name='刀塔箱'):
     sw,ts=api['sw'],api['ts']
     base,frame,standard=ts.template,ts.frame,ts.standard
     for path in (base,frame,standard):
@@ -56,7 +56,7 @@ def layout(api,part,scan,created,*,drawing_plan=None):
     pp=list(sheet.GetProperties2)
     if abs(pp[5]-1.189)+abs(pp[6]-.841)>.0001 or int(pp[4])!=1:
         require(frame is not None,'非 A0 第一角模板请指定 A0 横向图框')
-        label='刀塔箱'if original!='刀塔箱'else'刀塔箱加工图'
+        label=sheet_name if original!=sheet_name else '临时图纸'
         require(m.NewSheet4(label,11,12,1.,ratio,True,str(frame),1.189,.841,'',.025,.01,.01,.01,16,24),
                 'A0 图幅未建立')
         require(m.ActivateSheet(label),'不能切换至新幅面')
@@ -64,7 +64,7 @@ def layout(api,part,scan,created,*,drawing_plan=None):
                 '模板空白页未移除')
         m.ClearSelection2(True)
         sheet=m.GetCurrentSheet
-    if sheet.GetName!='刀塔箱':sheet.SetName('刀塔箱')
+    if sheet.GetName!=sheet_name:sheet.SetName(sheet_name)
     if frame is not None:
         sheet.SetTemplateName(str(frame))
         require(sheet.ReloadTemplate(False)==0,'图框加载失败')
@@ -76,7 +76,7 @@ def layout(api,part,scan,created,*,drawing_plan=None):
             m.Extension.SetUserPreferenceToggle(preference,0,False)
             require(not m.Extension.GetUserPreferenceToggle(preference,0),'模板仍启用了自动插入标注')
     sheet.SetScale(1.,ratio,True,True)
-    require(len(m.GetSheetNames)==1 and sheet.GetName=='刀塔箱','不是本件单张图')
+    require(len(m.GetSheetNames)==1 and sheet.GetName==sheet_name,'不是本件单张图')
     center=[(min(f['code'][2][j]for f in scan.faces)+max(f['code'][2][j+3]for f in scan.faces))/2000.
             for j in range(3)]
     result={}

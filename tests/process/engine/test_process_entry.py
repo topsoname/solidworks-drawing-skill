@@ -1,0 +1,78 @@
+"""Run the public API in a fresh interpreter to avoid sharing design modules or settings."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+SKILL = ROOT/'skills'/'solidworks-process-drawing'
+
+
+class EntryPointTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.work = Path(folder.name)
+        self.design = self.work/'design'
+        self.design.mkdir()
+        self.sentinel = self.design/'settings.json'
+        self.sentinel.write_text('intentionally invalid design file', encoding='utf8')
+        self.home = self.work/'process'
+
+    def run_cli(self, *args, home=None):
+        result = subprocess.run([sys.executable, '-B', '-X', 'utf8', str(ROOT/'process.py'), *args],
+                                text=True, capture_output=True, encoding='utf8', cwd=self.work,
+                                env=dict(os.environ, SW_DRAWING_HOME=str(self.design),
+                                         SW_PROCESS_HOME=str(home or self.home)), timeout=25)
+        self.assertEqual(self.sentinel.read_text('utf8'), 'intentionally invalid design file')
+        self.assertNotIn('Traceback', result.stderr)
+        return result
+
+    def test_design_file_or_design_action_never_draws(self):
+        for args in [('part.SLDPRT',), ('draw', 'part.SLDPRT'), ('loop',), ('reproduce',)]:
+            self.assertEqual(self.run_cli(*args).returncode, 2)
+        self.assertFalse(self.home.exists())
+
+    def test_scoped_root_does_not_read_design(self):
+        out = self.run_cli('rules')
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout)['available'], [])
+        for folder in [self.design, self.design/'nested', self.work]:
+            bad = self.run_cli('rules', home=folder)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn('隔离', bad.stderr)
+
+    def test_documented_inputs_execute_without_cad(self):
+        document = (SKILL/'references'/'operation-input.md').read_text('utf8')
+        route, chain = re.findall(r'```json\n(.*?)```', document, re.S)
+        for name, value in [('review', route), ('chain', chain)]:
+            f = self.work/'工序 01.json'
+            f.write_text(value, encoding='utf-8-sig')
+            out = self.run_cli(name, str(f))
+            self.assertEqual(out.returncode, 0, out.stderr)
+            result = json.loads(out.stdout)
+            if name == 'review':
+                self.assertEqual(result['status'], 'review_only')
+                self.assertEqual(result['operations'][-1]['changes'][0]['radial_stock'], ['0.08', '0.18'])
+            else:
+                self.assertEqual(result['permitted'], ['27.9', '28.03'])
+        self.assertFalse(self.home.exists())
+
+    def test_duplicate_keys_and_non_finite_data_fail_closed(self):
+        src = self.work/'in.json'
+        for data in ('{"units":"mm","units":"in"}', '{"units":NaN}', 'null', '[]', '{'):
+            src.write_text(data, encoding='utf8')
+            self.assertEqual(self.run_cli('review', str(src)).returncode, 2)
+
+    def test_unattainable_plan_exits_with_hold_without_starting_cad(self):
+        src = self.work/'input.json'
+        src.write_text(json.dumps(dict(terms=[['d', 1]], ranges={'d': [3, 5]}, target=[2, 4])),
+                       encoding='utf8')
+        out = self.run_cli('chain', str(src))
+        self.assertEqual(out.returncode, 3)
+        self.assertFalse(json.loads(out.stdout)['feasible'])
+        self.assertFalse(self.home.exists())

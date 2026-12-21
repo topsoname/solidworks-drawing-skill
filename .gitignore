@@ -17,6 +17,13 @@
 !skills/solidworks-drawing/references/figures/02-shoulder.svg
 !skills/solidworks-drawing/references/figures/03-axis.svg
 !skills/solidworks-drawing/references/figures/04-finish.svg
+!skills/solidworks-process-drawing/agents/openai.yaml
+!skills/solidworks-process-drawing/scripts/packages.json
+!skills/solidworks-process-drawing/references/drawing-guide.docx
+!skills/solidworks-process-drawing/references/figures/01-chain.svg
+!skills/solidworks-process-drawing/references/figures/02-shoulder.svg
+!skills/solidworks-process-drawing/references/figures/03-axis.svg
+!skills/solidworks-process-drawing/references/figures/04-finish.svg
 __pycache__/
 .venv/
 runtime/

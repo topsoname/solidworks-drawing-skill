@@ -334,4 +334,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    raise SystemExit('工艺模块请用 process.py 的 stage 或 views 入口。')

@@ -1,0 +1,220 @@
+"""Conservative comparison of two aligned SOLIDWORKS inspect reports, in mm."""
+from collections import Counter
+from math import asin, dist, isclose, isfinite, pi, sqrt
+from re import fullmatch
+
+from drawing_delivery import identity
+from process_chain import identifier, require
+
+# The scan records boxes and centers to 0.0001 mm. This is a matching tolerance,
+# never a machining tolerance or a guarantee about the original measured values.
+EPS = .0002
+AXES = 'XYZ'
+
+
+def _vector(values, n):
+    require(isinstance(values, list) and len(values) == n and
+            all(type(v) in (int, float) and isfinite(v) for v in values), '几何数据无效')
+    return values
+
+
+def _axis(direction):
+    length = sqrt(sum(x*x for x in direction))
+    require(length > 0, '轴向为零')
+    i = max(range(3), key=lambda k: abs(direction[k]))
+    if any(abs(v) > length * 1e-7 for k, v in enumerate(direction) if k != i):
+        return None
+    return i
+
+
+def _cylinder(face, box, area):
+    props = _vector(face.get('props'), 7)
+    i = _axis(props[3:6])
+    if i is None:
+        return None
+    radius = props[6]
+    span = [box[i], box[i+3]]
+    height = span[1] - span[0]
+    require(height > 0 and radius > 0 and type(face.get('rev')) is bool, '圆柱参数或材料侧无效')
+    radial = [k for k in range(3) if k != i]
+    full_box = all(abs(box[k] - props[k] + radius) <= EPS and
+                   abs(box[k+3] - props[k] - radius) <= EPS for k in radial)
+    full_area = isclose(area, 2*pi*radius*height, rel_tol=1e-5, abs_tol=.0001)
+    return dict(axis=AXES[i], center=[props[k] for k in radial], span=span,
+                diameter=round(2*radius, 8), side='inner' if face['rev'] else 'outer',
+                complete=full_area and full_box, area=area)
+
+
+def _slot(wall, box, planes):
+    """Recognize one centered, square-corner through keyseat on a principal axis."""
+    axis = AXES.index(wall['axis'])
+    radial = [k for k in range(3) if k != axis]
+    center = dict(zip(radial, wall['center']))
+    radius = wall['diameter']/2
+    start, end = wall['span']
+    height = end-start
+
+    def near(x, y):
+        return abs(x-y) <= EPS
+
+    def rectangle(p, i, width):
+        return (near(p[i], start) and near(p[i+3], end) and
+                abs(p[6]-height*width) <= EPS*(height+width))
+
+    candidates = []
+    for depth, across in (radial, radial[::-1]):
+        for floor in planes[depth]:
+            width = floor[across+3]-floor[across]
+            if not EPS < width < 2*radius or not rectangle(floor, axis, width):
+                continue
+            base = floor[depth]-center[depth]
+            sign = 1 if base > 0 else -1
+            half = width/2
+            if abs(base) <= radius or not near(floor[across]+half, center[across]):
+                continue
+            chord = sqrt(radius*radius - half*half)
+            edge = center[depth]+sign*chord
+            if not (near(box[across], center[across]-radius)
+                    and near(box[across+3], center[across]+radius)
+                    and near(box[depth+(3 if sign > 0 else 0)], edge)
+                    and near(box[depth+(0 if sign > 0 else 3)], center[depth]-sign*radius)):
+                continue
+            arc_length = (2*pi - 2*asin(half/radius))*radius
+            if abs(wall['area']-arc_length*height) > EPS*(height+arc_length):
+                continue
+            lo, hi = sorted((edge, floor[depth]))
+            walls = [p for p in planes[across] if rectangle(p, axis, hi-lo)
+                     and near(p[depth], lo) and near(p[depth+3], hi)]
+            if not all(sum(near(p[across], x) for p in walls) == 1
+                       for x in (floor[across], floor[across+3])):
+                continue
+            candidates.append(dict(direction=('+' if base > 0 else '-')+AXES[depth],
+                                   width=round(width, 6), axis_to_floor=round(abs(base), 6),
+                                   across_bore=round(abs(base)+radius, 6)))
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def geometry_signature(faces):
+    """Independent of enumeration order, coloring and localized feature labels."""
+    return identity(sorted(identity([f['code'], f.get('props'), f.get('rev')]) for f in faces))
+
+
+def _read(report):
+    require(isinstance(report, dict) and report.get('action') == 'inspect', '需要只读 inspect 报告')
+    config = identifier(report.get('config'))
+    digest = identifier(report.get('model_digest'))
+    require(fullmatch('[0-9a-f]{64}', digest), '缺少有效模型摘要')
+    faces = report.get('faces')
+    require(isinstance(faces, list) and faces, '没有读回模型面')
+    holes = report.get('holes')
+    require(isinstance(holes, list) and all(isinstance(h, dict) for h in holes), '孔清单无效')
+    issues = report.get('issues')
+    require(isinstance(issues, list), '缺少读回问题清单')
+    planes, cylinders, boxes, unknown = [], [], [], 0
+    flat = [[], [], []]
+    interrupted = []
+    for f in faces:
+        code = f.get('code') if isinstance(f, dict) else None
+        require(isinstance(code, list) and len(code) == 3, '缺少面类型、面积或范围')
+        kind, area, box = code
+        require(type(area) in (float, int) and area > 0 and isfinite(area), '面积无效')
+        _vector(box, 6)
+        require(all(box[i] <= box[i+3] for i in range(3)), '包围盒倒置')
+        boxes.append(box)
+        if kind == 4001:
+            index = _axis(_vector(f.get('props'), 3))
+            if index is not None and box[index+3] - box[index] <= EPS:
+                flat[index].append([*box, area])
+                planes.append((AXES[index], round((box[index]+box[index+3])/2, 6)))
+                continue
+        if kind == 4002:
+            wall = _cylinder(f, box, area)
+            if wall:
+                if not wall["complete"] and wall["side"] == "inner":
+                    interrupted.append((wall, box))
+                cylinders.append(wall)
+                continue
+        unknown += 1
+    for wall, box in interrupted:
+        slot = _slot(wall, box, flat)
+        if slot:
+            wall['keyseat_candidate'] = slot
+    envelope = {axis: [min(b[i] for b in boxes), max(b[i+3] for b in boxes)]
+                for i, axis in enumerate(AXES)}
+    info = dict(config=config, model_digest=digest, envelope=envelope,
+                geometry_signature=geometry_signature(faces),
+                hole_records=len(holes), inner_cylindrical_faces=sum(
+                    c['side'] == 'inner' for c in cylinders),
+                unsupported_faces=unknown, source_issues=len(issues))
+    return info, Counter(planes), cylinders
+
+
+def _overlap(a, b):
+    return (a['axis'] == b['axis'] and a['side'] == b['side'] and
+            dist(a['center'], b['center']) <= EPS and
+            max(a['span'][0], b['span'][0]) + EPS < min(a['span'][1], b['span'][1]))
+
+
+def _changes(old, new, issues):
+    # Do not resolve competing candidates by enumeration order or nearest distance.
+    pairs = [(i, j) for i, a in enumerate(old) for j, b in enumerate(new) if _overlap(a, b)]
+    left = Counter(i for i, _ in pairs)
+    right = Counter(j for _, j in pairs)
+    if max([*left.values(), *right.values()], default=0) > 1:
+        issues.append('同轴分层或圆柱分裂，不能唯一配对')
+    additions = [item for j, item in enumerate(new) if j not in right]
+    lost = [item for i, item in enumerate(old) if i not in left]
+    if lost:
+        issues.append('有前序圆柱未匹配，核对坐标系、交叉切除和分层')
+    changed = []
+    for i, j in pairs:
+        if left[i] != 1 or right[j] != 1:
+            continue
+        a, b = old[i], new[j]
+        delta = b['diameter'] - a['diameter']
+        span_change = any(abs(v-w) > EPS for v, w in zip(a['span'], b['span']))
+        if a.get('keyseat_candidate') == b.get('keyseat_candidate') and abs(delta) <= EPS and \
+                not span_change and a['complete'] == b['complete'] and \
+                isclose(a['area'], b['area'], abs_tol=.0001):
+            continue
+        row = dict(before=a, after=b)
+        if not all(c['complete'] or 'keyseat_candidate' in c for c in (a, b)):
+            issues.append('圆柱面被切断或范围不足，需按槽边和剩余弧段复核')
+        elif 'keyseat_candidate' in a and 'keyseat_candidate' not in b:
+            issues.append('原键槽未能复核，请检查加工区间')
+        elif span_change:
+            issues.append('轴向范围变化，需复核入口和终止位置')
+        elif abs(delta) > EPS:
+            radial = (delta if a['side'] == 'inner' else -delta) / 2
+            if radial > 0:
+                row['nominal_radial_change'] = round(radial, 8)
+            else:
+                issues.append('直径变化不符合普通去料方向')
+        changed.append(row)
+    if any(not f['complete'] and 'keyseat_candidate' not in f for f in additions):
+        issues.append('新增圆柱不完整，不得直接计为孔')
+    return dict(added=additions, unmatched_before=lost, changed=changed)
+
+
+def compare(before, after, *, same_frame):
+    require(same_frame is True, '需要先确认相同的坐标系、方向和单位')
+    a, planes_a, old = _read(before)
+    b, planes_b, new = _read(after)
+    issues = []
+    if a['source_issues'] or b['source_issues']:
+        issues.append('原始报告仍有未处理项')
+    if a['unsupported_faces'] or b['unsupported_faces']:
+        issues.append('存在曲面、斜面或斜孔，需另核实')
+    envelope = {}
+    for axis in AXES:
+        start, end = a['envelope'][axis], b['envelope'][axis]
+        if any(abs(x-y) > EPS for x, y in zip(start, end)):
+            if end[0] < start[0]-EPS or end[1] > start[1]+EPS:
+                issues.append('包围盒向外扩大，核对坐标系和工序次序')
+            envelope[axis] = dict(before=start, after=end)
+    walls = _changes(old, new, issues)
+    return dict(units='mm', status='hold' if issues else 'review_only', released=False,
+                before=a, after=b, envelope_changes=envelope,
+                plane_stations_added=sorted((planes_b - planes_a).elements()),
+                plane_stations_removed=sorted((planes_a - planes_b).elements()),
+                cylinders=walls, issues=list(dict.fromkeys(issues)))

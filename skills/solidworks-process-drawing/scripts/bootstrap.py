@@ -15,7 +15,7 @@ def install():
     packages=json.loads(Path(__file__).with_name("packages.json").read_text("utf8"))
     site=bin_dir/'Lib/site-packages'
     site.mkdir(parents=True,exist_ok=False)
-    cache=os.environ.get('SW_DRAWING_PACKAGES')
+    cache=os.environ.get('SW_PROCESS_PACKAGES')
     for p in packages[1:]:
         key=p['name']
         if key not in ('numpy','pywin32') or not p['url'].startswith('https://files.pythonhosted.org/'):

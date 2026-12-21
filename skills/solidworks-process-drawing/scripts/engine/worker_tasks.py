@@ -21,6 +21,9 @@ def perform(name,req,api):
     if action=="sample":
         from sample_part import generate
         report.update(generate(req['output'],api))
+    elif action=="views":
+        from process_views import build
+        report.update(build(api, req))
     elif action=="inspect":
         from shop_rules import brief
         part=Path(req['part']).resolve(strict=True)

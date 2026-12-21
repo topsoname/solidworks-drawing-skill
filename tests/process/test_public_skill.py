@@ -1,4 +1,4 @@
-"""Run from the repository root with python -m unittest discover -s tests."""
+"""Run from the repository root with python -m unittest discover -s tests/process."""
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "solidworks-drawing" / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "skills" / "solidworks-process-drawing" / "scripts"))
 import review_plan as plan
 import sw_drawing as sw
 
