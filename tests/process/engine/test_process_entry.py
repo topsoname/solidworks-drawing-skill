@@ -47,6 +47,29 @@ class EntryPointTests(unittest.TestCase):
         self.assertEqual(self.run_cli('allowance', file, '--source', file).returncode, 2)
         self.assertFalse(self.home.exists())
 
+    def test_review_stock_bore_bounds_are_diametral_or_radial(self):
+        path = self.work/'tube.json'
+        pilot = dict(feature='p', diameter=[8, 8], min_wall=1.985)
+        stock = dict(s=dict(kind='bar', axis='Z', xy=[0, 0], ends=['L', 'R'],
+                            diameter=[20, 20], length=[48, 48], bore=pilot))
+        step = dict(method='turn_step', feature='j', source='s', shoulder='K', end='R',
+                    diameter=[12, 12], size=[20, 20], max_offset=.01, **{'from': 'R'})
+        op = dict(id='T', locate=['L'], clamp=['s'], inspect_from=['R'], steps=[step])
+        plan = dict(units='mm', stock=stock, operations=[op])
+        for args, code in [({'coaxial_diameter': .01}, 0), ({'max_offset': .01}, 3),
+                           ({'max_offset': 0, 'coaxial_diameter': .01}, 2)]:
+            stock['s']['bore'] = dict(pilot, **args)
+            path.write_text(json.dumps(plan), encoding='utf8')
+            result = self.run_cli('review', path)
+            self.assertEqual(result.returncode, code, result.stderr)
+            if code == 0:
+                bore = json.loads(result.stdout)['operations'][0]['outgoing']['p']
+                self.assertEqual(bore['wall_transfer']['j']['least_wall'], '1.985')
+                self.assertEqual(bore['stock_axis']['max_offset'], '0.005')
+            if code == 3:
+                self.assertIn('1.98', json.loads(result.stdout)['reason'])
+        self.assertFalse(self.home.exists())
+
     def test_rough_rejects_wrong_input_types_before_dispatch(self):
         bad = self.work/'model.pdf'
         bad.touch()

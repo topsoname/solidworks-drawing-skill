@@ -5,6 +5,7 @@ from copy import deepcopy
 from process_chain import bounds, difference, fields, fmt, identifier, number, pair, require, spread
 from process_fixture import vector
 from process_projection import frames
+from process_wall_limits import evaluate as wall_limits, stock_offset
 
 
 class Bar:
@@ -34,9 +35,11 @@ class Bar:
         self.offsets = {name: {}}
         self.bore = None
         self.bore_offset = number(0)
+        self.stock_axis = None
         if 'bore' in spec:
             hole = spec['bore']
-            fields(hole, ('feature', 'diameter'), ('min_wall',))
+            fields(hole, ('feature', 'diameter'), ('min_wall', 'max_offset', 'coaxial_diameter'))
+            self.bore_offset, self.stock_axis = stock_offset(hole)
             self.bore = identifier(hole['feature'])
             require(self.bore not in (name, a, b), '通孔不能与轴段或端面重名')
             self.inside = bounds(hole['diameter'], True)
@@ -80,17 +83,24 @@ class Bar:
         edge_loss = decorate(self, state)
         if self.bore:
             ends = [self.faces[0], self.faces[-1]]
-            walls = {}
+            walls, transfers = {}, {}
             for key in self.journals:
                 # OD and ID cuts may shift in opposite directions relative to the stock axis.
                 offset = sum(self.offsets[key].values(), self.bore_offset)
-                wall = (self.diameters[key][0]-self.inside[1])/2 - offset
-                wall -= edge_loss.get(key, 0)
+                flat_distance = None
+                if self.flat and self.flat[1]['source'] == key:
+                    flat_distance = number(self.flat[1]['axis_distance'][0])
+                wall, transfers[key] = wall_limits(self.diameters[key], self.inside, offset,
+                                                    edge_loss.get(key, 0), self.minimum,
+                                                    flat_distance)
                 require(wall > 0 and wall >= self.minimum, f'{key} 通孔剩余壁厚不足 {fmt(wall)} mm')
                 walls[key] = dict(max_offset=fmt(offset), minimum=fmt(wall))
             state[self.bore] = dict(kind='through_bore', ends=ends, axis=self.axis, xy=self.center,
                                     diameter=pair(self.inside), length=self.dimension(*ends)['size'],
-                                    min_wall=fmt(self.minimum), walls=walls)
+                                    min_wall=fmt(self.minimum), walls=walls,
+                                    wall_transfer=transfers)
+            if self.stock_axis is not None:
+                state[self.bore]['stock_axis'] = dict(self.stock_axis)
         if self.flat:
             name, plane = self.flat
             state[name] = deepcopy(plane)
