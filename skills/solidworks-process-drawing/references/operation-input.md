@@ -1709,6 +1709,34 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 - 上例的原载范围比允许范围窄，代回后的 `reported.recomputed_closed` 为 28.02～28.18 mm。若把 `component` 的上限改为 28.04 mm，实际封闭环上限为 28.21 mm，超出 0.01 mm。程序保留原数值，另列 `closed_matches` 及 `decision_matches`。物理范围、原载结论或步距不符都会暂停，`calculated_feasible` 保留原链自身的可行性。
 - 在工序 `chains` 中也可核对资料。用 `bind` 指向实际工序前后的孔、轴、键槽等。图与文字有冲突时分别核算，查清生效依据前不合并为加工要求。不得依据单个模型或单件读数推断整批公差。
 
+## 阶梯剖中的孔、槽与腔底
+
+用 `process.cmd recheck section.json` 对照本序俯视轮廓和阶梯剖上读出的深度。限等厚平板，均从同一平面向下加工，轮廓沿厚度方向不变，底面为平面或贯通。以下为合成数据。
+
+```json
+{
+  "method":"offset_section", "units":"mm", "thickness_mm":18,
+  "legs":[{"x_mm":[0,28],"y_mm":16},{"x_mm":[28,64],"y_mm":36}],
+  "features":{
+    "seat":{"shape":"circle","center_mm":[15,16],"diameter_mm":18,"depth_mm":6},
+    "other":{"shape":"circle","center_mm":[42,16],"diameter_mm":10,"depth_mm":8},
+    "recess":{"shape":"box","center_mm":[42,36],"direction":[1,0],
+              "length_mm":24,"width_mm":12,"depth_mm":8},
+    "pass":{"shape":"slot","first_mm":[40,36],"last_mm":[48,36],
+            "width_mm":6,"depth_mm":"through"}
+  },
+  "readings":[{"x_mm":12,"feature":"seat","depth_mm":6},
+              {"x_mm":34,"feature":"recess","depth_mm":8},
+              {"x_mm":42,"feature":"pass","depth_mm":"through"}]
+}
+```
+
+1. 以剖面横向为 X，在母视图选定垂直于它的 Y。按同一原点和方向还原实际尺寸，不能直接用截图像素。沿 X 递增列平行剖切段，前段终点等于后段起点，转折线本身不当成剖切段。孔位、槽位和剖切线须有各自依据。
+2. 在 `features` 列全影响读数的去料范围。深度从同一最高面量到最终底面，贯通填 `through`，不填含切出量的刀端深度。圆形用圆心和直径，尖角矩形用中心、长度方向向量及长宽，直槽用两端圆心和全宽。两端为半圆的弧槽用 `shape` 为 `arc_slot`，给出圆心 `center_mm`、槽中心线半径 `radius_mm`、全宽 `width_mm`、起止半径的方向向量 `start_ray` 与 `end_ray`，从起点逆时针到终点，区分优弧和劣弧。
+3. 对每个读数给出横坐标、拟归属要素和读得的深度。选在实际底面内部或贯通区内，不能落在尺寸箭头或为避让而画出的引线处。程序按剖切段取实际 Y，列出穿过的各去料范围及最深者。例中 X=42 位于第二段，穿过槽和浅腔，贯通。该处若认作同一横坐标的圆孔则为 `not_cut`，若认作腔底则为 `masked`。
+4. `trace_endpoint` 表示端点或转折处，`profile_edge` 表示影响判定的轮廓边界，`shared_depth` 表示多个要素同深且无法唯一归属，`depth` 表示深度不符。任一处未解决时，`unresolved` 按从 1 开始的序号列出该行。所有读数相符只说明所给位置的几何相容，不证明其余位置、标注、实际模型或工序顺序正确。
+5. 仅按已确认的精确几何验算。若缺少轮廓、靠近边界又有读数不确定性、存在圆角或钻尖等影响所选点的结构，须回查原始资料。本项不处理旋转剖、背面凹入、悬空内腔和剖切面后方的可见轮廓，不生成标注。
+
 ## 间接测量与单件复核
 
 换测量基准后，整批保证区间外的读数可能仍对应合格的设计尺寸。用 `recheck` 把间接读数与同一件的其余实测量合并，不改变整批工序公差。下面设设计要求为总长减去量具读数，单位均为 mm。
