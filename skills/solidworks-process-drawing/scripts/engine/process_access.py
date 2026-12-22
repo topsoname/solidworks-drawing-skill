@@ -128,6 +128,9 @@ def access(spec):
     if spec.get('method') == 'center_seat':
         from process_center_seat import center_seat
         return center_seat(spec)
+    if spec.get('method') == 'step_depth':
+        from process_step_depth import step_depth
+        return step_depth(spec)
     if spec.get('method') == 'blind_stops':
         from process_blind_stops import blind_stops
         return blind_stops(spec)
