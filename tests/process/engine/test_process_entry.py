@@ -32,6 +32,17 @@ class EntryPointTests(unittest.TestCase):
         self.assertNotIn('Traceback', result.stderr)
         return result
 
+    def test_rough_rejects_wrong_input_types_before_dispatch(self):
+        bad = self.work/'model.pdf'
+        bad.touch()
+        model = self.work/'model.SLDPRT'
+        model.touch()
+        for args, hint in [(('rough', bad), 'SLDPRT'), (('rough', model, '--finished', bad), 'SLDDRW')]:
+            out = self.run_cli(*args)
+            self.assertEqual(out.returncode, 2, out.stderr)
+            self.assertIn(hint, out.stderr)
+        self.assertFalse(self.home.exists())
+
     def test_design_file_or_design_action_never_draws(self):
         for args in [('part.SLDPRT',), ('draw', 'part.SLDPRT'), ('loop',), ('reproduce',)]:
             self.assertEqual(self.run_cli(*args).returncode, 2)

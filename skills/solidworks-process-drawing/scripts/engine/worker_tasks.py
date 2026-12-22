@@ -13,6 +13,41 @@ def read_only(api, path, kind):
     return doc
 
 
+def _close_read_docs(api):
+    # The broker accepted only an empty, exclusively leased instance.
+    # Closing the parent may release all dependent COM proxies. Read
+    # a fresh list after each close, never dereference a retired part.
+    while True:
+        current=api.docs()
+        if not current:break
+        doc=max(current,key=lambda d:d.GetType)
+        if not doc.GetPathName or (not doc.IsOpenedReadOnly and doc.GetSaveFlag):
+            break
+        api.sw.CloseDoc(doc.GetTitle)
+        if len(api.docs())>=len(current):break
+
+
+def _rough_input(req,api):
+    from process_source import capture
+    part=Path(req['part']).resolve(strict=True)
+    drawing=Path(req['finished']).resolve(strict=True) if req.get('finished') else None
+    ensure(part.suffix.lower()=='.sldprt' and (drawing is None or drawing.suffix.lower()=='.slddrw'),
+           '需要本件三维和可选的当前成品工程图')
+    ensure(not api.docs() and req.get('section') is None, '粗加工资料需在空闲会话内单独核对')
+    paths=[part]+([drawing] if drawing else [])
+    before=[digest(p) for p in paths]
+    try:
+        model=read_only(api,part,1)
+        doc=read_only(api,drawing,3) if drawing else None
+        result=capture(api,model,part,doc)
+        if drawing:
+            result['finished']['drawing_digest']=before[1]
+    finally:
+        _close_read_docs(api)
+    ensure(before==[digest(p) for p in paths], '粗加工输入资料发生变化')
+    return result
+
+
 def perform(name,req,api):
     action = req['action']
     dest = Path(req['result'])
@@ -24,6 +59,8 @@ def perform(name,req,api):
     elif action=="views":
         from process_views import build
         report.update(build(api, req))
+    elif action=="inspect" and req.get('purpose')=='rough':
+        report.update(purpose='rough', **_rough_input(req,api))
     elif action=="inspect":
         from shop_rules import brief
         part=Path(req['part']).resolve(strict=True)
@@ -51,17 +88,7 @@ def perform(name,req,api):
                     from drawing_review import review_drawing
                     report.update(review_drawing(doc,part),model_digest=before[0])
         finally:
-            # The broker accepted only an empty, exclusively leased instance.
-            # Closing the parent may release all dependent COM proxies. Read
-            # a fresh list after each close, never dereference a retired part.
-            while True:
-                current=api.docs()
-                if not current:break
-                doc=max(current,key=lambda d:d.GetType)
-                if not doc.GetPathName or (not doc.IsOpenedReadOnly and doc.GetSaveFlag):
-                    break
-                api.sw.CloseDoc(doc.GetTitle)
-                if len(api.docs())>=len(current):break
+            _close_read_docs(api)
         ensure(before==[digest(p) for p in (part,docpath)], "只读原件发生变化")
     else:
         raise ValueError("未知工作项")

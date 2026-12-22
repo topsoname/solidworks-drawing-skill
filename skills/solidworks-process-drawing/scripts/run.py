@@ -139,6 +139,10 @@ def execute(argv=None):
             p.add_argument('model', type=Path, metavar='STAGE.SLDPRT')
         p.add_argument('--same-frame', action='store_true', required=True,
                        help='已核对两模型的坐标系、方向与单位一致')
+    p = actions.add_parser('rough', help='只读核对粗加工所需的成品几何及当前成品图')
+    p.add_argument('model', type=Path, metavar='PART.SLDPRT')
+    p.add_argument('--finished', type=Path, metavar='FINISHED.SLDDRW',
+                   help='仅限明确指定的本版成品设计图')
     p = actions.add_parser('inspect', help="只读分析工序 SLDPRT，不创建工程图")
     p.add_argument('model', type=Path)
     p = actions.add_parser('setup', help="单独设置工艺模块的本机路径")
@@ -275,6 +279,18 @@ def execute(argv=None):
         path, result = run_task('views', **spec)
         print('未标注工作副本，已复开核对。尚未批准加工。', result['drawing'], path)
         return 0
+    if cmd == 'rough':
+        from process_source import overview
+        from desktop_tasks import run_task
+        model = args.model.resolve(strict=True)
+        drawing = args.finished.resolve(strict=True) if args.finished is not None else None
+        if model.suffix.lower() != '.sldprt' or not model.is_file():
+            raise ValueError('需要 SLDPRT 零件')
+        if drawing and (drawing.suffix.lower() != '.slddrw' or not drawing.is_file()):
+            raise ValueError('请明确指定成品设计 SLDDRW')
+        path, report = run_task('inspect', purpose='rough', part=str(model),
+                                finished=str(drawing) if drawing else None)
+        return emit(dict(overview(report), report_path=str(path)))
     if cmd == 'inspect':
         from desktop_tasks import run_task
         model = args.model.resolve(strict=True)
