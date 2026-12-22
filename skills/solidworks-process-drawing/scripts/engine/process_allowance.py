@@ -314,6 +314,9 @@ def allowance(plan, source=None):
     if plan.get('kind') == 'position':
         from process_position import position
         return position(plan)
+    if plan.get('kind') == 'arc_slot':
+        from process_arc_slot import arc_slot
+        return arc_slot(plan)
     if plan.get('kind') == 'plunge':
         from process_plunge import plunge
         return plunge(plan)
