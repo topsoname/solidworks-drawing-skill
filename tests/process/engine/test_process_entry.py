@@ -432,6 +432,8 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(result['stops']['pilot']['common_coordinate_window'], ['-20.36', '-20.09'])
                 self.assertEqual(result['stops']['tap']['observed_from_entry'], ['11.73', '11.87'])
                 self.assertEqual(result['unobserved'], [])
+                self.assertEqual(result['temporary']['cleanup_lower'], '0.61')
+                self.assertEqual(result['temporary']['retain_after'], ['M', 'R', 'I', 'F'])
                 data['observed']['chamfer'] = [-6.58, -6.56]
                 f.write_text(json.dumps(data), encoding='utf8')
                 blocked = self.run_cli('access', str(f))

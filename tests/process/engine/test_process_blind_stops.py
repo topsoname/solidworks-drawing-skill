@@ -148,3 +148,104 @@ class BlindStops(TestCase):
         del p['chamfer']
         with self.assertRaises(ValueError):
             access(p)
+
+
+def temporary(**changes):
+    plan = sample()
+    plan['temporary'] = dict(route=['M', 'R', 'I', 'F', 'Z'], created='M',
+                             uses=['R', 'F'], removed='Z', min_cleanup=.6,
+                             cut_at=[-21.2, -21.1])
+    plan['temporary'].update(changes)
+    if 'depth' in changes:
+        del plan['temporary']['cut_at']
+    return plan
+
+
+class TemporaryHoles(TestCase):
+    def test_retained_for_workholding_until_last_use(self):
+        p = temporary()
+        original = deepcopy(p)
+        r = access(p)
+        self.assertEqual(p, original)
+        self.assertEqual(r, access(p))
+        self.assertEqual(r['status'], 'review_only')
+        t = r['temporary']
+        self.assertTrue(t['order_ok'])
+        self.assertEqual(t['retain_after'], ['M', 'R', 'I', 'F'])
+        self.assertEqual(t['depth'], ['18.06', '18.24'])
+        self.assertEqual(t['required_depth_min'], '18.05')
+        self.assertEqual(t['cleanup_lower'], '0.61')
+        self.assertEqual(t['remaining_lower'], '1.76')
+        self.assertFalse(t['coverage_verified'] or t['contact_verified'] or r['released'])
+        self.assertEqual(t['observed_cleanup_lower']['pilot'], '0.8')
+
+    def test_entry_offset_cancels_for_an_entry_referenced_cut(self):
+        p = temporary(depth=[18.05, 18.15])
+        r = access(p)
+        self.assertEqual(r['status'], 'review_only')
+        t = r['temporary']
+        self.assertEqual(t['cut_at'], ['-21.19', '-21.01'])
+        self.assertEqual(t['cleanup_lower'], '0.6')
+        self.assertEqual(t['observed_cleanup_lower']['pilot'], '0.71')
+        # The same global envelope used independently is a different requirement.
+        r = access(temporary(cut_at=[-21.19, -21.01]))
+        self.assertEqual(r['status'], 'hold')
+        self.assertEqual(r['temporary']['cleanup_lower'], '0.52')
+
+    def test_all_signed_axes_and_exact_cleanup_boundary(self):
+        for sign, axis in product('+-', 'XYZ'):
+            p = temporary(cut_at=[-21.2, -21.09])
+            p['feed'] = sign+axis
+            if sign == '+':
+                p['temporary']['cut_at'] = [15.09, 15.2]
+                p['observed'] = {k: [-x-6 for x in reversed(v)] for k, v in p['observed'].items()}
+            r = access(p)
+            self.assertEqual(r['status'], 'review_only')
+            self.assertEqual(r['temporary']['cleanup_lower'], '0.6')
+            self.assertEqual(r['temporary']['observed_cleanup_lower']['pilot'], '0.79')
+            p['temporary']['min_cleanup'] = '.6000000001'
+            self.assertEqual(access(p)['status'], 'hold')
+
+    def test_point_hidden_beyond_cylindrical_depth(self):
+        p = temporary(depth=[15.1, 15.3])
+        del p['observed']
+        r = access(p)
+        self.assertEqual(r['status'], 'hold')
+        self.assertIn('切净量', r['reason'])
+        self.assertEqual(r['temporary']['cleanup_lower'], '-2.35')
+        self.assertFalse(r['temporary']['observed_cleanup_lower'])
+        self.assertEqual(r['unobserved'], ['pilot', 'chamfer', 'tap'])
+
+    def test_do_not_accept_an_observed_overrun_or_exhausted_wall(self):
+        p = temporary()
+        p['observed']['tap'] = [-20.6, -20.55]
+        r = access(p)
+        self.assertIn('记录的刀端', r['reason'])
+        self.assertEqual(r['temporary']['observed_cleanup_lower']['tap'], '0.5')
+        r = access(temporary(depth=[19.9, 20]))
+        self.assertEqual(r['status'], 'hold')
+        self.assertEqual(r['temporary']['remaining_lower'], '0')
+
+    def test_unavailable_during_declared_setup(self):
+        for change in (dict(uses=['M']), dict(uses=['Z']), dict(uses=['I', 'R']),
+                       dict(removed='I'), dict(created='Z'), dict(created='F', removed='F')):
+            r = access(temporary(**change))
+            self.assertFalse(r['temporary']['order_ok'])
+            self.assertEqual(r['status'], 'hold')
+            self.assertNotIn('retain_after', r['temporary'])
+
+    def test_reject_unidentified_or_ambiguous_stages(self):
+        for change in (dict(removed='D'), dict(route=['M', 'R', 'F', 'Z', 'F']),
+                       dict(uses=[]), dict(uses=['R', 'R']), dict(uses=['missing']),
+                       dict(uses='R'), dict(created=False), dict(min_cleanup=0),
+                       dict(depth=[0, 1]), dict(depth=[2, 1]), dict(cut_at=['NaN', 3])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                access(temporary(**change))
+        for both in (True, False):
+            p = temporary()
+            if both:
+                p['temporary']['depth'] = [18, 18.2]
+            else:
+                del p['temporary']['cut_at']
+            with self.assertRaises(ValueError):
+                access(p)

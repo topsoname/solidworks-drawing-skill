@@ -73,9 +73,57 @@ def _tap(spec, pilot, entry, wall):
     return local, bounds(row['tip_window']), dict(full_thread_end=pair(depth), travel=row)
 
 
+def _temporary(spec, origin, sign, wall, parts, measured, issues):
+    """An entire temporary bore is removed by a later parallel face cut."""
+    fields(spec, ('route', 'created', 'uses', 'removed', 'min_cleanup'), ('depth', 'cut_at'))
+    route, uses = spec['route'], spec['uses']
+    for rows in (route, uses):
+        require(isinstance(rows, list) and rows and all(identifier(x) for x in rows)
+                and len(rows) == len(set(rows)), '工艺孔路线和使用工序均须有序且无重复')
+    order = {name: i for i, name in enumerate(route)}
+    first, last = identifier(spec['created']), identifier(spec['removed'])
+    required = [first, *uses, last]
+    require(all(x in order for x in required), '制孔、使用和去除工序都要列入路线')
+    valid_order = all(order[a] < order[b] for a, b in zip(required, required[1:]))
+    if not valid_order:
+        issues.append('工艺孔的使用工序须按顺序位于制孔和去除之间')
+
+    margin = number(spec['min_cleanup'])
+    require(margin > 0, '需明确后续切面超过最深刀痕的正余量')
+    require(('cut_at' in spec) != ('depth' in spec), '后续切面只给孔口起算深度或原基准坐标之一')
+    if 'cut_at' in spec:
+        plane = _axis(bounds(spec['cut_at']), sign)
+        depth = plane[0]-origin[1], plane[1]-origin[0]
+        basis = 'cut_at'
+    else:
+        depth = bounds(spec['depth'], True)
+        plane = origin[0]+depth[0], origin[1]+depth[1]
+        basis = 'depth'
+    # Planned local depths share the entry. For measured stops use absolute
+    # coordinates on the same datum, so the entry offset cancels when possible.
+    deepest = max(local[1] for local, _, _ in parts.values())
+    cleanup = depth[0]-deepest
+    remaining = wall[0]-depth[1]
+    observed = {key: plane[0]-_axis(bounds(span), sign)[1] for key, span in measured.items()}
+    if cleanup < margin:
+        issues.append('按工序极限不能保证完全去除工艺孔并留足切净量')
+    if remaining <= 0:
+        issues.append('去除工艺孔后不能保证该处仍有材料')
+    if any(value < margin for value in observed.values()):
+        issues.append('记录的刀端超过后序可切净范围')
+    result = dict(basis=basis, created=first, uses=uses, removed=last, order_ok=valid_order,
+                  depth=pair(depth), cut_at=pair(_axis(plane, sign)), min_cleanup=fmt(margin),
+                  required_depth_min=fmt(deepest+margin), cleanup_lower=fmt(cleanup),
+                  remaining_lower=fmt(remaining), observed_cleanup_lower={k: fmt(v) for k, v in observed.items()},
+                  scope='axial_only', coverage_verified=False, contact_verified=False)
+    if valid_order:
+        result['retain_after'] = route[order[first]:order[last]]
+    return result
+
+
 def blind_stops(spec):
     fields(spec, ('method', 'units', 'datum', 'entry', 'entry_at', 'feed', 'wall', 'pilot'),
-           ('chamfer', 'tap', 'observed'))
+           ('chamfer', 'tap', 'observed', 'temporary'))
     require(spec['method'] == 'blind_stops' and spec['units'] == 'mm', '按 mm 核对盲孔刀端')
     datum, entry = identifier(spec['datum']), identifier(spec['entry'])
     feed = spec['feed']
@@ -109,8 +157,11 @@ def blind_stops(spec):
         elif row.get('within') is False:
             issues.append(f'{key} 给出的刀端坐标不能保证孔口起算的要求')
         results[key] = row
+    extra = {}
+    if 'temporary' in spec:
+        extra['temporary'] = _temporary(spec['temporary'], origin, sign, wall, parts, measured, issues)
     return dict(method='blind_stops', scope='fixed_axial_stops_only', units='mm',
                 datum=datum, entry=entry, feed=feed, entry_at=pair(position), wall=pair(wall),
                 stops=results, unobserved=[key for key in parts if key not in measured],
                 status='hold' if issues else 'review_only', reason='，'.join(issues),
-                approved=False, released=False)
+                approved=False, released=False, **extra)
