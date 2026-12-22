@@ -25,18 +25,61 @@ def _rank(rows):
     return len(basis)
 
 
+def _movements(item):
+    """Instantaneous support velocities represented at the common origin."""
+    if isinstance(item, dict) and 'slide' in item:
+        fields(item, ('slide',))
+        direction = vector(item['slide'], 3)
+        require(any(direction), '浮动支承滑动方向不能为零')
+        return [(*direction, 0, 0, 0)]
+    fields(item, ('pivot_mm', 'axes'))
+    x, y, z = vector(item['pivot_mm'], 3)
+    axes = item['axes']
+    require(isinstance(axes, list) and 1 <= len(axes) <= 2,
+            '摇摆支承须给同一支点处的一根或两根独立转轴')
+    moves = []
+    for axis in axes:
+        a, b, c = vector(axis, 3)
+        # A rotation w about p has origin velocity p cross w.
+        moves.append((y*c-z*b, z*a-x*c, x*b-y*a, a, b, c))
+    require(_rank(moves) == len(moves), '支承转轴不能为零或平行')
+    return moves
+
+
+def _eliminate(rows, moves, name):
+    """Subtract the same physical support motion from each contact velocity."""
+    k = len(moves)
+    require(len(rows) > k, f'{name} 缺少共同起定位作用的接触点')
+    matrix = [[-sum(x*y for x, y in zip(row, v)) for v in moves]+row for row in rows]
+    for i in range(k):
+        j = next((j for j in range(i, len(matrix)) if matrix[j][i]), None)
+        require(j is not None, f'{name} 接触位置与所给浮动方向不能确定有效支承')
+        matrix[i], matrix[j] = matrix[j], matrix[i]
+        pivot = [x/matrix[i][i] for x in matrix[i]]
+        for j in range(i+1, len(matrix)):
+            if matrix[j][i]:
+                matrix[j] = [x-matrix[j][i]*y for x, y in zip(matrix[j], pivot)]
+    effective = [row[k:] for row in matrix[k:]]
+    require(_rank(effective), f'{name} 未产生有效定位约束')
+    return effective
+
+
 def restraint(data, locate):
     """Check only the components required for this cut, at the supplied local origin."""
-    fields(data, ('contacts', 'required'))
+    fields(data, ('contacts', 'required'), ('floating',))
     contacts = data['contacts']
     required = data['required']
     require(isinstance(contacts, list) and contacts, '未给定位接触')
     require(isinstance(required, list) and required and all(x in MOTIONS for x in required),
             '需要明确本序必须限制的运动')
     require(len(required) == len(set(required)), '运动分量重复')
+    floating = data.get('floating', {})
+    require(isinstance(floating, dict) and (floating or 'floating' not in data),
+            '浮动支承须以名称登记')
+    groups = {identifier(name): [] for name in floating}
     rows, named = [], set()
     for contact in contacts:
-        fields(contact, ('on', 'at', 'normal'))
+        fields(contact, ('on', 'at', 'normal'), ('support',))
         feature = identifier(contact['on'])
         require(feature in locate, '接触点须落在已指定的定位要素上')
         named.add(feature)
@@ -44,8 +87,21 @@ def restraint(data, locate):
         a, b, c = vector(contact['normal'], 3)
         require(a or b or c, '定位法向不能为零')
         # Normal velocity at p is n·v + (p × n)·omega.
-        rows.append([a, b, c, y*c-z*b, z*a-x*c, x*b-y*a])
+        row = [a, b, c, y*c-z*b, z*a-x*c, x*b-y*a]
+        if 'support' in contact:
+            key = identifier(contact['support'])
+            require(key in groups, f'未登记浮动支承 {key}')
+            groups[key].append(row)
+        else:
+            rows.append(row)
     require(named == set(locate), '部分定位要素无接触数据')
+    details = {}
+    for name, group in groups.items():
+        moves = _movements(floating[name])
+        effective = _eliminate(group, moves, name)
+        rows.extend(effective)
+        details[name] = dict(contacts=len(group), free_components=len(moves),
+                             local_rank=_rank(effective))
     rank = _rank(rows)
     held = []
     for i, motion in enumerate(MOTIONS):
@@ -54,8 +110,23 @@ def restraint(data, locate):
             held.append(motion)
     missing = [key for key in required if key not in held]
     require(not missing, f'理想接触仍未限制所需运动 {missing}')
-    return dict(rank=rank, held=held, dependent_contacts=len(rows)-rank,
-                assumption='nominal_closed_contacts')
+    result = dict(rank=rank, held=held, dependent_contacts=len(rows)-rank,
+                  assumption='nominal_closed_contacts')
+    if details:
+        result.update(floating=details, contact_count=len(contacts), effective_rows=len(rows))
+    return result
+
+
+def check_fixed_locators(op, fixture):
+    """Do not reuse a moving contact as a fixed pin or a fixed V-block reference."""
+    if not fixture.get('restraint', {}).get('floating'):
+        return
+    moving = {p['on'] for p in op['restraint']['contacts'] if 'support' in p}
+    fixed = {row['on'] for row in fixture.get('location_errors', {}).values()}
+    fixed.update(s['shaft'] for s in op['steps'] if 'vee_setting' in s)
+    if 'pins' in fixture:
+        fixed.update(fixture['pins'][k] for k in ('round', 'diamond'))
+    require(not moving.intersection(fixed), '浮动支承与固定销或固定定位误差模型的接触要素须分开核对')
 
 
 def _pin_fit(spec, holes, nominal_squared):

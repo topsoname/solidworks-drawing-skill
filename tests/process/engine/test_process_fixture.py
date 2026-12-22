@@ -16,6 +16,119 @@ SIDE = [contact('side', pt, (0, 1, 0)) for pt in [(0, 0, 0), (20, 0, 0)]]
 STOP = [contact('end', (0, 0, 0), (1, 0, 0))]
 
 
+class FloatingSupportTests(TestCase):
+    @staticmethod
+    def floating(name, at, normal, key='Q'):
+        return dict(contact(name, at, normal), support=key)
+
+    def test_slider_retains_crosswise_location_only(self):
+        spec = dict(required=['Ty'], floating={'Q': dict(slide=[1, 0, 0])}, contacts=[
+            self.floating('rim', [-4, 4, 0], [1, -1, 0]),
+            self.floating('rim', [-4, -4, 0], [2, 2, 0])])
+        initial = deepcopy(spec)
+        r = restraint(spec, ['rim'])
+        self.assertEqual(spec, initial)
+        self.assertEqual(r['held'], ['Ty'])
+        self.assertEqual(r['rank'], 1)
+        self.assertEqual(r['dependent_contacts'], 0)
+        spec['required'].append('Tx')
+        with self.assertRaisesRegex(ValueError, 'Tx'):
+            restraint(spec, ['rim'])
+        spec.pop('floating')
+        for p in spec['contacts']:
+            p.pop('support')
+        self.assertEqual(restraint(spec, ['rim'])['held'], ['Tx', 'Ty'])
+
+    def test_slider_limits_rotation_about_another_center(self):
+        center = [contact('hole', (4, 0, 0), (1, 0, 0)),
+                  contact('hole', (0, 4, 0), (0, 1, 0))]
+        jaws = [self.floating('rim', (28, y, 0), (-3, -y, 0)) for y in (-4, 4)]
+        data = dict(required=list(MOTIONS), contacts=BASE+center+jaws,
+                    floating={'Q': dict(slide=[-2, 0, 0])})
+        loc = ['base', 'hole', 'rim']
+        r = restraint(data, loc)
+        self.assertEqual(r['contact_count'], 7)
+        self.assertEqual(r['effective_rows'], 6)
+        self.assertEqual(r['rank'], 6)
+        self.assertEqual(r['dependent_contacts'], 0)
+        data['floating']['Q']['slide'] = [0, 1, 0]
+        with self.assertRaisesRegex(ValueError, 'Rz'):
+            restraint(data, loc)
+
+    def test_unbalanced_arms_refer_to_pivot_not_midpoint(self):
+        q = dict(pivot_mm=[0, 0, -4], axes=[[0, 2, 0]])
+        support = [self.floating('base', (x, 0, 0), (0, 0, s))
+                   for x, s in [(-6, 1), (12, 3)]]
+        data = dict(required=['Tz'], floating={'Q': q}, contacts=support)
+        r = restraint(data, ['base'])
+        self.assertEqual(r['held'], ['Tz'])
+        self.assertEqual(r['floating']['Q']['local_rank'], 1)
+        q['pivot_mm'][0] = 3
+        with self.assertRaisesRegex(ValueError, 'Tz'):
+            restraint(data, ['base'])
+        data['contacts'] = support + [BASE[0]]
+        data['required'] = ['Tz', 'Ry']
+        self.assertEqual(restraint(data, ['base'])['rank'], 2)
+
+    def test_two_axis_pivot_and_independent_slide(self):
+        foot = [self.floating('base', (x, y, 0), (0, 0, 1))
+                for x, y in [(-3, -4), (3, -4), (0, 6)]]
+        jaw = [self.floating('side', (x, -1, 0), (-x, 1, 0), 'J') for x in (-1, 1)]
+        moves = dict(Q=dict(pivot_mm=[0, 0, -2], axes=[[1, 1, 0], [-1, 1, 0]]),
+                     J=dict(slide=[0, 1, 0]))
+        data = dict(required=['Tz', 'Tx'], floating=moves, contacts=foot+jaw)
+        r = restraint(data, ['base', 'side'])
+        self.assertEqual(r['held'], ['Tx', 'Tz'])
+        self.assertEqual(r['effective_rows'], 2)
+        self.assertEqual(r['floating']['Q']['free_components'], 2)
+        self.assertEqual(r['floating']['J']['local_rank'], 1)
+        data['contacts'].reverse()
+        self.assertEqual(restraint(data, ['base', 'side']), r)
+
+    def test_route_detects_loss_of_pitch_restraint(self):
+        contacts = deepcopy(BASE+SIDE)
+        for p in contacts[:2]:
+            p.update(support='bar')
+        spec = dict(required=['Tz', 'Rx', 'Ry'], contacts=contacts)
+        d = route(op('A', drill(), restraint=spec))
+        spec['floating'] = dict(bar=dict(pivot_mm=[10, 0, -5], axes=[[0, 1, 0]]))
+        r = review(d)
+        self.assertEqual(r['status'], 'hold')
+        spec['contacts'].append(contact('base', (20, 20, 0), (0, 0, 1)))
+        r = review(d)
+        self.assertEqual(r['status'], 'review_only', r.get('reason'))
+        self.assertEqual(r['operations'][0]['fixture']['restraint']['rank'], 5)
+
+    def test_fixed_pin_cannot_share_moving_contacts(self):
+        cs = BASE + [self.floating('p', (2, y, 0), (2, y, 0)) for y in (-2, 2)]
+        cs.append(contact('q', (24, 2, 0), (0, 1, 0)))
+        d = route(op('a', drill('p', [0, 0]), drill('q', [24, 0])),
+                  op('b', drill('h', [10, 12]),
+                     restraint=dict(contacts=cs, required=['Tz'], floating={'Q': dict(slide=[1, 0, 0])})))
+        op2 = d['operations'][1]
+        op2['locate'] = ['base', 'p', 'q']
+        self.assertEqual(review(d)['status'], 'review_only')
+        op2['pins'] = dict(round='p', diamond='q', relief=[1, 0])
+        r = review(d)
+        self.assertEqual(r['status'], 'hold')
+        self.assertIn('浮动支承', r['reason'])
+
+    def test_incomplete_floating_mechanism_rejected(self):
+        foot = [dict(p, support='Q') for p in BASE]
+        for item in [dict(slide=[0, 0, 0]), dict(slide=[1, 0, 0]),
+                     dict(pivot_mm=[0, 0, 0], axes=[]),
+                     dict(pivot_mm=[0, 0, 0], axes=[[0, 0, 1]]),
+                     dict(pivot_mm=[0, 0, 0], axes=[[0, 1, 0], [0, 2, 0]]),
+                     dict(slide=[0, 0, 1], axes=[[1, 0, 0]])]:
+            with self.assertRaises(ValueError):
+                restraint(dict(contacts=foot, required=['Rx'], floating={'Q': item}), ['base'])
+        q = dict(slide=[0, 0, 1])
+        for contacts, groups in [(foot, {}), (foot, {'wrong': q}), (BASE, {'Q': q}),
+                                 (foot[:1], {'Q': q}), (foot[:1]*2, {'Q': q})]:
+            with self.assertRaises(ValueError):
+                restraint(dict(contacts=contacts, required=['Rx'], floating=groups), ['base'])
+
+
 class LocatingTests(TestCase):
     def test_closed_contacts_rank_six_not_nine(self):
         result = restraint(dict(contacts=BASE+SIDE+STOP, required=list(MOTIONS)),

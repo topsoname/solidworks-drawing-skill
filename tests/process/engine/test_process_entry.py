@@ -331,6 +331,20 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(row['outgoing']['F']['end_contact'], ['tangent'])
                     self.assertEqual(row['outgoing']['F']['full_width_length'], ['4', '4'])
                     self.assertEqual(row['fixture']['grip']['offset_window'], ['1', '1'])
+                elif row['id'] == 'OP30':
+                    hold = result['operations'][0]['fixture']['restraint']
+                    self.assertEqual(hold['rank'], 6)
+                    self.assertEqual(hold['contact_count'], 7)
+                    self.assertEqual(hold['floating']['摇板']['local_rank'], 1)
+                    spec = data['operations'][0]['restraint']
+                    spec['floating']['摇板']['pivot_mm'][0] = 4
+                    for point in spec['contacts']:
+                        if point.get('support') == '摇板':
+                            point['at'][0] = 4
+                    f.write_text(json.dumps(data), encoding='utf8')
+                    held = self.run_cli(name, str(f))
+                    self.assertEqual(held.returncode, 3, held.stderr)
+                    self.assertIn('Ry', json.loads(held.stdout)['reason'])
                 elif row['id'] == 'seat':
                     self.assertEqual(row['chains']['land']['closed'], ['10.015', '10.075'])
                     info = row['outgoing']['H']['counterbore']

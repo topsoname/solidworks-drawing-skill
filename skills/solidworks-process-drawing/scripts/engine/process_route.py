@@ -9,7 +9,7 @@ from process_point import clearance
 from process_radial_chart import radial_stock
 from process_reference import trace as trace_references
 from process_shaft import cut_slot, update_shaft_slots
-from process_fixture import restraint, round_diamond, vector
+from process_fixture import check_fixed_locators, restraint, round_diamond, vector
 
 
 def _references(values, available, label):
@@ -516,6 +516,7 @@ def _operation(before, op, planes):
             if 'vee_setting' in state[feature]:
                 from process_vee import check_angles
                 check_angles(state[feature], fixture['location_errors'])
+    check_fixed_locators(op, fixture)
     inspect_from = _references(op['inspect_from'], state, '检验起点')
     if 'diameter_fits' in op:
         from process_diameter_fit import plan as check_diameters

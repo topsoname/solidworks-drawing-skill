@@ -126,6 +126,17 @@ class VeeSettingTests(TestCase):
         del d['operations'][0]['steps'][0]['vee_setting']
         self.assertIn('装夹', review(d)['reason'])
 
+    def test_sliding_vee_cannot_use_fixed_height_formula(self):
+        d = route()
+        first = d['operations'][0]
+        first['restraint'] = dict(required=['Tx', 'Tz'], floating={'V': dict(slide=[0, 1, 0])},
+                                  contacts=[dict(on='base', at=[0, 0, 0], normal=[0, 0, 1])] + [
+                                      dict(on='shaft', at=[x, -10.05, 0], normal=[-x, 10.05, 0],
+                                           support='V') for x in (-10.05, 10.05)])
+        r = review(d)
+        self.assertEqual(r['status'], 'hold')
+        self.assertIn('浮动支承', r['reason'])
+
     def test_restraint_and_location_errors_refer_to_same_fixture(self):
         d = route()
         op = d['operations'][0]

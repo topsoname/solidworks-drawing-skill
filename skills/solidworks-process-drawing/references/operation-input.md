@@ -226,6 +226,19 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
   "operations": [
     {
       "id":"OP10", "locate":["base","side","stop"], "clamp":["pad"], "inspect_from":["base"],
+      "restraint":{
+        "required":["Tx","Ty","Tz","Rx","Ry","Rz"],
+        "floating":{"摇板":{"pivot_mm":[30,14,-4],"axes":[[1,0,0]]}},
+        "contacts":[
+          {"on":"base","at":[4,4,0],"normal":[0,0,1]},
+          {"on":"base","at":[4,24,0],"normal":[0,0,1]},
+          {"on":"base","at":[30,6,0],"normal":[0,0,1],"support":"摇板"},
+          {"on":"base","at":[30,22,0],"normal":[0,0,1],"support":"摇板"},
+          {"on":"side","at":[0,4,6],"normal":[1,0,0]},
+          {"on":"side","at":[0,24,6],"normal":[1,0,0]},
+          {"on":"stop","at":[10,0,8],"normal":[0,1,0]}
+        ]
+      },
       "steps":[{"method":"face","feature":"top","from":"base","size":[14.98,15.02]}]
     },
     {
@@ -747,7 +760,10 @@ process.cmd views route.json drill-A stock.json drilled.json drilled.SLDPRT --sa
 
 - `groups` 为圆周孔组数组。每组给出本序孔名列表 `members`、拟合阈值 `tolerance` 和可选定心轴要素名 `axis`。仅有两孔必须有独立实测轴线。实测分度另按孔心重算，禁止从名义孔数推断均布。
 - `pins` 形如 `{"round":"a","diamond":"b","relief":[1,0]}`。`relief` 为销头减窄的方向。基本输入只核对共面孔的名义让位方向。给出 `fit` 后还核对以下间隙。
-- `restraint` 含 `required` 和 `contacts`。前者从 `Tx Ty Tz Rx Ry Rz` 选本序必需限制的分量。后者按实际独立定位接触给出 `{"on":"base","at":[10,5,0],"normal":[0,0,1]}`。位置和法向采用相同工件坐标系。仅在刚体、接触保持闭合、无摩擦的理想条件下判断。重复约束提示依赖关系，不能单靠点数断定夹紧充分。浮动元件先换算等效约束，辅助支承不代替定位。
+- `restraint` 含 `required` 和 `contacts`。前者从 `Tx Ty Tz Rx Ry Rz` 选本序必需限制的分量。后者按实际定位接触给出 `{"on":"base","at":[10,5,0],"normal":[0,0,1]}`。位置和法向采用相同工件坐标系。仅在刚体、接触保持闭合、无摩擦的理想条件下判断。重复约束提示依赖关系，不能单靠点数断定夹紧充分。辅助支承不代替定位。
+- 定位时仍有活动量的元件要在 `restraint.floating` 中逐件命名，该元件的每个接触都用相同的 `support` 引用。各自独立的元件分开登记。调好后已锁紧的定位点按固定接触给出。不要同时输入活动元件的原始触点和等效支点。
+- 活动 V 形块等沿一条直线滑动的支承给 `{"slide":[1,0,0]}`，向量代表导轨方向。摇板给实际支点 `pivot_mm` 和转轴方向 `axes`。允许绕同一支点的两根独立轴线摆动时给两个方向。方向无须为单位向量。位置与转轴必须和触点在同一个坐标系内。多级连杆、间隙、摩擦、行程终点、反力和夹紧效果另核。
+- 程序消去每个支承自身的运动，保留对工件的约束。OP10 的摇板有两个接触点，可绕 X 摆动，等效于 (30,14,0) 的一个竖向支承。全套 `contact_count` 为 7，消去摇摆后 `effective_rows` 为 6，独立约束数 `rank` 为 6。把摇板移到两只固定支承所在的 X=4 直线上会失去一项约束。`floating` 各项的 `local_rank` 只看本组，全局还要检查不同组之间的重复。需要按固定销、固定 V 形块的定位误差或对刀高度核算时，不能同时把同一接触要素指定成浮动支承。
 - `chains` 按名称保存本序的尺寸链。沿用 `chain` 输入，还可用 `bind` 从本序来料或出料提取区间。例如在上述 OP10 中加入 `"chains":{"removal":{"terms":[["a",1],["b",-1]],"bind":{"a":["incoming","top","size"],"b":["outgoing","top","size"]},"target":[0.88,1.12]}}`，改动任何一侧的尺寸都会重算去料区间。方向和系数须由测量关系确定。
 - `bind` 依次给出阶段 `incoming` 或 `outgoing`、要素名、测量量。支持 `size`、`diameter`、`depth`、`thread_depth`、`thread_minor_diameter`、`counterbore_depth`、`counterbore_back_height`、`counterbore_diameter`、`width`、`across_bore`、`across_shaft` 和 `axis_to_floor`。同一测量在链内复用同名。外部给定量另放入 `ranges`，禁止手填覆盖已引用的区间。不要把已由其他环推得的结果再作为独立误差相加。
 
