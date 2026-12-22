@@ -296,6 +296,9 @@ def allowance(plan, source=None):
     if plan.get('kind') == 'vee_bore':
         from process_vee_bore import vee_bore
         return vee_bore(plan)
+    if plan.get('kind') == 'flats':
+        from process_flats import flats
+        return flats(plan)
     if plan.get('kind') == 'block':
         from process_block import block
         return block(plan)
