@@ -317,6 +317,9 @@ def allowance(plan, source=None):
     if plan.get('kind') == 'round_slot':
         from process_round_slot import round_slot
         return round_slot(plan)
+    if plan.get('kind') == 'shoulder_root':
+        from process_shoulder_root import shoulder_root
+        return shoulder_root(plan)
     if plan.get('kind') == 'turn_arc':
         from process_turn_arc import turn_arc
         return turn_arc(plan)

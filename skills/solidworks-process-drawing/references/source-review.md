@@ -58,4 +58,6 @@
 
 先查出题方是否另有更正，再用原图、讲解及适用条文交叉检查。[第 53 回勘误](https://zenkoukyo.or.jp/web/content/uploads/53kikai_kekka.pdf#page=26)指出，阶梯剖参考图把剖切产生的部分线条当成外形线。该小题不作为作图依据。遇到同一题干和讲解却给出不同判定的情形，如[职训 B 卷](https://www.tetras.uitec.jeed.go.jp/files/kankoubutu/h-051-1-06.pdf#page=114)与[C 卷](https://www.tetras.uitec.jeed.go.jp/files/kankoubutu/h-051-1-06.pdf#page=120)的夹具参考轮廓题，单列冲突，不能用题库票数代替规范。
 
+[轴承安装题](https://www.kogyokai.com/files/KISETU142.pdf#page=20)可提示检查座孔根部、轴肩和隔套的关系。复核台肩高度和圆角上限时按指定制造商、完整代号和目录版本查询。例如 [SKF 6206](https://www.skf.com/productcatalogue?designation=6206&language=EN&location=) 与 [NSK 6206](https://www.nsk.com/jp-ja/engineering/6206-apn.html) 所列的轴肩最小直径和孔肩最大直径均有差异。区分轴承自身的倒角下限和相邻件允许的圆角上限。粗车留量另由粗、精轮廓及换装误差决定，端面和圆柱段分别有余量仍可能在根部缺料。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。
