@@ -511,7 +511,7 @@ def _operation(before, op, planes):
     if 'location_errors' in op:
         from process_location import check
         fixture['location_errors'] = check(op['location_errors'], before, locate, controls, planes,
-                                           op.get('pins'))
+                                           op.get('pins'), after=state)
         for feature in controls:
             if 'vee_setting' in state[feature]:
                 from process_vee import check_angles

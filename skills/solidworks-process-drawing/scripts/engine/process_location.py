@@ -77,10 +77,32 @@ def _relative(spec, base, datum, same, planes):
     return upper-lower, dict(relative_axis_projection=projection)
 
 
-def single(spec, state, locate, controls, planes, pins=None):
+def _pin_cosine(angle):
+    """Enclose cos(angle) via 1 - 2*sin²(angle/2) on the unsigned half turn."""
+    from math import ceil, floor
+    from process_sine_bar import _sin_sq
+
+    value, exact = _projection(angle)
+    if exact:
+        return value, value
+    a, b = _sin_sq(angle/2)
+    scale = 10**18
+    return Fraction(floor((1-2*b)*scale), scale), Fraction(ceil((1-2*a)*scale), scale)
+
+
+def _seating(direction):
+    interval = isinstance(direction, (tuple, list))
+    lo, hi = bounds(direction) if interval else (number(direction),)*2
+    # Cosine decreases on [0, 180]. Either end may control after projection.
+    low, high = _pin_cosine(hi), _pin_cosine(lo)
+    return [low[0], high[1]], low[0] == low[1] and high[0] == high[1], (
+        pair((lo, hi)) if interval else fmt(lo))
+
+
+def single(spec, state, locate, controls, planes, pins=None, after=None):
     fields(spec, ('work', 'on', 'locator', 'datum', 'point'),
            ('included_deg', 'direction_deg', 'pin_diameter', 'axis_span', 'max_variation',
-            'max_axis_offset', 'axis_limits', 'coaxial_zone_diameter'))
+            'max_axis_offset', 'axis_limits', 'coaxial_zone_diameter', 'pin_setting'))
     work, on, ref = map(identifier, (spec['work'], spec['on'], spec['datum']))
     require(work in controls, f'{work} 不属于本序加工要素')
     require(on in locate and on not in controls, f'{on} 未用作本序来料定位')
@@ -95,6 +117,9 @@ def single(spec, state, locate, controls, planes, pins=None):
 
     kind = identifier(spec['locator'])
     result = dict(work=work, on=on, datum=ref, point=point, locator=kind, units='mm', **relation)
+    if 'pin_setting' in spec:
+        require(kind in ('free_pin', 'seated_pin') and same and not sign and not pins,
+                '对刀仅核对单圆销定位孔轴线至本序新孔轴线的有向距离')
     pin = (Fraction(0), Fraction(0))
     if kind == 'tangent_plane':
         require(base['kind'] == 'shaft' and
@@ -136,10 +161,7 @@ def single(spec, state, locate, controls, planes, pins=None):
             require('direction_deg' not in spec, '任意边接触不能指定固定贴靠方向')
             projections, exact = [-1, 1], True
         else:
-            angle = number(spec.get('direction_deg'))
-            coeff, exact = _projection(angle)
-            projections = [coeff]
-            result['direction_deg'] = fmt(angle)
+            projections, exact, result['direction_deg'] = _seating(spec.get('direction_deg'))
 
     # D is shared by both terms for a tangent on the locating surface.
     # Do not split it into two independent errors, even when their signs differ.
@@ -176,15 +198,23 @@ def single(spec, state, locate, controls, planes, pins=None):
                                          peak_abs=display(peak), span=display(hi-lo))
         enforce('max_axis_offset', peak, '圆销处轴线最大绝对偏移')
     enforce('max_variation', span, '定位误差')
+    if 'pin_setting' in spec:
+        from process_pin_setting import setting
+        result['pin_setting'] = setting(spec['pin_setting'], base, work, controls, after, planes, (lo, hi))
     return result
 
 
-def check(items, state, locate, controls, planes, pins):
+def check(items, state, locate, controls, planes, pins, after=None):
     require(isinstance(items, dict) and items, '定位误差需按检查项名称提供')
-    result = {}
+    result, dimensions = {}, set()
     for key, spec in items.items():
         try:
-            result[identifier(key)] = single(spec, state, locate, controls, planes, pins)
+            row = single(spec, state, locate, controls, planes, pins, after)
+            if 'pin_setting' in row:
+                dimension = (row['work'], row['pin_setting']['direction'][1])
+                require(dimension not in dimensions, '同一个孔同一方向只能指定一次对刀检查')
+                dimensions.add(dimension)
+            result[identifier(key)] = row
         except ValueError as exc:
             raise ValueError(f'{key} · {exc}') from exc
     return result
