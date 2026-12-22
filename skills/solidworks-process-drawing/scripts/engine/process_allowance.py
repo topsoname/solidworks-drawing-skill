@@ -305,6 +305,9 @@ def allowance(plan, source=None):
     if plan.get('kind') == 'corner':
         from process_corner import corner
         return corner(plan)
+    if plan.get('kind') == 'bore_cleanup':
+        from process_bore_cleanup import bore_cleanup
+        return bore_cleanup(plan)
     if plan.get('kind') == 'centering':
         from process_centering import centering
         return centering(plan)
