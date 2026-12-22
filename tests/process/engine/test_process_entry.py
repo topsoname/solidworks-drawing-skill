@@ -737,6 +737,18 @@ class EntryPointTests(unittest.TestCase):
             elif name == 'recheck' and data.get('method') == 'card_stage':
                 self.assertEqual(result['unresolved'], [])
                 self.assertEqual(result['items'][0]['methods'], ['drill'])
+                self.assertEqual(result['finish']['unresolved'], [])
+                self.assertEqual(result['finish']['items'][0]['last_direct']['operation'], 'A')
+                upper = data['finish']['items'][0]['values']['diameter']
+                upper[1] = 9.51
+                f.write_text(json.dumps(data), 'utf8')
+                narrow = self.run_cli(name, f)
+                self.assertEqual(narrow.returncode, 3, narrow.stderr)
+                terminal = json.loads(narrow.stdout)
+                self.assertEqual(terminal['unresolved'], [])
+                self.assertEqual(terminal['finish']['unresolved'], [1])
+                self.assertEqual(terminal['finish']['items'][0]['ranges']['diameter'], 'overlap')
+                upper[1] = 9.53
                 data['items'][0]['values']['diameter'] = [9.5, 9.52]
                 f.write_text(json.dumps(data), 'utf8')
                 held = self.run_cli(name, f)

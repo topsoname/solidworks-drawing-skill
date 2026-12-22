@@ -119,18 +119,89 @@ def _claim(item, rows, by_name):
     return out
 
 
+def _relation(actual, required):
+    if actual is None:
+        return 'unknown'
+    lo, hi = bounds(actual)
+    low, high = bounds(required)
+    if low <= lo and hi <= high:
+        return 'within'
+    if hi < low:
+        return 'below'
+    if lo > high:
+        return 'above'
+    return 'overlap'
+
+
+def _last_sources(rows):
+    """Keep the pilot, shoulder and thread histories distinct."""
+    sources = {}
+    for row in rows:
+        for j, change in enumerate(row['changes'], 1):
+            for layer, methods in _METHODS.items():
+                if change['method'] in methods:
+                    sources[change['feature'], layer] = dict(
+                        operation=row['id'], step=j, method=change['method'])
+    return sources
+
+
+def _finish_item(item, outgoing, sources):
+    fields(item, ('feature', 'element', 'values'))
+    key, kind = identifier(item['feature']), identifier(item['element'])
+    wanted = _expected(kind, item['values'])
+    obj = outgoing.get(key)
+    actual = _actual(obj, kind, wanted)
+    issues, ranges = [], {}
+    source = None
+    if actual is None:
+        issues.append('element_absent')
+    else:
+        source = sources.get((key, kind), dict(origin='stock'))
+        if kind == 'hole' and 'thread' in obj:
+            # Never use an old drill diameter as evidence for a finished plain bore.
+            issues.append('pilot_only')
+        else:
+            numeric = ('size',) if kind == 'plane' else ('diameter', 'depth')
+            issues.extend(k for k, v in wanted.items() if k not in numeric and actual[k] != v)
+            if not issues:
+                for field in numeric:
+                    if field in wanted:
+                        ranges[field] = _relation(actual[field], wanted[field])
+                        if ranges[field] != 'within':
+                            issues.append(field)
+    return dict(feature=key, element=kind, requested=wanted, actual=actual,
+                last_direct=source, ranges=ranges, issues=issues)
+
+
+def _indices(items):
+    return [i for i, item in enumerate(items, 1) if item['issues']]
+
+
+def _items(data):
+    items = data['items']
+    require(isinstance(items, list) and items, '至少核实一项独立摘录')
+    return items
+
+
 def card_stage(data):
     """A consistent transcription never approves the evidence or a drawing."""
     from process_route import review
 
-    fields(data, ('method', 'basis', 'route', 'items'))
+    fields(data, ('method', 'basis', 'route'), ('items', 'finish'))
     require(data['method'] == 'card_stage', '工序卡核对方式不符')
+    require('items' in data or 'finish' in data, '须给出工序摘录或成品要求')
     basis = identifier(data['basis'])
-    items = data['items']
-    require(isinstance(items, list) and items, '至少核实一项独立摘录')
-    report = review(data['route'])
+    items = _items(data) if 'items' in data else []
     result = dict(method='card_stage', units='mm', basis=basis, scope='specified_card_items',
                   status='hold', applied=False, released=False, approved=False)
+    if 'finish' in data:
+        finish = data['finish']
+        fields(finish, ('basis', 'items'))
+        specs = _items(finish)
+        result.update(scope='specified_card_and_finish_items' if items else 'specified_finish_items',
+                      finish=dict(basis=identifier(finish['basis']), items=[],
+                                  unresolved=list(range(1, len(specs)+1))))
+    report = review(data['route'])
     if report['status'] != 'review_only':
         return dict(result, reason=report['reason'], failed=report.get('failed'),
                     items=[], unresolved=list(range(1, len(items)+1)))
@@ -141,8 +212,11 @@ def card_stage(data):
             '仅支持独立命名的平面、外圆及普通孔系路线')
     by_name = {row['id']: i for i, row in enumerate(rows)}
     checks = [_claim(item, rows, by_name) for item in items]
-    unresolved = [i for i, item in enumerate(checks, 1) if item['issues']]
-    result.update(items=checks, unresolved=unresolved)
-    if not unresolved:
+    result.update(items=checks, unresolved=_indices(checks))
+    if 'finish' in data:
+        sources = _last_sources(rows)
+        final = [_finish_item(item, rows[-1]['outgoing'], sources) for item in specs]
+        result['finish'].update(items=final, unresolved=_indices(final))
+    if not result['unresolved'] and not result.get('finish', {}).get('unresolved'):
         result['status'] = 'review_only'
     return result

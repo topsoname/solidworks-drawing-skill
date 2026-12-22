@@ -534,7 +534,14 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
      "values":{"entry":"top","xy":[8,5],"diameter":[9,9.1],"end":"through"}},
     {"operation":"A","feature":"P","element":"hole","role":"control",
      "values":{"entry":"top","diameter":[9.5,9.52],"end":"through"}}
-  ]
+  ],
+  "finish":{
+    "basis":"试验成品图 B 版",
+    "items":[
+      {"feature":"P","element":"hole",
+       "values":{"entry":"top","xy":[8,5],"diameter":[9.5,9.53],"end":"through"}}
+    ]
+  }
 }
 ```
 
@@ -542,7 +549,9 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 2. `items` 逐条指定工序、要素和所核的层。缺省取该工序全部完成后的状态。只核某一刀时，`step` 按本序从 1 起算，限核该刀直接加工的层。取值 `control` 表示该层在本序或该刀直接加工，`context` 表示工序结束时仍保留的非本序加工层。图样中出现的后序要素不属于这两类。遇到成品简图，应先辨明工步真正指向的层。
 3. 数值按上下限精确比较。平面间距 `plane` 给 `from`、`size`，外圆 `shaft` 给 `diameter`。孔系各层都给入口 `entry`，有同一坐标依据时可加 `xy`。原孔 `hole` 给 `diameter` 和 `end`，盲孔另给 `depth`。沉孔 `counterbore` 单给该层的直径和深度。螺纹 `thread` 给 `size` 和 `end`，局部螺纹另给牙深 `depth`。通孔或通牙用 `through`，盲孔用 `blind`，局部牙用 `partial`。攻丝后查原孔会标 `pilot_only`，此时孔径只追溯攻前底孔，不能用作攻后小径。螺纹精度等级和实际牙型另核。
 4. `unresolved` 按摘录顺序从 1 列出不符项。查 `issues` 区分要素不存在、工步对象不符、加工与保留层混淆或具体字段不同。数值或对象不符时，`other_matches` 只提示同名要素在初始来料或前后直接加工时吻合的记录。例如把第 1 条改为铰后直径，程序会指向 A 序第 1 步。仍须回到原图核查，不能自动挪动尺寸、认定路线或修改卡片。
-5. `review_only` 只说明所列层与已给路线相符。未列的尺寸、孔数和定位、示意图含义、表面范围、版本适用性及实际加工质量均须另核。只读取整理后的输入，不打开 CAD 或改动标注。
+5. 若要核实路线末尾能否满足指定成品要求，在 `finish.basis` 写独立依据，在 `finish.items` 逐层给出 `feature`、`element` 和 `values`。两组摘录至少提供一组。核对粗加工分卡可只给顶层 `items`，中间状态有余量属于正常情况。需要检查整条路线时再加成品要求，也可单独给出 `finish`。此时会查完整路线末尾同名要素的状态，保留该层的末次直接加工记录 `last_direct` 或来料标记。检查项缺失会列出 `element_absent`，底孔不能证明螺纹已加工，攻丝后保留的底孔记录也不能证明成品光孔直径。
+6. 成品要求按区间包含核对。先核入口、起算面、已指定的坐标、终止方式及螺纹规格。对应不一致时暂停该项数值比较。相符时，`ranges` 中的 `within` 表示加工区间全部落在要求内，`below`、`above` 为整体偏小或偏大，`overlap` 为相交但不能保证，`unknown` 为缺少数值。例中 A 序铰到 9.50～9.52，符合 9.50～9.53。若上限改成 9.51，分卡摘录仍正确，但 `finish.unresolved` 会列出第 1 项，整项返回 `hold`。不得用区间差直接定余量、补工序或断言实物不合格。
+7. `review_only` 只说明本次列出的内容在给定路线下相符。未列的尺寸、孔数和定位、示意图含义、表面范围、版本适用性及实际加工质量均须另核。只读取整理后的输入，不打开 CAD 或改动标注。
 
 ### 同名面在各工步的状态
 

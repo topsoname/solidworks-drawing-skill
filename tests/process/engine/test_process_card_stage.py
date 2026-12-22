@@ -149,3 +149,125 @@ class StageCardTests(TestCase):
         for patch in (dict(items=[]), dict(basis=''), dict(allow=True)):
             with self.assertRaises(ValueError):
                 recheck(dict(plan(), **patch))
+
+
+
+def target(key='P', kind='hole', **values):
+    return dict(feature=key, element=kind, values=values)
+
+
+def bore(limits, **extra):
+    return target(**dict(dict(entry='top', diameter=limits, end='through'), **extra))
+
+
+def check(*specs):
+    return dict(plan(), finish=dict(basis='成品图 B', items=list(specs)))
+
+
+class FinishCardTests(TestCase):
+    def test_finish_encloses_route_limits_card_remains_exact(self):
+        d = check(bore([9.49, 9.52], xy=[-2, 5]),
+                  target('Q', 'thread', entry='top', size='M7', end='partial', depth=[9, 10.2]),
+                  target('shaft', 'shaft', diameter=[38, 38.2]),
+                  target('top', 'plane', **{'from': 'base', 'size': [18.9, 19.1]}))
+        original = deepcopy(d)
+        out = recheck(d)
+        self.assertEqual(out, recheck(d))
+        self.assertEqual(d, original)
+        self.assertFalse(out['approved'] or out['released'] or out['applied'])
+        self.assertEqual(out['status'], 'review_only')
+        self.assertEqual(out['finish']['unresolved'], [])
+        self.assertEqual(out['finish']['basis'], '成品图 B')
+        self.assertEqual([x['last_direct']['method'] for x in out['finish']['items']],
+                         ['ream', 'tap', 'turn', 'face'])
+        d['items'][0]['values']['diameter'] = [8, 10]
+        held = recheck(d)
+        self.assertEqual(held['unresolved'], [1])
+        self.assertEqual(held['finish']['unresolved'], [])
+        self.assertEqual(held['status'], 'hold')
+
+    def test_last_card_has_no_finished_bore_thread_or_od(self):
+        d = check(bore([9.5, 9.52]),
+                  target('Q', 'thread', entry='top', size='M7', end='partial', depth=[9, 10]),
+                  target('shaft', 'shaft', diameter=[38, 38.2]))
+        del d['route']['operations'][2:]
+        out = recheck(d)
+        self.assertEqual(out['status'], 'hold')
+        self.assertEqual(out['unresolved'], [])
+        self.assertEqual(out['finish']['unresolved'], [1, 2, 3])
+        a, b, c = out['finish']['items']
+        self.assertEqual(a['ranges'], dict(diameter='below'))
+        self.assertEqual(a['last_direct'], dict(operation='B', step=1, method='drill'))
+        self.assertEqual(b['issues'], ['element_absent'])
+        self.assertIsNone(b['last_direct'])
+        self.assertEqual(c['ranges'], dict(diameter='above'))
+        self.assertEqual(c['last_direct'], dict(origin='stock'))
+
+    def test_finish_alone_decimal_limits_and_overlap_at_endpoint(self):
+        for limits, state in (([9.5, 9.52], 'within'), ([9.52, 10], 'overlap'),
+                              ([9, 9.5], 'overlap'), ([9.51, 9.51], 'overlap'),
+                              ([9.5, '9.519999999999999999'], 'overlap'),
+                              (['9.520000000000000001', 10], 'below')):
+            d = check(bore(limits))
+            del d['items']
+            out = recheck(d)
+            self.assertEqual(out['items'], [])
+            self.assertEqual(out['finish']['items'][0]['ranges']['diameter'], state)
+            self.assertEqual(out['status'], 'review_only' if state == 'within' else 'hold')
+
+    def test_pilot_is_not_a_finished_bore_and_thread_has_its_own_termination(self):
+        d = check(bore([6, 6.1], key='Q', end='blind', depth=[13, 14]),
+                  target('Q', 'thread', entry='top', size='M7', end='through'),
+                  target('Q', 'thread', entry='top', size='M7', end='partial', depth=[11, 12]),
+                  target('Q', 'thread', entry='top', size='M7x1', end='partial', depth=[9, 10]))
+        out = recheck(d)
+        self.assertEqual(out['finish']['unresolved'], [1, 2, 3, 4])
+        a, b, c, e = out['finish']['items']
+        self.assertEqual(a['issues'], ['pilot_only'])
+        self.assertEqual(a['ranges'], {})
+        self.assertEqual(b['issues'], ['end'])
+        self.assertEqual(c['ranges'], dict(depth='below'))
+        self.assertEqual(e['issues'], ['size'])
+        self.assertEqual(e['ranges'], {})
+
+    def test_counterbore_and_bore_traced_to_separate_steps(self):
+        d = check(bore([9.5, 9.52]), target('P', 'counterbore', entry='top', xy=[-2, 5],
+                                           diameter=[12, 12.2], depth=[3, 3.1]))
+        d['route']['operations'][-1]['steps'].append(
+            dict(method='counterbore', feature='P', entry='top', diameter=[12, 12.1],
+                 depth=[3, 3.2]))
+        out = recheck(d)
+        self.assertEqual(out['finish']['unresolved'], [2])
+        a, b = out['finish']['items']
+        self.assertEqual(a['last_direct']['method'], 'ream')
+        self.assertEqual(b['last_direct']['method'], 'counterbore')
+        self.assertEqual(b['ranges'], dict(diameter='within', depth='overlap'))
+        self.assertEqual(b['issues'], ['depth'])
+
+    def test_do_not_compare_different_references_or_unknown_locations(self):
+        d = check(bore([9, 11], xy=[2, 5]), bore([9, 11], entry='base'),
+                  target('top', 'plane', **{'from': 'pad', 'size': [18, 20]}),
+                  bore([6, 6.1], key='Q', end='blind', xy=[0, 0], depth=[13, 14]))
+        d['route']['operations'][2]['steps'].pop()  # leave Q as a plain blind hole
+        out = recheck(d)
+        self.assertEqual([i['issues'] for i in out['finish']['items']],
+                         [['xy'], ['entry'], ['from'], ['xy']])
+        self.assertTrue(all(not x['ranges'] for x in out['finish']['items']))
+
+    def test_invalid_route_cannot_credit_any_finish_item(self):
+        d = check(bore([9, 10]))
+        d['route']['operations'][2]['steps'][0]['diameter'] = [8, 8.1]
+        out = recheck(d)
+        self.assertEqual(out['status'], 'hold')
+        self.assertEqual(out['finish'], dict(basis='成品图 B', items=[], unresolved=[1]))
+
+    def test_missing_or_malformed_requirements(self):
+        empty = plan()
+        del empty['items']
+        with self.assertRaises(ValueError):
+            recheck(empty)
+        for bad in (None, {}, dict(basis='', items=[bore([9, 10])]),
+                    dict(basis='v', items=[]), dict(basis='v', items=[item()]),
+                    dict(basis='v', items=[bore([10, 9])]), dict(basis='v', items=['P'])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                recheck(dict(plan(), finish=bad))
