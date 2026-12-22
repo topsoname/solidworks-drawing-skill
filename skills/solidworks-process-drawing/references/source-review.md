@@ -68,4 +68,6 @@
 
 [Treviso 阶梯轴分刀](https://www.albertobarbisan.it/didattica/esercizio%20di%20tornitura.pdf#page=3)和[车铣考试原解](https://www.albertobarbisan.it/didattica/risoluzione%20compito%20tornio%20e%20fresa.pdf#page=3)按直径给精车余量、按半径给切深。先沿要加工的那一段查前刀所留直径，再核各组刀数和末刀余量。原解的算式、附图和题意可能不一致，逐段回算后再作判断。原例机床档位、经验系数和功率估计不用于工艺放行。
 
+[机械结构工艺性对照图](https://fztr.file.gkfz.net/pdf/f6576e3489420d8cce021d48ab125f0d.pdf#page=43)与[盲键槽加工说明](https://cncbroachtools.com/what-kind-of-relief-is-required-when-broaching-a-blind-hole/)分别展示槽端让位结构与切削端完全退出的要求。圆形让位空间要容得下键槽底两个外角，按实际宽度、轴线到槽底的距离、终点范围和圆角核算。[插削刀具说明](https://www.saratools.com/supplyImagesHeiler/DOCUS/ENG/KS-1046.pdf)另提示回程避让。不同刀具的经验间隙不可互相套用。课件中的改形建议需单独确认设计许可。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。
