@@ -60,4 +60,8 @@
 
 [轴承安装题](https://www.kogyokai.com/files/KISETU142.pdf#page=20)可提示检查座孔根部、轴肩和隔套的关系。复核台肩高度和圆角上限时按指定制造商、完整代号和目录版本查询。例如 [SKF 6206](https://www.skf.com/productcatalogue?designation=6206&language=EN&location=) 与 [NSK 6206](https://www.nsk.com/jp-ja/engineering/6206-apn.html) 所列的轴肩最小直径和孔肩最大直径均有差异。区分轴承自身的倒角下限和相邻件允许的圆角上限。粗车留量另由粗、精轮廓及换装误差决定，端面和圆柱段分别有余量仍可能在根部缺料。
 
+[齿轮孔工序题](https://www.cmedc.com/upload/file/201711/20171119091307755.pdf#page=16)和[同题计算](https://www.sohu.com/a/804374777_121965267)中的“键槽深度”取自对侧孔壁。核对原图尺寸界线和实际工步后再决定是跨孔还是径向量。直径公差折半参与径向计算，槽底未动时中间直径不重复计。淬火后磨孔还须另取热处理变形和重新装夹依据。
+
+[过盈连接旧题](https://lkp.mb.tu-dortmund.de/storages/me-mb/r/dokumente/Klausuren/Beispielklausuren/Klausur_bspl_ME1_SS06_Loesung.pdf#page=15)与[DIN 7190-1:2017-02 修订说明](https://www.dinmedia.de/de/norm/din-7190-1/248945061)采用的表面压平系数不同。先核适用标准、版次、表面参数和装配方法。国内资料另查 [GB/T 5371—2004](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=0ABF84421E4388FCEEAC3645C0EE14B4)。按[厂商手册](https://www.ntnglobal.com/en/products/catalog/pdf/2250E_01.pdf#page=17)区分实际直径差、有效过盈与配合引起的应力。不能用 MPa 代替 μm，也不能把装配压平量扣作磨削余量。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

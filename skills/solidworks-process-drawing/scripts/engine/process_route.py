@@ -179,40 +179,49 @@ def _keyseat(state, feature, step):
     across = bounds(step['across_bore'], True)
     a, b = bounds(hole['diameter'])
     require(width[1] < a and across[0] > b, '键槽尺寸与基孔不相容')
+    # The cut controls D+t. Keep its floor relative to the original axis.
+    lo, hi = across
+    floor = pair((lo-b/2, hi-a/2))
     state[feature] = dict(kind='keyseat', bore=name, direction=direction, width=pair(width),
                           across_bore=pair(across), original=pair(across),
+                          original_floor=floor, axis_to_floor=floor, depth=pair((lo-b, hi-a)),
                           at_diameter=hole['diameter'], offset_sum='0')
     return {}
 
 
 def _update_slot(slot, step):
-    lo, hi = bounds(slot['original'])
-    dlo, dhi = bounds(slot['at_diameter'])
+    lo, hi = bounds(slot['original_floor'])
     x, y = bounds(step['diameter'])
     offset = number(slot['offset_sum']) + number(step['max_offset'])
-    # Intermediate diameters cancel. Do not add their tolerances at every enlargement.
-    new = lo+(x-dhi)/2-offset, hi+(y-dlo)/2+offset
-    require(lo - (dhi+y)/2 - offset > 0, '后序可能切尽槽底，需核实余量')
-    slot.update(offset_sum=fmt(offset), across_bore=pair(new))
+    # Only the shift accumulates. Intermediate measuring diameters cancel.
+    lo, hi = lo-offset, hi+offset
+    require(lo > y/2, '后序可能切尽槽底，需核实余量')
+    slot.update(offset_sum=fmt(offset), axis_to_floor=pair((lo, hi)),
+                across_bore=pair((lo+x/2, hi+y/2)), depth=pair((lo-y/2, hi-x/2)))
 
 
 def _slot_limits(name, slot, step):
     """Back-solve the original dimension, preserving its real measuring diameter."""
     target = step['slot_target']
-    fields(target, ('feature', 'across_bore'))
+    fields(target, ('feature',), ('across_bore', 'depth'))
     require(identifier(target['feature']) == name, '键槽目标与本次改径孔不对应')
-    limits = bounds(target['across_bore'], True)
+    require(('across_bore' in target) != ('depth' in target), '跨孔尺寸和孔键槽理论深度须选一项')
+    metric = 'across_bore' if 'across_bore' in target else 'depth'
+    limits = bounds(target[metric], True)
     shift = number(slot['offset_sum'])
     ranges = dict(initial_d=slot['at_diameter'], final_d=step['diameter'],
                   shift=pair((-shift, shift)))
-    check = chain(dict(terms=[['cut', 1], ['final_d', '.5'], ['initial_d', '-.5'], ['shift', 1]],
-                       ranges=ranges, target=target['across_bore'], solve='cut'))
+    final_factor = '.5' if metric == 'across_bore' else '-.5'
+    check = chain(dict(terms=[['cut', 1], ['final_d', final_factor], ['initial_d', '-.5'], ['shift', 1]],
+                       ranges=ranges, target=target[metric], solve='cut'))
     require(check['feasible'], f'{name} 磨前或改径前可分配的槽尺寸公差不足')
-    lo, hi = bounds(slot['across_bore'])
+    lo, hi = bounds(slot[metric])
+    label = '跨孔尺寸' if metric == 'across_bore' else '孔键槽理论深度'
     require(limits[0] <= lo and hi <= limits[1],
-            f"{name} 跨孔尺寸超限，原插槽区间须落入 {check['permitted']} mm")
+            f"{name} {label}超限，原插槽区间须落入 {check['permitted']} mm")
     return dict(feature=name, target=pair(limits), permitted_original=check['permitted'],
-                specified_original=slot['original'], result=slot['across_bore'],
+                original_measure='across_bore', target_measure=metric,
+                specified_original=slot['original'], result=slot[metric],
                 max_radial_shift=slot['offset_sum'], at_diameter=slot['at_diameter'])
 
 

@@ -23,10 +23,14 @@ def _in_range(value, limits, label):
     require(not error, error)
 
 
-def _shaft_slot(name, slot, evidence):
-    # Show all three linked readings, starting with the original control.
-    labels = {'depth': '槽深', 'across_shaft': '对侧母线跨距', 'axis_to_floor': '轴心至槽底'}
-    order = sorted(labels, key=lambda key: key != slot['original_measure'])
+def _check_slot(name, slot, evidence):
+    # A span inside the batch interval can still mask an impossible floor.
+    labels = {'depth': '槽深', 'axis_to_floor': '轴心至槽底'}
+    if 'shaft' in slot:
+        labels['across_shaft'] = '对侧母线跨距'
+    else:
+        labels['across_bore'] = '跨孔尺寸'
+    order = sorted(labels, key=lambda key: key != slot.get('original_measure', 'across_bore'))
     issues = [_range_issue(evidence[k], slot[k], f'{name} {labels[k]}') for k in order]
     if any(issues):
         raise ValueError('，'.join(filter(None, issues)))
@@ -243,15 +247,16 @@ def _match(state, planes, report):
         evidence = keyed.pop(slot.get('shaft', slot.get('bore')), None)
         require(evidence and evidence['direction'] == slot['direction'], f'{name} 的实际槽向或轮廓不符')
         _in_range(evidence['width'], slot['width'], name+' 槽宽')
+        if 'bore' in slot:
+            radius = result[slot['bore']]['diameter']/2
+            evidence = dict(evidence, depth=round(evidence['axis_to_floor']-radius, 9))
+        _check_slot(name, slot, evidence)
         if 'shaft' in slot:
-            _shaft_slot(name, slot, evidence)
             shaft = slot['shaft']
             if 'vee_setting' in slot and state[shaft]['diameter'] == slot['at_diameter']:
                 from process_vee import verify_floor
                 verify_floor(name, slot['vee_setting'], result[shaft]['diameter'],
                              evidence['axis_to_floor'])
-        else:
-            _in_range(evidence['across_bore'], slot['across_bore'], name+' 跨孔尺寸')
         result[name] = evidence
     require(not keyed, '模型有未列入本序或来料的键槽')
     return result

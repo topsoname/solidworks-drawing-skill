@@ -50,11 +50,11 @@ def _group(key, cylinder, names, coefficients, bind, before, after):
         else:
             require(measure in ('depth', 'across_shaft', 'across_bore', 'axis_to_floor'),
                     '槽尺寸引用无效')
+            # Span = R + F for both. Shaft depth = R - F, bore depth = F - R.
+            # All readings use the same displacement of the untouched floor.
             if measure != 'axis_to_floor':
-                factors[station] += k/2
-            # depth = R - F, span = R + F. Both use the same signed
-            # displacement of the axis relative to the untouched floor.
-            factors[phase] += -k if measure == 'depth' else k
+                factors[station] += -k/2 if measure == 'depth' and 'bore' in slot else k/2
+            factors[phase] += -k if measure == 'depth' and 'shaft' in slot else k
 
     old = factors.pop('incoming', Fraction(0))
     new = factors.pop('outgoing', Fraction(0))
