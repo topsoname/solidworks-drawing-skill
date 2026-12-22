@@ -32,7 +32,8 @@ def _land(side, diameter):
     return depth, r
 
 
-def _clearance(space, z, radius, margin):
+def root_clearance(space, z, radius, margin):
+    """Axial clearance at height z above an ideal tangent groove floor."""
     # At radial height z the root occupies r - sqrt(2rz - z^2) axially.
     # Occupancy increases with r, decreases with z, and vanishes at z=r.
     # Test the irrational gap by squaring only after checking the sign.
@@ -57,7 +58,7 @@ def _side(land, room, bands, gap, radial):
             break
         # This band is closest to the root at final contact, at its
         # innermost edge. A step exactly at the shoulder must also clear.
-        lower, ok = _clearance(room-t/2, z, radius[1], gap)
+        lower, ok = root_clearance(room-t/2, z, radius[1], gap)
         rows.append(dict(band=i, start=fmt(z), max_thickness=fmt(t),
                          above_shoulder=fmt(setback), gap_lower=fmt(lower), clear=ok))
     reach = bands[-1][1]-depth[1]

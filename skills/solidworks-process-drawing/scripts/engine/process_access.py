@@ -113,6 +113,9 @@ def undercut(spec):
 
 def access(spec):
     require(isinstance(spec, dict), '需要刀具或测头通过性参数')
+    if spec.get('method') == 'thread_relief':
+        from process_thread_relief import thread_relief
+        return thread_relief(spec)
     if spec.get('method') == 'groove_probe':
         from process_groove_probe import groove_probe
         return groove_probe(spec)
