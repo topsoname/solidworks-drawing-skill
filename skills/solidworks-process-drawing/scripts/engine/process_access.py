@@ -116,6 +116,9 @@ def access(spec):
     if spec.get('method') == 'flange_exit':
         from process_flange_exit import flange_exit
         return flange_exit(spec)
+    if spec.get('method') == 'blind_stops':
+        from process_blind_stops import blind_stops
+        return blind_stops(spec)
     if spec.get('method') == 'drill_web':
         return drill_web(spec)
     return undercut(spec)
