@@ -414,6 +414,24 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 - 本例每件消耗 40.95 至 41.35 mm。第 4 件开始时棒料最短 56.95 mm，夹爪前端后方最短 10.45 mm。各项长度均按极限核对。`guaranteed_count` 只表示这些轴向条件下可保证的件数。`capacity_upper_bound` 是宽松上界。缺少切断损耗、每件修端去量、最小夹持长度或后侧间隙时，列出缺项并暂缓，不能把缺项作零用来判通过。
 - 若下料后才开始核对各件的后续工序，在 `stock` 中对应的 `bar` 对象加 `parting`，内容同上但去掉 `units` 和 `cut_length`，沿用该圆料的 `length` 作为切下长度。切下前仍连着的棒料不在单件模型中。单件后续装夹段另用 `grip` 复核。分次推料、末件换夹或夹具接触不连续等情形须另查实际装夹。程序不据轴向长度判定夹持力或安全性。
 
+### 整批下料与留尾
+
+单独运行 `process.cmd parting batch.json`，将同规格棒料逐根排到能保证的件数，最后一根按余下任务计算。各段都是 mm。以下为虚构条件。
+
+```json
+{
+  "units":"mm", "lengths":{"card":[525,526]},
+  "initial_trim":[0.5,1], "cut_length":[23,23.25], "combined_loss":[2,2.25],
+  "batch":{"quantity":38, "extra_percent":5, "reserve_after_cut":14, "available_bars":3},
+  "projection":[27.5,28], "min_grip":14, "clearance":2
+}
+```
+
+- 每根的 `initial_trim` 和最后一刀后须保留的总长 `reserve_after_cut` 都要明确，已扣除或无需预留时相应填零。每件修面与切断损耗可给 `combined_loss` 合计区间，也可分列 `face_loss` 和 `kerf`，两种写法不可混用。每件都要切断。
+- `quantity` 为订单量。按订单加做用 `extra_percent`，按预计成品率反推用 `yield_percent`，都向上取整。两者至多选一个，不填就按原件数。计划数 `planned_pieces` 不保证最终合格数。给出可用根数 `available_bars` 时，数量不够则报告差额并暂缓。
+- 只核材料时同时省略外伸、最小夹持长度和后侧间隙三项，结果标为 `material_only`，`grip_checked` 为假。补齐三项后分别核对切完留尾和切前夹持，二者可能占用同一段材料。取两种限制下较少的件数，不把两段长度相加。
+- 本例计划 40 件，按材料每根可保证 20 件，但第 20 件切断前最少只剩 39.5 mm，外伸上限 28 加最小夹持 14 需要 42 mm。因此每根按 19 件，需 3 根，前两根各 19 件，末根 2 件。`total_remnant` 含全部留尾，`above_reserve` 是扣去各根指定留尾后的长度合计。各根的余料不能拼接，能否再用另核。整批估算不写入单件的 `stock` 或工序尺寸。
+
 ### 直肩阶梯轴与通孔轴套
 
 `bar` 分支处理沿 X、Y 或 Z 的单根圆料，允许同轴圆柱、垂直端面、直肩、矩形外圆槽和已指定的等边外倒角。下面示例以实心棒料开始。轴向位置按坐标递增排列，`xy` 依 XYZ 顺序去掉轴向坐标。`ends` 给低端和高端的名称，此路线不再填 `planes`。该例中 `s` 的夹紧区须在保留段。可用 `grip` 明确轴向接触范围，夹紧力、刚度、刀具和夹爪干涉仍需另核。

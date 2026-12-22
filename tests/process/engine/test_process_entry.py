@@ -531,6 +531,17 @@ class EntryPointTests(unittest.TestCase):
                 blocked = self.run_cli(name, str(f))
                 self.assertEqual(blocked.returncode, 3)
                 self.assertIn('刀柄', json.loads(blocked.stdout)['reason'])
+            elif name == 'parting' and 'batch' in data:
+                row = result['by_source']['card']
+                self.assertEqual((row['material_capacity'], row['setup_capacity']), (20, 19))
+                self.assertEqual(row['bars_required'], 3)
+                self.assertEqual(row['last_bar']['pieces'], 2)
+                self.assertEqual(row['total_remnant'], ['552', '576.5'])
+                data['batch']['available_bars'] = 2
+                f.write_text(json.dumps(data), encoding='utf8')
+                blocked = self.run_cli(name, str(f))
+                self.assertEqual(blocked.returncode, 3)
+                self.assertEqual(json.loads(blocked.stdout)['by_source']['card']['shortage_bars'], 1)
             elif name == 'parting':
                 self.assertEqual(result['pitch'], ['40.95', '41.35'])
                 self.assertEqual(result['by_source']['card']['last_grip_margin'], ['0.45', '3.15'])
@@ -623,7 +634,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*8 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*8 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):
