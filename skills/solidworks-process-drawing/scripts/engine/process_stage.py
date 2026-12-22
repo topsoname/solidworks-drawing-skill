@@ -225,6 +225,14 @@ def _match(state, planes, report):
                 for key in ('flat_bottom', 'drill_point', 'counterbore'):
                     if key in wall:
                         record[key] = wall[key]
+                layer = obj.get('counterbore', {})
+                if 'height_control' in layer:
+                    from process_counterbore_height import verify_height
+                    back = layer['height_control']['back']
+                    _, rear = _surface(planes, env, stations, back)
+                    _, entrance = _surface(planes, env, stations, obj['entry'])
+                    result_height = verify_height(name, layer, wall['counterbore'], rear, entrance)
+                    record['counterbore'] = dict(wall['counterbore'], **result_height)
             if 'keyseat_candidate' in wall:
                 keyed[name] = wall['keyseat_candidate']
             result[name] = record

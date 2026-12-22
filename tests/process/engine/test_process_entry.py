@@ -289,6 +289,18 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(row['outgoing']['F']['end_contact'], ['tangent'])
                     self.assertEqual(row['outgoing']['F']['full_width_length'], ['4', '4'])
                     self.assertEqual(row['fixture']['grip']['offset_window'], ['1', '1'])
+                elif row['id'] == 'seat':
+                    self.assertEqual(row['chains']['land']['closed'], ['10.015', '10.075'])
+                    info = row['outgoing']['H']['counterbore']
+                    self.assertEqual(info['depth'], ['8.865', '9.245'])
+                    self.assertIsNone(info['height_control']['fixed_depth_window'])
+                    step = data['operations'][0]['steps'][0]
+                    del step['compensation']
+                    step['depth'] = [8.865, 9.245]
+                    f.write_text(json.dumps(data), encoding='utf8')
+                    held = self.run_cli(name, str(f))
+                    self.assertEqual(held.returncode, 3, held.stderr)
+                    self.assertIn('统一入口深度', json.loads(held.stdout)['reason'])
                 elif row['id'] == 'B1':
                     self.assertEqual(row['profile'], 'sheet')
                     bend = row['outgoing']['S']['bend']
@@ -518,7 +530,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*4 + ['review']*14 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*4 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

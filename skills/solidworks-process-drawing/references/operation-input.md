@@ -164,7 +164,7 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 | `taper_bore` | 贯通内锥，分别给大端 `entry`、小端 `exit`、两端直径 `large_diameter` 与 `small_diameter`、角度 `angle` 和 `max_offset` |
 | `turn`、`grind_od` | 外圆全长减径，给 `diameter`、`max_offset`。来料外圆用 `kind: shaft`、直径区间 `diameter`、轴线 `axis` 与中心 `xy` |
 | `tap` | 已有底孔，单独给 `entry`、规格 `size`、`end`。只有 `partial` 给有效牙深 `depth`。可用 `tap_travel` 查切削刀端行程，`tap_diameters` 查攻前底孔和攻后小径。不从规格估算或批准底孔直径 |
-| `counterbore` | 已有底孔，给 `entry`、`diameter`、`depth`。不同起算面或与螺纹相交需另核实 |
+| `counterbore` | 已有底孔，给 `entry`、`diameter`、`depth`。背面控肩高见下节。与螺纹相交需另核实 |
 | `coat` | 在单个完整外圆或单层直通内孔上均匀涂覆，给单侧径向厚度 `thickness`，可另给涂后 `diameter` 要求 |
 | `keyseat` 孔内槽 | 新槽的 `bore` 为已有通孔名，`direction` 为径向如 `+Y`，`width` 为槽宽，`across_bore` 从槽底量至对侧孔壁。后续改径时重算跨孔尺寸 |
 | `keyseat` 轴上槽 | 给已有外圆名 `shaft`、径向 `direction`、槽宽 `width`，另选 `depth` 或 `across_shaft` |
@@ -177,7 +177,36 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 
 带键槽的孔在镗孔、铰孔或内圆磨削时，可在改径工步给 `"slot_target":{"feature":"keyway","across_bore":[24.1,24.3]}`。`feature` 必须对应本孔的原键槽。按插槽时的直径和本步结束时的直径计算对侧孔壁变化，叠加历次可能的径向偏移。`slot_check` 同时给出原插槽尺寸的允许区间、指定值和本步后的跨度。中间改径的直径公差在合并时抵消。自动检查假定槽侧壁和槽底未被重切，热处理变形及其他独立误差另计。仅凭改径不能由实体判定是磨削、铰削还是镗削，工步方法由路线给出。
 
-已用 `planes`、`from` 和 `size` 明确相对的平面时，每次去料后都检查盲底孔、局部牙深、沉孔的深度上限是否小于本序壁厚下限。没有可靠的壁厚时标出 `wall_unknown`。若盲孔另有最小剩余壁厚要求，可在该层指定正数 `min_web`（mm），此时缺少壁厚依据会暂停。
+已用 `planes`、`from` 和 `size` 明确相对的平面时，每次去料后都检查盲底孔、局部牙深、独立控深的沉孔深度上限是否小于本序壁厚下限。逐件量厚补偿的沉孔按同一厚度下的最小肩高核验。没有可靠的壁厚时标出 `wall_unknown`。若盲孔另有最小剩余壁厚要求，可在该层指定正数 `min_web`（mm），此时缺少壁厚依据会暂停。
+
+### 从背面控制沉孔台肩高度
+
+直通底孔上一次加工一层平底圆柱沉孔。用 `entry` 指明进刀端，用 `from` 指明相对的背面，`back_height` 从背面量到台肩。工艺卡给出的厚度 T 须是本刀加工时两端面之间的实际范围。肩高 C、入口深度 H 满足 C = T − H。只有从入口控深的常规沉孔仍可单给 `depth`，不推定肩高要求。
+
+```json
+{
+  "units":"mm", "planes":{"front":"+Z","rear":"-Z","side":"-X","jaw":"+X"},
+  "stock":{
+    "rear":{"kind":"plane"}, "front":{"kind":"plane","from":"rear","size":[18.94,19.26]},
+    "side":{"kind":"plane"}, "jaw":{"kind":"plane"},
+    "H":{"kind":"hole","entry":"front","end":"through","diameter":[7,7.05],"xy":[16,13]}
+  },
+  "operations":[{
+    "id":"seat", "locate":["rear","side"], "clamp":["jaw"], "inspect_from":["rear"],
+    "steps":[{
+      "method":"counterbore", "feature":"H", "entry":"front", "diameter":[13,13.05],
+      "from":"rear", "back_height":[10,10.1],
+      "compensation":{"setting":10.05,"reading_error":[-0.01,0.02],"depth_error":[-0.015,0.015]}
+    }],
+    "chains":{"land":{"terms":[["t",1],["h",-1]],"target":[10,10.1],
+      "bind":{"t":["incoming","front","size"],"h":["outgoing","H","counterbore_depth"]}}}
+  }]
+}
+```
+
+- 统一入口控深时给出正的 `depth` 区间，省略 `compensation`。要保证整批肩高，入口实际切深下限至少为最大厚度减肩高上限，上限至多为最小厚度减肩高下限。`fixed_depth_window` 为空表示统一控深无法保证。下界为零时零切深仍不可取。
+- 工艺明确采用逐件量厚补偿时给出 `compensation`，省略 `depth`。指令深度等于本件厚度读数减肩高设定值 `setting`。`reading_error` 是读数减实际厚度，`depth_error` 是实际切深减指令深度。用有符号的独立极限，已知无误差才填 [0,0]。实际肩高等于设定值减这两项偏差。示例的肩高为 10.015～10.075，切深可分布在 8.865～9.245，不能将该切深范围直接下发作统一控深。
+- `chains` 可引用 `counterbore_back_height`。同一厚度对同一组相对平面只计一次。`stage` 对照本件两端面和台肩实际位置，核验入口切深和背面肩高。重切两端面须重核。选定的侧视图还需读回同一孔的沉孔终止圆边与底孔出口，按同一台肩接续核对投影高度。缺边、错层或遮挡时复核视图。输入的偏差范围须有本工艺的测量依据，模型尺寸不能证明实际补偿已执行。
 
 ### 长方体整面周铣
 
@@ -616,7 +645,7 @@ process.cmd views route.json drill-A stock.json drilled.json drilled.SLDPRT --sa
 - `pins` 形如 `{"round":"a","diamond":"b","relief":[1,0]}`。`relief` 为销头减窄的方向。基本输入只核对共面孔的名义让位方向。给出 `fit` 后还核对以下间隙。
 - `restraint` 含 `required` 和 `contacts`。前者从 `Tx Ty Tz Rx Ry Rz` 选本序必需限制的分量。后者按实际独立定位接触给出 `{"on":"base","at":[10,5,0],"normal":[0,0,1]}`。位置和法向采用相同工件坐标系。仅在刚体、接触保持闭合、无摩擦的理想条件下判断。重复约束提示依赖关系，不能单靠点数断定夹紧充分。浮动元件先换算等效约束，辅助支承不代替定位。
 - `chains` 按名称保存本序的尺寸链。沿用 `chain` 输入，还可用 `bind` 从本序来料或出料提取区间。例如在上述 OP10 中加入 `"chains":{"removal":{"terms":[["a",1],["b",-1]],"bind":{"a":["incoming","top","size"],"b":["outgoing","top","size"]},"target":[0.88,1.12]}}`，改动任何一侧的尺寸都会重算去料区间。方向和系数须由测量关系确定。
-- `bind` 依次给出阶段 `incoming` 或 `outgoing`、要素名、测量量。支持 `size`、`diameter`、`depth`、`thread_depth`、`thread_minor_diameter`、`counterbore_depth`、`counterbore_diameter`、`width`、`across_bore`、`across_shaft` 和 `axis_to_floor`。同一测量在链内复用同名。外部给定量另放入 `ranges`，禁止手填覆盖已引用的区间。不要把已由其他环推得的结果再作为独立误差相加。
+- `bind` 依次给出阶段 `incoming` 或 `outgoing`、要素名、测量量。支持 `size`、`diameter`、`depth`、`thread_depth`、`thread_minor_diameter`、`counterbore_depth`、`counterbore_back_height`、`counterbore_diameter`、`width`、`across_bore`、`across_shaft` 和 `axis_to_floor`。同一测量在链内复用同名。外部给定量另放入 `ranges`，禁止手填覆盖已引用的区间。不要把已由其他环推得的结果再作为独立误差相加。
 
 ### 直通底孔锥镗与内锥测量
 

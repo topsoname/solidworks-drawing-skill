@@ -113,7 +113,11 @@ def _depths(state, planes):
                 continue
             span = spans.get(obj['entry'])
             row = result.setdefault(name, {})
-            row[layer] = clearance(name, layer, body, span)
+            if layer == 'counterbore' and 'height_control' in body:
+                from process_counterbore_height import remaining
+                row[layer] = remaining(name, body, span)
+            else:
+                row[layer] = clearance(name, layer, body, span)
     return result
 
 
@@ -214,7 +218,7 @@ def _slot_limits(name, slot, step):
                 max_radial_shift=slot['offset_sum'], at_diameter=slot['at_diameter'])
 
 
-def _cut(state, step):
+def _cut(state, step, planes):
     require(isinstance(step, dict), '工步需要对象')
     method = identifier(step.get('method'))
     feature = identifier(step.get('feature'))
@@ -288,10 +292,21 @@ def _cut(state, step):
             require(bounds(thread['depth'])[1] < bounds(old['depth'])[0], '底孔有效深度未留出攻丝余量')
         old['thread'] = thread
         return {}
-    fields(step, (*keys, 'entry', 'diameter', 'depth'))
+    controlled = bool({'from', 'back_height', 'compensation'}.intersection(step))
+    if controlled:
+        fields(step, (*keys, 'entry', 'diameter', 'from', 'back_height'), ('depth', 'compensation'))
+    else:
+        fields(step, (*keys, 'entry', 'diameter', 'depth'))
     require('counterbore' not in old and 'thread' not in old, '沉孔与已加工层相交，需另核对')
-    d, depth = bounds(step['diameter'], True), bounds(step['depth'], True)
+    d = bounds(step['diameter'], True)
     require(d[0] > bounds(old['diameter'])[1], '沉孔与底孔直径范围相交或倒置')
+    if controlled:
+        from process_counterbore_height import shoulder
+        span = _distances(state, planes).get(old['entry'])
+        result = shoulder(step, old, planes, span)
+        old['counterbore'] = dict(diameter=pair(d), **result)
+        return {}
+    depth = bounds(step['depth'], True)
     if old['end'] == 'blind':
         require(depth[1] < bounds(old['depth'])[0], '沉孔可能贯穿底孔')
     old['counterbore'] = dict(diameter=pair(d), depth=pair(depth))
@@ -357,7 +372,8 @@ def _check_chain(spec, before, after):
         obj = features[key]
         require(measure != 'diameter' or 'thread' not in obj,
                 f'{name} 在攻后仍指向底孔，请明确引用攻前状态或 thread_minor_diameter')
-        if measure in ('thread_depth', 'thread_minor_diameter', 'counterbore_depth', 'counterbore_diameter'):
+        if measure in ('thread_depth', 'thread_minor_diameter', 'counterbore_depth',
+                       'counterbore_back_height', 'counterbore_diameter'):
             layer, field = measure.split('_', 1)
             value = obj.get(layer, {}).get(field)
         else:
@@ -369,12 +385,17 @@ def _check_chain(spec, before, after):
         seen.add(tuple(link))
         values[name] = value
     from process_keyseat_chain import evaluate
-    shared = {}
+    from process_counterbore_height import reduce_chain
+    shared, shoulders = {}, []
 
     def measure(coefficients, ranges):
-        return evaluate(coefficients, ranges, sources, before, after, shared)
+        other, (lo, hi) = reduce_chain(coefficients, sources, before, after, shoulders)
+        a, b = evaluate(other, ranges, sources, before, after, shared)
+        return lo+a, hi+b
 
     check = chain(dict(info, ranges=values), evaluate=measure)
+    if shoulders:
+        check['shared_shoulders'] = shoulders
     if shared:
         check['shared_keyseats'] = shared
     check.update(bind=deepcopy(sources), bound_ranges={k: values[k] for k in sources})
@@ -436,7 +457,7 @@ def _operation(before, op, planes):
                 from process_taper import cut as cut_taper
                 extra = cut_taper(state, cut, planes, _distances(state, planes))
             else:
-                extra = _cut(state, cut)
+                extra = _cut(state, cut, planes)
             if 'tap_travel' in step:
                 from process_tapping import check as check_tap
                 require(step['method'] == 'tap', '丝锥行程只适用于攻丝工步')

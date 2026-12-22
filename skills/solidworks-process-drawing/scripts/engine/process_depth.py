@@ -130,6 +130,13 @@ def choose(measured, entries, axes, available, hints):
                              start=start, stop=stop, depth=profile['depth'],
                              diameter=profile.get('diameter', wall['diameter']),
                              needs_review=hint['needs_review'], **separation)
+        if form == 'counterbore' and 'back_height' in profile:
+            rear = list(stop)
+            rear[i] = profile['back_coordinate']
+            targets[name]['back_reference'] = dict(
+                view=key, sight=normal, entry=entry, form='pilot_exit', back=profile['back'],
+                start=list(stop), stop=rear, depth=float(profile['back_height']),
+                diameter=wall['diameter'], needs_review=hint['needs_review'])
     return targets
 
 
@@ -174,7 +181,8 @@ def matches(target, circle, adjacent):
             return (kind == 4003 and b.get('rev') is True and _axis(props[3:6]) == i
                     and props[i+3]*(1-2*high) > 0 and dist(props[:3], stop) <= EPS
                     and abs(2*props[6]-target['diameter']) <= EPS)
-        return (kind == 4001 and props[i]*(2*high-1) > 0 and _axis(props) == i
+        direction = 1-2*high if target['form'] == 'pilot_exit' else 2*high-1
+        return (kind == 4001 and props[i]*direction > 0 and _axis(props) == i
                 and abs(box[i]-stop[i]) <= EPS and abs(box[i+3]-stop[i]) <= EPS)
     return False
 
@@ -200,5 +208,25 @@ def record(key, targets, circle, adjacent, matrix, project, found):
     item = dict(feature=name, view=key, form=target['form'], faces=geometry_signature(adjacent),
                 start_mm=start, stop_mm=stop, paper_span_mm=round(length, 6),
                 depth_mm=target['depth'], needs_review=target['needs_review'])
+    if target['form'] == 'pilot_exit':
+        item['scale'] = scale
     require(name not in found or found[name] == item, f'{name} 的孔深终止边不唯一')
     found[name] = item
+
+
+def attach_back_heights(references, exits, depths):
+    """Both paper dimensions must meet at the same shoulder on the same axis."""
+    require(set(exits) == set(references), '未能在孔深视图复核所有指定背面的底孔出口')
+    for name, spec in references.items():
+        shoulder, rear = depths[name], exits[name]
+        epsilon = 2e-6 + EPS*rear['scale']
+        require(shoulder['view'] == rear['view'] == spec['view']
+                and dist(shoulder['stop_mm'], rear['start_mm']) <= epsilon,
+                f'{name} 背面至台肩与入口深度的测量接点不一致')
+        thickness = dist(shoulder['start_mm'], rear['stop_mm'])
+        require(abs(thickness-shoulder['paper_span_mm']-rear['paper_span_mm']) <= epsilon+1e-6,
+                f'{name} 入口、台肩与背面投影没有按轴向顺序接续')
+        shoulder['back_reference'] = dict(
+            feature=spec['back'], faces=rear['faces'], back_mm=rear['stop_mm'],
+            shoulder_mm=shoulder['stop_mm'], paper_height_mm=rear['paper_span_mm'],
+            height_mm=rear['depth_mm'], paper_thickness_mm=round(thickness, 6))

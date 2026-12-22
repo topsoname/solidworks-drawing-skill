@@ -261,7 +261,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
     import process_sleeve
     from turret_scan import _geometry, _projector, scan_model
 
-    from process_depth import record
+    from process_depth import attach_back_heights, record
     from process_index_view import capture, on_paper
     from process_turning_view import journal_edges, lengths
     indexed, by_view, matrices, profile = {}, {}, {}, {}
@@ -304,6 +304,8 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
         return panel_readback(api, views, proof, roles, scan)
     outlines = proof.get('outline_plan', [])
     seen, found, lines, plate, openings = {}, {}, {}, {}, []
+    references = {k: t['back_reference'] for k, t in depth_targets.items() if 'back_reference' in t}
+    exits = {}
     taper, generators, inner = {}, {}, {}
     bevels = proof.get('chamfer_edges', {})
     chamfer_lines = {}
@@ -366,6 +368,8 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
                 capture(rims, shape, adjacent, matrix, project, indexed, spatial=spatial)
             if inspect_depth:
                 record(role, depth_targets, shape, adjacent, matrix, project, found)
+                if references:
+                    record(role, references, shape, adjacent, matrix, project, exits)
             if not styled:
                 continue
             hits = [i for i, target in enumerate(wanted)
@@ -392,6 +396,7 @@ def readback(api, views, proof, roles, depth_targets, profile_role=None):
             profile = journal_edges(api, part, scan, ends, matrix, project, profile)
     require(len(seen) == len(wanted), '部分本序加工边样式未保存')
     require(set(found) == set(depth_targets), '未能在选定视图复核所有孔深终止边')
+    attach_back_heights(references, exits, found)
     result = {role: {} for role in views}
     if 'tap_pilots' in proof:
         from process_tap_pilot import readback as pilot_readback
