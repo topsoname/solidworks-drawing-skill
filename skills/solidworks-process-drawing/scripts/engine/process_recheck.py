@@ -24,6 +24,9 @@ def _finding(actual, target):
 
 def recheck(data):
     """All intervals are closed. Never widen a batch tolerance from one set of readings."""
+    if isinstance(data, dict) and data.get('method') == 'card_stage':
+        from process_card_stage import card_stage
+        return card_stage(data)
     if isinstance(data, dict) and data.get('method') == 'offset_section':
         from process_offset_section import offset_section
         return offset_section(data)
