@@ -32,6 +32,21 @@ class EntryPointTests(unittest.TestCase):
         self.assertNotIn('Traceback', result.stderr)
         return result
 
+    def test_allowance_status_and_input_scope(self):
+        file = self.work/'plan.json'
+        data = dict(kind='turning', units='mm', max_offset_mm=0, left_mm=[1, 1],
+                    rough=dict(outer=[[15, 24, 24]]), finish=dict(outer=[[13, 22, 22]]))
+        for value, code in [(0, 0), (1.2, 3)]:
+            data['max_offset_mm'] = value
+            file.write_text(json.dumps(data), encoding='utf8')
+            out = self.run_cli('allowance', file)
+            self.assertEqual(out.returncode, code, out.stderr)
+            review = json.loads(out.stdout)
+            self.assertFalse(review['released'] or review['approved'])
+            self.assertEqual(bool(review['issues']), code == 3)
+        self.assertEqual(self.run_cli('allowance', file, '--source', file).returncode, 2)
+        self.assertFalse(self.home.exists())
+
     def test_rough_rejects_wrong_input_types_before_dispatch(self):
         bad = self.work/'model.pdf'
         bad.touch()
@@ -230,6 +245,8 @@ class EntryPointTests(unittest.TestCase):
         for value in examples:
             data = json.loads(value)
             name = 'review' if 'operations' in data else ('fit' if 'method' in data else 'chain')
+            if data.get('kind') == 'turning':
+                name = 'allowance'
             if 'cut_length' in data:
                 name = 'parting'
             if data.get('method') in ('undercut', 'drill_web', 'flange_exit'):
@@ -343,6 +360,11 @@ class EntryPointTests(unittest.TestCase):
                 blocked = self.run_cli(name, str(f))
                 self.assertEqual(blocked.returncode, 3)
                 self.assertEqual(json.loads(blocked.stdout)['checks']['hub']['relation'], 'straddles')
+            elif name == 'allowance':
+                self.assertEqual(result['status'], 'review_only')
+                self.assertEqual(result['end_stock_mm']['right'], ['0.8', '1.4'])
+                self.assertEqual(result['shoulders'][0]['axial_mm'], ['0.8', '1.4'])
+                self.assertFalse(result['unmatched_shoulders'])
             elif name == 'access':
                 self.assertEqual(result['neck_gap_lower'], '0.5')
                 self.assertEqual(result['max_center_offset'], ['3', '3'])
@@ -443,7 +465,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['review']*14 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'die_span'])
+        self.assertCountEqual(covered, ['allowance'] + ['review']*14 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

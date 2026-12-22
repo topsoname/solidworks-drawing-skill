@@ -92,6 +92,9 @@ def execute(argv=None):
                        ('fit', '核对正弦规高差、尺寸抽样、单个公差带、孔轴配合、冲裁刃口、单环修配或按实测间隙选择垫片')):
         p = actions.add_parser(name, help=desc)
         p.add_argument('input', type=Path, metavar="FILE.json")
+    p = actions.add_parser('allowance', help='核对粗加与成品的名义回转轮廓或板厚、留孔')
+    p.add_argument('input', type=Path, metavar='PLAN.json')
+    p.add_argument('--source', type=Path, metavar='ROUGH.json', help='等厚板所需的原生只读详单')
     p = actions.add_parser('sequence', help='按来料及每序结果连续核对整条路线')
     p.add_argument('route', type=Path, metavar='ROUTE.json')
     p.add_argument('reports', type=Path, nargs='+', metavar='SCAN.json')
@@ -159,6 +162,9 @@ def execute(argv=None):
     if cmd == 'review':
         from process_route import review
         return emit(review(load(args.input, exact=True)))
+    if cmd == 'allowance':
+        from process_allowance import allowance
+        return emit(allowance(load(args.input, exact=True), load(args.source) if args.source else None))
     if cmd == 'chain':
         from process_chain import chain
         return emit(chain(load(args.input, exact=True)))
