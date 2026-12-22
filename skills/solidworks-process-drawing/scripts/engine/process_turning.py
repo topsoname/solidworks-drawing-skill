@@ -164,7 +164,8 @@ class Bar:
             require(not any(c['source'] == name for c in self.chamfers.values()),
                     '已有倒角的轴段改径需另核剩余轮廓')
             source = name
-        change.update(_allowance(pair(self.diameters[source]), step['diameter'], step, False))
+        change['input_diameter'] = pair(self.diameters[source])
+        change.update(_allowance(change['input_diameter'], step['diameter'], step, False))
         self.diameters[name] = bounds(step['diameter'], True)
         self.offsets[name][term] = number(step['max_offset'])
         return change
@@ -188,7 +189,8 @@ class Bar:
         else:
             fields(step, common, ('allowance',))
             require(name == self.bore, '本工步需要已有同名通孔')
-            change.update(_allowance(pair(self.inside), step['diameter'], step, True))
+            change['input_diameter'] = pair(self.inside)
+            change.update(_allowance(change['input_diameter'], step['diameter'], step, True))
         self.inside = bounds(step['diameter'], True)
         self.bore_offset += offset
         return change

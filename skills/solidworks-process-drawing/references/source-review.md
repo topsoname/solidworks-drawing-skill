@@ -66,4 +66,6 @@
 
 [广东工业大学零件图尺寸标注课件](https://courses.gdut.edu.cn/pluginfile.php/671542/mod_resource/content/0/9-3%E9%9B%B6%E4%BB%B6%E5%9B%BE%E7%9A%84%E5%B0%BA%E5%AF%B8%E6%A0%87%E6%B3%A8.pdf#page=13)以封闭尺寸链和阶梯轴加工顺序说明标注依据。逐步核对端面、轴肩和槽壁，区分直接控制的台阶位置、扣除槽宽与倒角后的直段、由其他尺寸导出的参考值。调头装夹时保留实际起算面。课件的工步示意无法确定具体粗加工余量或检验起点。
 
+[Treviso 阶梯轴分刀](https://www.albertobarbisan.it/didattica/esercizio%20di%20tornitura.pdf#page=3)和[车铣考试原解](https://www.albertobarbisan.it/didattica/risoluzione%20compito%20tornio%20e%20fresa.pdf#page=3)按直径给精车余量、按半径给切深。先沿要加工的那一段查前刀所留直径，再核各组刀数和末刀余量。原解的算式、附图和题意可能不一致，逐段回算后再作判断。原例机床档位、经验系数和功率估计不用于工艺放行。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

@@ -310,7 +310,7 @@ class EntryPointTests(unittest.TestCase):
                 name = 'parting'
             if data.get('method') in ('undercut', 'drill_web', 'flange_exit', 'radial_blind', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief'):
                 name = 'access'
-            if 'indirect' in data or data.get('method') in ('hole_spacing', 'cylinder', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions'):
+            if 'indirect' in data or data.get('method') in ('hole_spacing', 'cylinder', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes'):
                 name = 'recheck'
             covered.append(data.get('method', name))
             f = self.work/'工序 01.json'
@@ -754,6 +754,18 @@ class EntryPointTests(unittest.TestCase):
                 report = json.loads(blocked.stdout)
                 self.assertEqual(report['finding'], 'outside_target')
                 self.assertEqual(report['overall']['finding'], 'within_target')
+            elif name == 'recheck' and data.get('method') == 'bar_passes':
+                self.assertEqual(result['before_mm'], ['31', '31'])
+                self.assertEqual(result['after_mm'], ['25', '25'])
+                self.assertEqual(result['pass_count'], 5)
+                data['groups'][1]['radial_mm'] = [.4, .4]
+                f.write_text(json.dumps(data), encoding='utf8')
+                held = self.run_cli(name, str(f))
+                self.assertEqual(held.returncode, 3, held.stderr)
+                report = json.loads(held.stdout)
+                self.assertEqual(report['issues'], ['overcut'])
+                self.assertEqual(report['unresolved'], [2])
+                self.assertEqual(report['after_mm'], ['24.6', '24.6'])
             elif name == 'recheck' and data.get('method') == 'bar_dimensions':
                 self.assertEqual(result['missing'], [])
                 self.assertEqual(result['items'][2]['derived_mm'], ['18.92', '19.08'])
@@ -941,7 +953,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*20 + ['review']*16 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*20 + ['review']*16 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

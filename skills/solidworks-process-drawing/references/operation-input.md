@@ -5,7 +5,7 @@
 按任务查找输入示例
 
 - [从成品准备粗加图](#从成品准备粗加图) · [工序与工步](#工序与工步) · [对照分卡核实加工后的状态](#对照分卡核实加工后的状态) · [同名面在各工步的状态](#同名面在各工步的状态) · [本序轴向尺寸与参考尺寸](#本序轴向尺寸与参考尺寸) · [插槽后再磨内孔](#插槽后再磨内孔)
-- [从名义轮廓检查余量](#从名义轮廓检查余量) · [逐道核对径向余量并反推直径](#逐道核对径向余量并反推直径) · [轴肩根部的留量](#轴肩根部的留量) · [翻面与重切同一面](#翻面与重切同一面) · [可选的工序检查](#可选的工序检查)
+- [从名义轮廓检查余量](#从名义轮廓检查余量) · [逐道核对径向余量并反推直径](#逐道核对径向余量并反推直径) · [本工步径向分刀](#本工步径向分刀) · [轴肩根部的留量](#轴肩根部的留量) · [翻面与重切同一面](#翻面与重切同一面) · [可选的工序检查](#可选的工序检查)
 - [刀具通过与避让](#刀具通过与避让) · [直壁留量与刀心轨迹](#直壁留量与刀心轨迹) · [装夹方向和投影](#装夹方向和投影) · [本序加工边](#本序加工边) · [指定方向的定位误差](#指定方向的定位误差)
 - [极值法](#极值法) · [多项要求共用一个设定量](#多项要求共用一个设定量) · [阶梯剖中的孔、槽与腔底](#阶梯剖中的孔槽与腔底) · [间接测量与单件复核](#间接测量与单件复核) · [孔轴直径配合](#孔轴直径配合) · [命令与边界](#命令与边界)
 
@@ -979,6 +979,40 @@ process.cmd stage route.json P stock.json finish.json --same-frame --intermediat
 process.cmd sequence route.json stock.json finish.json --same-frame --intermediate P drilled.json --intermediate P enlarged.json --intermediate P bored.json
 process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame --intermediate drilled.json --intermediate enlarged.json --intermediate bored.json
 ```
+
+### 本工步径向分刀
+
+用 `process.cmd recheck FILE.json` 的 `bar_passes` 核对同一轴段、同一装夹轴线上的一组进刀。按真实工艺卡另录 `groups`。先核对工序、从 1 起算的工步和要素三者。只查阶梯轴的 `turn_step`、`turn` 及轴套已有通孔的 `bore`。不要用成品直径倒填分刀记录。
+
+```json
+{
+  "method":"bar_passes","basis":"示例 T 分刀记录","operation":"T","step":2,"feature":"end",
+  "route":{
+    "units":"mm",
+    "stock":{"s":{"kind":"bar","axis":"X","xy":[0,0],"ends":["L","R"],
+                  "length":[75,75],"diameter":[38,38]}},
+    "operations":[{
+      "id":"T","locate":["L"],"clamp":["s"],"inspect_from":["R"],
+      "steps":[
+        {"method":"turn_step","feature":"body","source":"s","end":"R","shoulder":"A",
+         "from":"R","size":[40,40],"diameter":[31,31],"max_offset":0},
+        {"method":"turn_step","feature":"end","source":"body","end":"R","shoulder":"B",
+         "from":"R","size":[22,22],"diameter":[25,25],"max_offset":0}
+      ]
+    }]
+  },
+  "groups":[
+    {"count":4,"diameter_change_mm":[1.4,1.4],"after_limits_mm":[25.4,25.4]},
+    {"count":1,"radial_mm":[0.2,0.2],"pass_limits_mm":[0.18,0.22]}
+  ]
+}
+```
+
+- 第二步加工的区段已由第一步车至直径 31。前四刀每刀直径减小 1.4，最后一刀单边去 0.2，合计单边去 3。若误将末刀写成单边 0.4，结束直径只有 24.6，会提示 `overcut`。镗孔按内径增大核算。
+- 每组给正整数刀数 `count`。每刀任选一种口径，给正的上下限。`radial_mm` 指按上刀实际直径折算的单边增量，`diameter_change_mm` 指直径变化绝对值。`to_diameter_mm` 表示直接加工到给定直径，只能写一刀。一次给多刀时每刀均受同一范围约束。
+- 同一工步内保持同轴，前一轴线相对本工步的偏移上界 `max_offset` 只在第一刀计入。若中途重装、移动轴线或改变加工长度，须分开核实。增量式加工不重复计入来料直径公差。直接控制直径时以前后独立极限核实去量。
+- 可用 `pass_limits_mm` 核对本组每刀的实际单边切除范围，`after_limits_mm` 核对本组完成后的允许直径。与实测范围的区别须先核实。全程保留计算结果，不按允许值截断。即使末径合适，任何一刀不能保证有正去量都须复核。`unresolved` 给出异常组号，末径可能过切或留料过多分别列在 `issues`。
+- 仅适用于给定轴段全长、全周的理想圆柱。这里只核分刀记录和工步直径的几何关系，不证明实际走刀、装夹、机床能力、转速和进退刀路径合适，也不会据此修改工艺卡或粗加图。
 
 ### 本序轴向尺寸与参考尺寸
 
