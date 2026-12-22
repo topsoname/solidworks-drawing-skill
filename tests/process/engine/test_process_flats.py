@@ -19,6 +19,108 @@ def limited(n, **patch):
     return sample(coverage=dict(centered_length_mm=n), **patch)
 
 
+def rectangle(**patch):
+    spec = sample(sides=4, ideal_diameter_mm=[25, 25.5], max_offset_mm=.25,
+                  radial_reserve_mm=.15, diameter_step_mm=.5,
+                  across_mm={'X': [15.9, 16], 'Y': [19.9, 20]},
+                  coverage=dict(corner_radius_mm=[2, 2.1],
+                                center_mm={'X': [0, 0], 'Y': [0, 0]}))
+    spec.update(patch)
+    return spec
+
+
+class RectangleCoverageTests(TestCase):
+    def test_true_radius_can_fit_without_covering_sharp_corners(self):
+        spec = rectangle()
+        original = deepcopy(spec)
+        r = allowance(spec)
+        self.assertEqual(spec, original)
+        self.assertFalse(r['sharp_covered'])
+        self.assertEqual(r['scope'], 'rectangular_section_only')
+        self.assertEqual(r['status'], 'review_only')
+        self.assertFalse(r['approved'] or r['applied'] or r['released'])
+        self.assertEqual(r['least_radial_stock_mm'], ['0.25']*2)
+        self.assertEqual(r['required_lower_mm'], ['24.8']*2)
+        self.assertEqual(r['on_grid_mm'], '25')
+        spec['coverage']['corner_radius_mm'] = [0, 0]
+        r = allowance(spec)
+        self.assertEqual(r['issues'], [dict(kind='insufficient_coverage')])
+        self.assertEqual(r['on_grid_mm'], '26.5')
+
+    def test_minimum_radius_and_maximum_width_govern(self):
+        spec = rectangle(ideal_diameter_mm=[24.8, 27])
+        self.assertEqual(allowance(spec)['least_radial_stock_mm'], ['0.15']*2)
+        self.assertEqual(allowance(spec)['status'], 'review_only')
+        spec['coverage']['corner_radius_mm'][0] = '1.999999999999999999'
+        self.assertEqual(allowance(spec)['status'], 'hold')
+        spec['coverage']['corner_radius_mm'] = [2, 2.1]
+        spec['across_mm']['Y'][1] = '20.000000000000000001'
+        self.assertEqual(allowance(spec)['status'], 'hold')
+
+    def test_known_center_and_remaining_uncertainty(self):
+        for x, y in (([-3, 1], [1, 4]), ([0, 3], [-4, -1])):
+            spec = rectangle(ideal_diameter_mm=[34.8, 35])
+            spec['coverage']['center_mm'] = {'X': x, 'Y': y}
+            result = allowance(spec)
+            self.assertEqual(result['required_lower_mm'], ['34.8']*2)
+            self.assertEqual(result['on_grid_mm'], '35')
+            self.assertEqual(result['status'], 'review_only')
+            spec['max_offset_mm'] = .251
+            self.assertEqual(allowance(spec)['status'], 'hold')
+
+    def test_full_footprint_agrees_with_sharp_square(self):
+        for limit in (12, 22, 23, 28):
+            spec = rectangle(ideal_diameter_mm=[limit, 31], across_mm=dict(X=[12, 15], Y=[12, 15]))
+            spec['coverage']['corner_radius_mm'] = [0, 0]
+            rect = allowance(spec)
+            square = allowance(dict(spec, coverage='sharp', across_mm=[12, 15]))
+            for key in ('sharp_covered', 'required_lower_mm', 'on_grid_mm', 'status', 'issues'):
+                self.assertEqual(rect[key], square[key])
+
+    def test_capsule_and_disk_at_limiting_radius(self):
+        spec = rectangle(across_mm=dict(X=[8, 8], Y=[10, 10]), max_offset_mm=0, radial_reserve_mm=0)
+        spec['coverage']['corner_radius_mm'] = [4, 4]
+        del spec['ideal_diameter_mm'], spec['diameter_step_mm']
+        spec['radius_bounds_mm'] = [5, 5.2]
+        r = allowance(spec)
+        self.assertEqual(r['required_lower_mm'], ['10']*2)
+        self.assertIsNone(r['on_grid_mm'])
+        self.assertEqual(r['least_radial_stock_mm'], ['0']*2)
+        spec['across_mm']['Y'] = [8, 8]
+        self.assertEqual(allowance(spec)['required_lower_mm'], ['8']*2)
+
+    def test_near_irrational_limit_decided_before_display_rounding(self):
+        spec = rectangle(across_mm=dict(X=[1, 1], Y=[1, 1]), max_offset_mm=0,
+                         radial_reserve_mm=0, diameter_step_mm='1e-18')
+        spec['coverage']['corner_radius_mm'] = [0, 0]
+        floor, upper = '1.414213562373095048', '1.414213562373095049'
+        spec['ideal_diameter_mm'] = [floor, 2]
+        self.assertEqual(allowance(spec)['status'], 'hold')
+        spec['ideal_diameter_mm'] = [upper, 2]
+        result = allowance(spec)
+        self.assertEqual(result['status'], 'review_only')
+        self.assertEqual(result['on_grid_mm'], upper)
+
+    def test_no_material_after_offset_even_if_squared_difference_is_large(self):
+        result = allowance(rectangle(max_offset_mm=80))
+        self.assertEqual(result['available_diameter_mm'], '0')
+        self.assertEqual(result['status'], 'hold')
+        self.assertEqual(result['least_radial_stock_mm'], ['-79.5']*2)
+
+    def test_unsupported_geometry_and_missing_center(self):
+        for patch in (dict(sides=6), dict(coverage='sharp'), dict(across_mm=dict(X=[2, 3])),
+                      dict(coverage=dict(corner_radius_mm=[1, 2])),
+                      dict(across_mm=dict(X=[-2, 3], Y=[6, 7]))):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                allowance(rectangle(**patch))
+        for key, bad in (('corner_radius_mm', [0, 8]), ('corner_radius_mm', [-1, 0]),
+                         ('center_mm', dict(X=[0, 0])), ('centered_length_mm', 1)):
+            spec = rectangle()
+            spec['coverage'][key] = bad
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                allowance(spec)
+
+
 class FlatCoverageTests(TestCase):
     def test_sharp_enclosure_and_grid(self):
         data = sample()
