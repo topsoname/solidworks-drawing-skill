@@ -70,4 +70,6 @@
 
 [机械结构工艺性对照图](https://fztr.file.gkfz.net/pdf/f6576e3489420d8cce021d48ab125f0d.pdf#page=43)与[盲键槽加工说明](https://cncbroachtools.com/what-kind-of-relief-is-required-when-broaching-a-blind-hole/)分别展示槽端让位结构与切削端完全退出的要求。圆形让位空间要容得下键槽底两个外角，按实际宽度、轴线到槽底的距离、终点范围和圆角核算。[插削刀具说明](https://www.saratools.com/supplyImagesHeiler/DOCUS/ENG/KS-1046.pdf)另提示回程避让。不同刀具的经验间隙不可互相套用。课件中的改形建议需单独确认设计许可。
 
+[紧固件连接课件](https://courses.gdut.edu.cn/pluginfile.php/671535/mod_resource/content/0/7%E6%A0%87%E5%87%86%E4%BB%B6%E4%B8%8E%E5%B8%B8%E7%94%A8%E4%BB%B6-%E7%AC%AC2%E8%8A%82%E7%B4%A7%E5%9B%BA%E4%BB%B6.pdf#page=32)与[阀门安装长度实例](https://www.brandonivalves.com/docs/2021/img_87d413acae.pdf#page=12)涉及的尺寸起点不同。按实际承压面、垫圈及螺钉长度定义复算伸入量，另核两侧完整牙及[装入前所需空间](https://oss0-cdn.changxianggu.com/book/chapter/5_9787111562641.pdf#page=12)。不能从图示比例确定任何一件的旋入深度。课件第 35 页的 [GB/T 5796.3—2005](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D77C5FD3A7E05397BE0A0AB82A) 对应梯形螺纹基本尺寸。核六角头螺栓时另查[相关标准](https://std.samr.gov.cn/gb/search/gbDetailedCNF?id=42BA7D06A32DE936E06397BE0A0ACDC9)与本件指定版次。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。
