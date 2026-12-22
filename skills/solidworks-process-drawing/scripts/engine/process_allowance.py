@@ -317,6 +317,9 @@ def allowance(plan, source=None):
     if plan.get('kind') == 'plunge':
         from process_plunge import plunge
         return plunge(plan)
+    if plan.get('kind') == 'finish_window':
+        from process_finish_window import finish_window
+        return finish_window(plan)
     if plan.get('kind') == 'radial':
         from process_radial_chart import radial_chart
         return radial_chart(plan)
