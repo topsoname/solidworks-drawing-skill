@@ -896,6 +896,15 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(result['permitted'], ['27.9', '28.03'])
                 self.assertEqual(result['reported']['recomputed_closed'], ['28.02', '28.18'])
                 self.assertTrue(result['reported']['decision_matches'])
+                transcribed = dict(data['reported'], ranges={'before': [24.68, 24.8]},
+                                   marking=dict(nominal=28, upper=.01, lower=-.08))
+                f.write_text(json.dumps(dict(data, reported=transcribed)), encoding='utf8')
+                replay = self.run_cli(name, str(f))
+                self.assertEqual(replay.returncode, 3)
+                detail = json.loads(replay.stdout)['reported']
+                self.assertEqual(detail['changed_ranges']['before']['closed_shift'], ['0', '0.01'])
+                self.assertEqual(detail['as_printed']['closed'], ['28.02', '28.19'])
+                self.assertTrue(detail['marking']['matches'])
                 data['reported']['component'][1] = 28.04
                 f.write_text(json.dumps(data), encoding='utf8')
                 trial = self.run_cli(name, str(f))

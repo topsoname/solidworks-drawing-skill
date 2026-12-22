@@ -169,7 +169,8 @@ def chain(data, *, evaluate=spread):
 
     def finish():
         if 'reported' in data:
-            return compare(data['reported'], result, span, target, k if unknown else None, increment)
+            return compare(data['reported'], result, span, target, k if unknown else None, increment,
+                           coefficients=coefficients, ranges=ranges, independent=evaluate is spread)
         return result
 
     if unknown:

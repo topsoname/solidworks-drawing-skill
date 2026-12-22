@@ -1961,6 +1961,10 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 - `lower_margin` 等于复算下限减目标下限，`upper_margin` 等于目标上限减复算上限。负值表示该端超出。即使 `budget` 为正，仍需核对公差带的位置。
 - 可在 `reported` 中给出资料出处 `basis`、原载封闭环极限 `closed` 和原结论 `meets_target`。正算在 `ranges` 提供组成环，反算在 `reported.component` 给出资料中的待求环区间。端点保持原单位和符号。对缺少极限的数据不作结论。
 - 上例的原载范围比允许范围窄，代回后的 `reported.recomputed_closed` 为 28.02～28.18 mm。若把 `component` 的上限改为 28.04 mm，实际封闭环上限为 28.21 mm，超出 0.01 mm。程序保留原数值，另列 `closed_matches` 及 `decision_matches`。物理范围、原载结论或步距不符都会暂停，`calculated_feasible` 保留原链自身的可行性。
+- 原始要求始终放在顶层。独立链可另在 `reported.ranges` 逐项转录计算书实际代入的已知环。只录入有依据的项，没录入的沿用顶层值。目标有两套记录时在 `reported.target` 给出计算书采用的范围。程序按同一链、同一候选值另算 `as_printed`。它只解释资料为何得到该结果，无权放宽原要求。仅给出部分资料时，`givens_match` 只覆盖已录入项。共用槽底等有关联约束的路线不能用独立范围替代关联量。
+- `changed_ranges` 分列每个不一致的已知环。`closed_shift` 顺序为封闭环下限变化量、上限变化量，均按资料值减原值计算。负系数交换作用端点。数值即使互相抵消，输入不一致仍须复核。`changed_target` 另列目标变化。
+- 用 `reported.marking` 录入图面标注，`nominal` 为基本尺寸，`upper` 和 `lower` 为原位置上的带符号偏差，单位均为 mm。反算与 `component` 对照，正算与所报 `closed` 对照，未报封闭环时直接与正算结果比较。下偏差大于上偏差时保留原顺序并暂停。其余按标注换算极限，反算时还将它代回原链，另列 `marking.recomputed_closed`。
+- 沿用上例，若计算书把 `before` 抄成 24.68～24.8，可填 `"ranges":{"before":[24.68,24.8]}` 到 `reported` 内。封闭环下限不变，上限抬高 0.01 mm。若原图另标 `"marking":{"nominal":28,"upper":0.01,"lower":-0.08}`，其极限与候选范围相符。两项分别核实。
 - 在工序 `chains` 中也可核对资料。用 `bind` 指向实际工序前后的孔、轴、键槽等。图与文字有冲突时分别核算，查清生效依据前不合并为加工要求。不得依据单个模型或单件读数推断整批公差。
 
 ### 多项要求共用一个设定量
