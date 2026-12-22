@@ -47,6 +47,25 @@ class EntryPointTests(unittest.TestCase):
         self.assertEqual(self.run_cli('allowance', file, '--source', file).returncode, 2)
         self.assertFalse(self.home.exists())
 
+    def test_radial_diameter_plan_is_review_only(self):
+        path = self.work/'radial.json'
+        p = dict(kind='radial', units='mm', surface='inner', diameter_step_mm=.1,
+                 stages=[dict(name='before', diameter_tolerance_mm=.15),
+                         dict(name='after', ideal_diameter_mm=[24.01, 24.05],
+                              max_offset_mm=.03, stock_mm=[.35, .6])])
+        for limits, code in [([.35, .6], 0), ([.35, .4], 3), ([.4, .35], 2)]:
+            p['stages'][1]['stock_mm'] = limits
+            path.write_text(json.dumps(p), encoding='utf8')
+            result = self.run_cli('allowance', path)
+            self.assertEqual(result.returncode, code, result.stderr)
+            if code != 2:
+                data = json.loads(result.stdout)
+                self.assertFalse(data['released'] or data['approved'] or data['applied'])
+                self.assertEqual('proposals' in data, code == 0)
+                if code == 0:
+                    self.assertEqual(data['proposals'][0]['suggested_diameter_mm'], ['23.1', '23.25'])
+        self.assertFalse(self.home.exists())
+
     def test_review_stock_bore_bounds_are_diametral_or_radial(self):
         path = self.work/'tube.json'
         pilot = dict(feature='p', diameter=[8, 8], min_wall=1.985)
@@ -285,7 +304,7 @@ class EntryPointTests(unittest.TestCase):
         for value in examples:
             data = json.loads(value)
             name = 'review' if 'operations' in data else ('fit' if 'method' in data else 'chain')
-            if data.get('kind') in ('turning', 'axial', 'corner', 'vee_bore'):
+            if data.get('kind') in ('turning', 'axial', 'radial', 'corner', 'vee_bore'):
                 name = 'allowance'
             if 'cut_length' in data:
                 name = 'parting'
@@ -422,6 +441,11 @@ class EntryPointTests(unittest.TestCase):
                 blocked = self.run_cli(name, str(f))
                 self.assertEqual(blocked.returncode, 3)
                 self.assertEqual(json.loads(blocked.stdout)['checks']['hub']['relation'], 'straddles')
+            elif name == 'allowance' and data['kind'] == 'radial':
+                self.assertEqual(result['overall']['radial_stock_mm'], ['2.005', '2.275'])
+                self.assertEqual(result['proposals'][0]['allowed_lower_mm'], ['32.1', '32.3'])
+                self.assertEqual(result['proposals'][1]['suggested_diameter_mm'], ['30.5', '30.62'])
+                self.assertFalse(result['applied'])
             elif name == 'allowance' and data['kind'] == 'vee_bore':
                 self.assertEqual(result['common_window']['permitted_mm'], ['40.06', '40.14'])
                 self.assertEqual(result['grid_window']['permitted_mm'], ['40.1']*2)
@@ -565,7 +589,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*5 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*6 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

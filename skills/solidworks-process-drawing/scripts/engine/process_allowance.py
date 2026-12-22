@@ -270,6 +270,9 @@ def allowance(plan, source=None):
     if plan.get('kind') == 'corner':
         from process_corner import corner
         return corner(plan)
+    if plan.get('kind') == 'radial':
+        from process_radial_chart import radial_chart
+        return radial_chart(plan)
     if plan.get('kind') == 'axial':
         from process_station_chart import axial_chart
         return axial_chart(plan)

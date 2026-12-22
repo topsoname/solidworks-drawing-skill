@@ -6,6 +6,7 @@ from process_chain import bounds, chain, fields, fmt, identifier, number, pair, 
 from process_coating import after_grind, apply_layer
 from process_indexing import stations
 from process_point import clearance
+from process_radial_chart import radial_stock
 from process_reference import trace as trace_references
 from process_shaft import cut_slot, update_shaft_slots
 from process_fixture import restraint, round_diamond, vector
@@ -122,13 +123,10 @@ def _depths(state, planes):
 
 
 def _allowance(old, new, item, inside):
-    lo, hi = bounds(old, True)
-    x, y = bounds(new, True)
-    if not inside:
-        lo, hi, x, y = x, y, lo, hi
+    before, after = bounds(old, True), bounds(new, True)
     eccentricity = number(item['max_offset'])
     require(eccentricity >= 0, '最大径向偏移应非负')
-    minimum, maximum = (x - hi) / 2 - eccentricity, (y - lo) / 2 + eccentricity
+    minimum, maximum = radial_stock(before, after, eccentricity, inside)
     require(minimum > 0, f'不能保证单边有余量，最小值 {fmt(minimum)} mm')
     if 'allowance' in item:
         a, b = bounds(item['allowance'])
