@@ -228,3 +228,109 @@ class ScheduleTests(TestCase):
         with self.assertRaises(ValueError):
             allowance(plan('inner', dict(name='drill', unknown_limits=True),
                            output('ream', 25, nominal_mm=25, **band('H8'))))
+
+
+def direct_plan(surface, before, after, offset=0):
+    data = plan(surface, dict(name='A', nominal_mm=48, deviations_mm=before),
+                dict(name='B', nominal_mm=48, deviations_mm=after, max_offset_mm=offset))
+    data['input_mode'] = 'diameters'
+    return data
+
+
+class CardDiameterTests(TestCase):
+    def test_equal_basic_diameters_are_not_a_cut_specification(self):
+        d = direct_plan('outer', [-.062, 0], [-.016, 0])
+        before = deepcopy(d)
+        result = allowance(d)
+        self.assertEqual(d, before)
+        self.assertEqual(result['status'], 'hold')
+        self.assertEqual(result['cuts'][0]['cleanup'], dict(
+            state='some_inputs_fail', best_mm='0.008', worst_input_best_target_mm='-0.023', worst_mm='-0.031'))
+        self.assertEqual(result['issues'], [dict(kind='no_positive_stock', after='B', lower_mm='-0.031')])
+        self.assertEqual(result['stages'][1]['nominal_diameter_allowance_mm'], '0')
+        self.assertNotIn('planned_diameter_allowance_mm', result['stages'][1])
+        self.assertNotIn('allowance_adjustment_mm', result['stages'][1])
+
+    def test_symmetric_cases_include_contact_at_each_boundary(self):
+        for inside in (True, False):
+            def flip(v):
+                return [-v[1], -v[0]] if inside else v
+            for low, high, offset, state in [
+                    (-.01, 0, 0, 'no_pair'), (-.01, .01, 0, 'some_inputs_fail'),
+                    (.01, .02, .005, 'some_inputs_fail'), (.01, .03, .00499, 'target_dependent'),
+                    (.03, .04, .005, 'target_dependent'), (.03, .04, .004999, 'all_pairs')]:
+                p = direct_plan('inner' if inside else 'outer', flip([low, high]), flip([0, .02]), offset)
+                with self.subTest(surface=p['surface'], low=low, state=state):
+                    r = allowance(p)
+                    cut = r['cuts'][0]
+                    self.assertEqual(cut['cleanup']['state'], state)
+                    self.assertEqual(cut['cleanup']['worst_mm'], cut['radial_stock_mm'][0])
+                    self.assertEqual(r['status'] == 'review_only', state == 'all_pairs')
+
+    def test_reversed_card_is_measurable_without_inventing_a_planned_cut(self):
+        d = direct_plan('outer', [0, .02], [0, .03])
+        d['stages'][1].update(nominal_mm=49, reported=dict(
+            basis='card', removal=dict(measure='radial', nominal_mm=.5)))
+        r = allowance(d)
+        self.assertEqual(r['stages'][1]['nominal_diameter_allowance_mm'], '-1')
+        self.assertEqual(r['cuts'][0]['cleanup']['state'], 'no_pair')
+        self.assertEqual(r['cuts'][0]['cleanup']['best_mm'], '-0.49')
+        self.assertEqual([x['kind'] for x in r['issues']], ['no_positive_stock', 'reported_removal'])
+
+    def test_positive_cleanup_does_not_excuse_insufficient_grinding_stock(self):
+        d = direct_plan('inner', [-.3, -.2], [0, .015], .02)
+        d['stages'][1]['stock_mm'] = [.081, .18]
+        r = allowance(d)
+        self.assertEqual(r['cuts'][0]['cleanup']['state'], 'all_pairs')
+        self.assertEqual(r['cuts'][0]['radial_stock_mm'], ['0.08', '0.1775'])
+        self.assertEqual(r['status'], 'hold')
+        self.assertEqual(r['issues'][0]['kind'], 'insufficient_stock')
+
+    def test_unknown_limits_block_local_pairs_but_leave_other_checks_intact(self):
+        d = direct_plan('outer', [.22, .24], [-.05, 0], .01)
+        d['stages'][1:1] = [dict(name='X', nominal_mm=48.2, unknown_limits=True, max_offset_mm=.03),
+                            dict(name='Y', nominal_mm=48.1, max_offset_mm=.02, deviations_mm=[0, .07])]
+        r = allowance(d)
+        self.assertEqual(r['status'], 'hold')
+        self.assertEqual([c['after'] for c in r['cuts']], ['B'])
+        self.assertEqual(r['cuts'][0]['cleanup']['worst_mm'], '0.04')
+        self.assertEqual(r['stages'][0]['to_final']['radial_stock_mm'], ['0.05', '0.205'])
+
+    def test_direct_and_back_calculated_schedules_give_the_same_limits(self):
+        d = shaft()
+        r = allowance(d)
+        d['input_mode'] = 'diameters'
+        for row, target in zip(d['stages'], r['stages']):
+            row.pop('selected_nominal_mm', None)
+            row.pop('diameter_allowance_mm', None)
+            row['nominal_mm'] = target['nominal_mm']
+        t = allowance(d)
+        self.assertEqual(t['cuts'], r['cuts'])
+        self.assertEqual(t['issues'], r['issues'])
+        self.assertEqual(t['stages'][0]['to_final'], r['stages'][0]['to_final'])
+
+    def test_direct_card_cannot_overrule_a_failed_cut_before_a_keyseat_transfer(self):
+        d = direct_plan('inner', [0, .02], [0, .01])
+        d['keyseat'] = dict(feature='K', section='center', cut_after='A', floor_preserved=True,
+                            width_mm=[8, 8.01], control=dict(measure='across_bore', limits_mm=[51, 51.2]),
+                            target=dict(measure='across_bore', limits_mm=[51, 51.3]))
+        r = allowance(d)
+        self.assertEqual(r['keyseat']['unconfirmed_cut'], ['B'])
+        self.assertNotIn('dimensional_window_mm', r['keyseat'])
+
+    def test_reject_mixed_modes_and_invalid_direct_rows(self):
+        for extra in [dict(input_mode='auto'), dict(input_mode=True), dict(input_mode='allowances')]:
+            d = direct_plan('inner', [-.12, -.09], [0, .03])
+            d.update(extra)
+            with self.assertRaises(ValueError):
+                allowance(d)
+        for idx, key, v in [(0, 'selected_nominal_mm', 49), (1, 'radial_allowance_mm', .1),
+                            (1, 'diameter_allowance_mm', .2), (1, 'max_offset_mm', -.1),
+                            (0, 'nominal_mm', 0), (0, 'nominal_mm', None), (1, 'max_offset_mm', None)]:
+            d = direct_plan('inner', [-.12, -.09], [0, .03])
+            if v is None:
+                del d['stages'][idx][key]
+            else:
+                d['stages'][idx][key] = v
+            with self.subTest(idx=idx, key=key), self.assertRaises(ValueError):
+                allowance(d)

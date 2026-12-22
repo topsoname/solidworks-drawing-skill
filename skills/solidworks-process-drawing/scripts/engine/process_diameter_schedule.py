@@ -87,19 +87,21 @@ def _reported_removal(ref, stage, cut, issues):
                                field=field, reported=value, calculated=values[field]))
 
 
-def _prepare(rows):
+def _prepare(rows, direct):
     require(isinstance(rows, list) and len(rows) >= 2, '至少需要两个连续直径状态')
     names = set()
     changes, offsets = [Fraction(0)], [Fraction(0)]
     for i, row in enumerate(rows):
         options = ['deviations_mm', 'table', 'grade', 'unknown_limits', 'reported']
         required = ['name']
-        if i == len(rows)-1:
+        if direct or i == len(rows)-1:
             required.append('nominal_mm')
         if i:
             required.append('max_offset_mm')
-            options.extend(('diameter_allowance_mm', 'radial_allowance_mm', 'stock_mm', 'setting'))
-        else:
+            options.extend(('stock_mm', 'setting'))
+            if not direct:
+                options.extend(('diameter_allowance_mm', 'radial_allowance_mm'))
+        elif not direct:
             options.append('selected_nominal_mm')
         fields(row, required, options)
         name = identifier(row['name'])
@@ -107,17 +109,42 @@ def _prepare(rows):
         names.add(name)
         if not i:
             continue
+        offset = number(row['max_offset_mm'])
+        require(offset >= 0, f'{name} 轴线偏移上界不得为负')
+        if 'stock_mm' in row:
+            bounds(row['stock_mm'], True)
+        offsets.append(offset)
+        if direct:
+            continue
         require(('diameter_allowance_mm' in row) != ('radial_allowance_mm' in row),
                 f'{name} 须区分名义直径余量或单边余量，只给一项')
         amount = (number(row['diameter_allowance_mm']) if 'diameter_allowance_mm' in row
                   else 2*number(row['radial_allowance_mm']))
-        offset = number(row['max_offset_mm'])
-        require(amount > 0 and offset >= 0, f'{name} 名义余量须大于零，轴线偏移上界不得为负')
-        if 'stock_mm' in row:
-            bounds(row['stock_mm'], True)
+        require(amount > 0, f'{name} 名义余量须大于零')
         changes.append(amount)
-        offsets.append(offset)
     return changes, offsets
+
+
+def _cleanup(before, after, offset, inside):
+    """Most favorable target for a full cut. Zero stock is tangency, not cleanup."""
+    if inside:
+        best = (after[1]-before[0])/2
+        adaptive = (after[1]-before[1])/2-offset
+        worst = (after[0]-before[1])/2-offset
+    else:
+        best = (before[1]-after[0])/2
+        adaptive = (before[0]-after[0])/2-offset
+        worst = (before[0]-after[1])/2-offset
+    if best <= 0:
+        state = 'no_pair'
+    elif adaptive <= 0:
+        state = 'some_inputs_fail'
+    elif worst <= 0:
+        state = 'target_dependent'
+    else:
+        state = 'all_pairs'
+    return dict(state=state, best_mm=fmt(best), worst_input_best_target_mm=fmt(adaptive),
+                worst_mm=fmt(worst))
 
 
 def _check_cuts(rows, sizes, surface, issues):
@@ -146,24 +173,30 @@ def _check_cuts(rows, sizes, surface, issues):
 
 
 def diameter_schedule(data):
-    fields(data, ('kind', 'units', 'basis', 'surface', 'stages'), ('keyseat',))
+    fields(data, ('kind', 'units', 'basis', 'surface', 'stages'), ('keyseat', 'input_mode'))
     require(data['kind'] == 'diameter_schedule' and data['units'] == 'mm', '工序直径使用 mm')
     surface, rows = data['surface'], data['stages']
     require(surface in ('inner', 'outer'), '须指定内孔或外圆')
     basis = identifier(data['basis'])
     inside = surface == 'inner'
     sign = -1 if inside else 1
-    changes, offsets = _prepare(rows)
+    mode = data.get('input_mode', 'allowances')
+    require(mode in ('diameters', 'allowances'), '按各道基本直径核对，或按名义余量倒推')
+    direct = mode == 'diameters'
+    changes, offsets = _prepare(rows, direct)
     n = len(rows)
-    nominal = [None]*n
-    nominal[-1] = number(rows[-1]['nominal_mm'])
-    for i in range(n-1, 0, -1):
-        nominal[i-1] = nominal[i]+sign*changes[i]
-    require(min(nominal) > 0, '理论基本尺寸应为正，实心钻孔从首个已有孔开始核对')
-    theoretical = nominal[0]
-    if 'selected_nominal_mm' in rows[0]:
-        nominal[0] = number(rows[0]['selected_nominal_mm'])
-        require(nominal[0] > 0, '所选来料直径须为正')
+    if direct:
+        nominal = [number(row['nominal_mm']) for row in rows]
+    else:
+        nominal = [None]*n
+        nominal[-1] = number(rows[-1]['nominal_mm'])
+        for i in range(n-1, 0, -1):
+            nominal[i-1] = nominal[i]+sign*changes[i]
+        if 'selected_nominal_mm' in rows[0]:
+            theoretical = nominal[0]
+            require(theoretical > 0, '倒推的来料直径须为正')
+            nominal[0] = number(rows[0]['selected_nominal_mm'])
+    require(min(nominal) > 0, '基本尺寸应为正，实心钻孔从首个已有孔开始核对')
     stages, sizes, issues = [], [], []
     for i, row in enumerate(rows):
         detail, size = _dimension(row, nominal[i], inside, issues)
@@ -182,17 +215,21 @@ def diameter_schedule(data):
         sizes.append(size)
         if i:
             actual = sign*(nominal[i-1]-nominal[i])
-            detail.update(planned_diameter_allowance_mm=fmt(changes[i]),
-                          nominal_diameter_allowance_mm=fmt(actual),
-                          nominal_radial_allowance_mm=fmt(actual/2),
-                          allowance_adjustment_mm=fmt(actual-changes[i]))
-            if actual <= 0:
-                issues.append(dict(kind='nonpositive_nominal_allowance', after=row['name']))
+            detail.update(nominal_diameter_allowance_mm=fmt(actual),
+                          nominal_radial_allowance_mm=fmt(actual/2))
+            if not direct:
+                detail.update(planned_diameter_allowance_mm=fmt(changes[i]),
+                              allowance_adjustment_mm=fmt(actual-changes[i]))
+                if actual <= 0:
+                    issues.append(dict(kind='nonpositive_nominal_allowance', after=row['name']))
         elif 'selected_nominal_mm' in row:
             detail['theoretical_nominal_mm'] = fmt(theoretical)
     cuts = _check_cuts(rows, sizes, surface, issues)
     by_name = {cut['after']: cut for cut in cuts}
-    for row, detail in zip(rows, stages):
+    for i, (row, detail) in enumerate(zip(rows, stages)):
+        if detail['name'] in by_name:
+            cut = by_name[detail['name']]
+            cut['cleanup'] = _cleanup(sizes[i-1], sizes[i], offsets[i], inside)
         ref = row.get('reported', {})
         if 'removal' in ref:
             _reported_removal(ref['removal'], detail, by_name.get(detail['name']), issues)
@@ -206,7 +243,7 @@ def diameter_schedule(data):
             _, total = removal_report(sizes[i], sizes[-1], offset, inside)
             remaining.update(total)
         stages[i]['to_final'] = remaining
-    result = dict(kind=data['kind'], units='mm', surface=surface, basis=basis,
+    result = dict(kind=data['kind'], units='mm', input_mode=mode, surface=surface, basis=basis,
                   scope='ideal_cylinders_parallel_axes', stages=stages, cuts=cuts, issues=issues,
                   approved=False, released=False, applied=False)
     if 'keyseat' in data:

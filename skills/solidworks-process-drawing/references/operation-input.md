@@ -419,6 +419,29 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 8. 工艺卡另列本刀余量时，在切除它的工序行 `reported.removal` 中填明 `measure`。直径差填 `diameter`，单边切除量填 `radial`。在该口径下按原表给出名义值 `nominal_mm`、极限 `limits_mm`、变动范围宽度 `width_mm` 中至少一项。按调整后的名义值对照。偏差顺序或数值不符时保留原始记录并暂停。无法由相邻两道极限核算的项记为 `removal_pending`，不跳过中间工序借用其他刀次。
 9. 例中磨削直径差 `diameter_difference_mm` 为 0.247～0.325，宽度 `diameter_width_mm` 为 0.078。单边余量的宽度 `radial_width_mm` 为 0.059，`radial_width_parts_mm` 列出前后直径公差各一半 0.031 和 0.008，再加偏心上界的两倍 0.020。偏心会使某侧少切、另一侧多切，直径差本身不变。各步极限不能直接累加，中间直径的波动会被重复计算。
 
+### 由工序卡各道直径核对切除量
+
+卡上已给每道基本直径和公差时，在 `diameter_schedule` 顶层选 `"input_mode":"diameters"`，各行直接填 `nominal_mm`。例如同一外圆磨前、磨后都写 48，两道公差带位置不同。
+
+```json
+{
+  "kind":"diameter_schedule","units":"mm","surface":"outer","input_mode":"diameters",
+  "basis":"演算用工序卡，同一外圆，平行轴线",
+  "stages":[
+    {"name":"半精车","nominal_mm":48,"deviations_mm":[0.20,0.26]},
+    {"name":"外圆磨","nominal_mm":48,"deviations_mm":[-0.016,0],
+     "max_offset_mm":0.01,"stock_mm":[0.08,0.15]}
+  ]
+}
+```
+
+两道基本尺寸差为零，最小单边余量为 (48.20−48)/2−0.01 = 0.09 mm，最大值为 (48.26−47.984)/2+0.01 = 0.148 mm。若把前道偏差换成 −0.062 至 0，前道最小直径已低于磨后允许的最小直径。即使轴线重合也有来料无法磨到要求，先查原卡和实物。
+
+- 这种输入不填 `selected_nominal_mm`、`diameter_allowance_mm` 或 `radial_allowance_mm`。另有卡片申报量时仍按 `reported.removal` 单独对照。未指定 `input_mode` 时沿用上面的 `allowances` 倒推方式，计划切除量须为正。
+- 每刀的 `cleanup` 只检查全周是否有正余量。取最薄侧，在同轴和前后直径最有利时得 `best_mm`。取最不利来料与最大偏心，分别配最有利和最不利的后序直径，得 `worst_input_best_target_mm` 和 `worst_mm`。刚好相切也没有正余量。
+- `no_pair` 表示再有利也切不净。`some_inputs_fail` 表示有的来料与偏心组合即使自选后序直径也切不净。`target_dependent` 表示各组输入都有机会切净，但要选对后序直径。以上三种均暂停，不替工艺人员选择目标。`all_pairs` 表示任意组合都有正余量，仍须核对工艺要求的 `stock_mm`、其他尺寸和装夹条件。逐刀的有利组合未必能同时实现。
+- 热处理前后若尺寸、轴线或形状可能变化，先核实进入下一道切削时的实际范围。无相关证据时只作条件演算。滚压、镀层和其他改变材料状态的过程须另核。
+
 ### 先开键槽再改直径
 
 `diameter_schedule` 中的 `keyseat` 可选。用于同一轴段先开居中键槽，后磨外圆或加工内孔的情况。由 `feature` 和 `section` 指明键槽及同一个垂直轴线的截面。封闭键槽可选两壁平行的中间直段，不推算两端圆弧。开槽时已有的直径状态写在 `cut_after`，末行是复核状态。按该直段槽宽范围给 `width_mm`，仅在确认后续沿用同一槽底与侧壁时填 `floor_preserved: true`。
