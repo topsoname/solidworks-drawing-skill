@@ -426,8 +426,8 @@ def _operation(before, op, planes):
     require(all(obj['kind'] != 'taper' for obj in before.values()),
             '锥镗后的后续工序需另核接触和剩余锥面')
     fields(op, ('id', 'locate', 'clamp', 'inspect_from', 'steps'), ('groups', 'chains', 'restraint', 'pins', 'location_errors',
-           'setup_view', 'highlight', 'shaft_view', 'slab', 'hole_coordinates', 'ball_gauge', 'taper_gauge',
-           'surface_measurements', 'diameter_fits', 'surface_texture'))
+           'setup_view', 'highlight', 'shaft_view', 'slab', 'hole_coordinates', 'pin_offsets', 'ball_gauge',
+           'taper_gauge', 'surface_measurements', 'diameter_fits', 'surface_texture'))
     locate = _references(op['locate'], before, '装夹定位')
     clamp = _references(op['clamp'], before, '夹紧接触')
     require(isinstance(op['steps'], list) and op['steps'], '工序没有工步')
@@ -505,6 +505,10 @@ def _operation(before, op, planes):
     if 'hole_coordinates' in op:
         from process_coordinates import check as check_coordinates
         fixture['hole_coordinates'] = check_coordinates(op['hole_coordinates'], state, controls, planes)
+    if 'pin_offsets' in op:
+        from process_pin_offsets import check as check_offsets
+        fixture['pin_offsets'] = check_offsets(op['pin_offsets'], op.get('pins'), fixture,
+                                               state, controls)
     if 'slab' in op:
         from process_milling import plan
         fixture['slab'] = plan(op['slab'], changes, planes, locate, clamp)

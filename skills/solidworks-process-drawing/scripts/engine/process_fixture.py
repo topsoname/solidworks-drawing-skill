@@ -1,7 +1,7 @@
 """Nominal fixture geometry. No force, friction, stiffness or machine approval inferred."""
 from fractions import Fraction
 
-from process_chain import bounds, fields, fmt, identifier, number, pair, require
+from process_chain import bounds, fields, fmt, identifier, number, pair, require, sqrt_interval
 
 MOTIONS = ('Tx', 'Ty', 'Tz', 'Rx', 'Ry', 'Rz')
 
@@ -146,8 +146,13 @@ def _pin_fit(spec, holes, nominal_squared):
     residual = max(0, mismatch - gaps[0][0]/2)
     # At a land endpoint, x = land/2. With offset u, squared distance from the
     # hole axis increases by u*land + u**2. Use the largest pin and smallest hole.
-    require(ds[1][1]**2 + 4*residual*(residual+land) <= sizes[1][0]**2,
-            '孔距偏差可能导致削边销圆弧带干涉')
+    limit2 = sizes[1][0]**2 - 4*residual*(residual+land)
+    if ds[1][1]**2 > limit2:
+        why = (f'孔距偏差可能导致削边销圆弧带干涉，需让位 {fmt(residual)} mm，'
+               f'有效带宽 {fmt(land)} mm')
+        if limit2 > land**2:
+            why += f'，理想相切直径范围 {pair(sqrt_interval(limit2))} mm'
+        raise ValueError(why)
     variation = gaps[0][1]
     if 'max_axis_variation' in spec:
         require(variation <= number(spec['max_axis_variation']), '圆销处轴心的全变动量超出本序限值')
