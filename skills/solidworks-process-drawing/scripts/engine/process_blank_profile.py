@@ -15,7 +15,7 @@ def strip_edges(sheet, env):
     return result
 
 
-def _check_wall(wall, edge, plane, axis, thickness):
+def _check_wall(wall, edge, plane, axis, thickness, windows=False):
     kind, area, span = wall['code']
     length = edge.get('length')
     require(type(length) in (int, float) and isfinite(length) and length > EPS and
@@ -28,12 +28,21 @@ def _check_wall(wall, edge, plane, axis, thickness):
     for v in (p, q, mid) if mid else (p, q):
         require(abs(v[axis]-plane) <= EPS and all(span[j]-EPS <= v[j] <= span[j+3]+EPS for j in range(3)),
                 '轮廓边偏离板面或侧壁')
+    group = edge.get('inner_walls')
+    if 'inner_walls' in edge:
+        require(windows and not outside and kind == 4001 and 'mid' not in edge
+                and isinstance(group, list) and len(group) == 4
+                and all(isinstance(k, str) for k in group)
+                and group == sorted(set(group)) and geometry_signature([wall]) in group,
+                '板内环的四个实际侧壁不符')
     if kind == 4001:
-        require(outside and abs(dist(p, q)-length) < EPS and
+        require((outside or group) and abs(dist(p, q)-length) < EPS and
                 abs(sum((x-y)*n for x, y, n in zip(p, q, wall['props']))) <= EPS and
                 all(abs(a-b) <= EPS for j in range(3) if j != axis
                     for a, b in zip(sorted((p[j], q[j])), (span[j], span[j+3]))),
-                '外轮廓直线与实际侧壁不符')
+                '轮廓直线与实际侧壁不符')
+        if group:
+            return dict(segment=[p, q], inner_walls=group)
         return dict(segment=[p, q])
     cyl = _cylinder(wall, span, area)
     require(cyl and cyl['axis'] == AXES[axis], '圆弧侧壁方向不符')
@@ -51,7 +60,8 @@ def _check_wall(wall, edge, plane, axis, thickness):
 
 
 def _pair(front, back, axis):
-    require(front['outer'] == back['outer'] and abs(front['length']-back['length']) <= EPS,
+    require(front['outer'] == back['outer'] and front.get('inner_walls') == back.get('inner_walls')
+            and abs(front['length']-back['length']) <= EPS,
             '两板面轮廓类型或长度不符')
     if 360 in (front.get('sweep'), back.get('sweep')):
         require(front.get('sweep') == back.get('sweep'), '板料两端整圆不对应')
@@ -66,7 +76,7 @@ def _pair(front, back, axis):
             '条料前后两面没有同一条贯穿边')
 
 
-def profiles(report, normal, env, lines):
+def profiles(report, normal, env, lines, *, windows=False):
     axis = AXES.index(normal[1])
     caps, walls = split(report['faces'], axis)
     contours = report.get('strip_contours')
@@ -85,7 +95,7 @@ def profiles(report, normal, env, lines):
             signature = geometry_signature([cap, wall])
             edge = by_key.pop(signature, None)
             require(edge is not None, '轮廓边未能以两相邻面唯一匹配')
-            target = _check_wall(wall, edge, planes[side], axis, thickness)
+            target = _check_wall(wall, edge, planes[side], axis, thickness, windows)
             target.update(panel_faces=signature, length=edge['length'], outer=edge['outer'])
             key = geometry_signature([wall])
             require(key not in items, '落料侧壁身份不唯一')
@@ -107,7 +117,7 @@ def profiles(report, normal, env, lines):
             if hits:
                 item.update(kept=hits[0])
                 kept.add(hits[0])
-        else:
+        elif 'inner_walls' not in item:
             p = dict(zip(AXES, item['center']))
             del p[normal[1]]
             holes.append(dict(axis=normal[1], diameter=item['diameter'], center=p, key=key))

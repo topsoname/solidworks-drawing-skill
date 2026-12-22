@@ -12,21 +12,25 @@ from process_compare import AXES, EPS, _axis, _cylinder, geometry_signature
 
 def _profiles(faces, contours, envelope, volume):
     """Opposing closed loops, both cap areas and native volume must all agree."""
+    from process_rectangular_openings import area as opening_area, collect
     sections = []
     report = dict(faces=faces, strip_contours=contours)
     walls = {geometry_signature([f]): f for f in faces if f['code'][0] == 4001}
     for axis in AXES:
         if '+'+axis not in contours or '-'+axis not in contours:
             continue
-        front, back, holes, _, areas = profiles(report, '+'+axis, envelope, {})
+        front, back, holes, _, areas = profiles(report, '+'+axis, envelope, {}, windows=True)
         radial = tuple(i for i, k in enumerate(AXES) if k != axis)
         lo, hi = envelope[axis]
+        windows = collect(front, walls, axis)
+        require(windows == collect(back, walls, axis), '矩形通孔两端的尺寸、中心或侧壁不一致')
+        cutouts = sum(opening_area(item) for item in windows)
         for table in (front, back):
             targets = [dict(e, role=k, source='blank' if e['outer'] else 'prior')
-                       for k, e in table.items()]
-            points = {k: planar(e, radial) for k, e in table.items()}
+                       for k, e in table.items() if 'inner_walls' not in e]
+            points = {k: planar(e, radial) for k, e in table.items() if 'inner_walls' not in e}
             shape = totals(targets, points)
-            area = shape['net_area']
+            area = shape['net_area']-float(cutouts)
             require(all(isclose(area, a, abs_tol=.0001, rel_tol=1e-6) for a in areas)
                     and isclose(volume, area*(hi-lo), rel_tol=1e-6, abs_tol=.001),
                     '两切面净面积、厚度与原生体积不符')
@@ -34,6 +38,8 @@ def _profiles(faces, contours, envelope, volume):
         section = dict(axis=axis, span=[lo, hi], thickness_mm=round(hi-lo, 6),
                        net_area_mm2=round(area, 6), gross_area_mm2=round(shape['gross_area'], 6),
                        round_openings=holes, outer_segments=len(outer))
+        if windows:
+            section['rectangular_openings'] = windows
         if all('segment' in front[k] for k in outer):
             # Preserve actual face identity and sense. Edge directions can change on reload.
             section['straight_outline'] = dict(axes=[AXES[i] for i in radial], walls=[
@@ -86,6 +92,9 @@ def geometry(scan, contours, volume, mass=None, material=None):
         if 'straight_outline' in section:
             from process_plate_stock import signature
             section['outline_signature'] = signature(result, section)
+        if section.get('rectangular_openings'):
+            from process_rectangular_openings import check
+            check(result, section)
     if mass and isfinite(mass) and mass > 0:
         result.update(model_mass_kg=round(mass, 9), apparent_density_g_cm3=round(mass*1e6/volume, 7))
     return result
@@ -248,7 +257,7 @@ def capture(api, model, part, finished=None):
     volume = bodies[0].GetMassProperties(1.)[3]
     material = _optional(model, 'MaterialIdName', api.call)
     mass, check = _checked_mass(api, model.Extension, volume)
-    loops = contours(model, scan, api).get('strip_contours', {})
+    loops = contours(model, scan, api, windows=True).get('strip_contours', {})
     result = geometry(scan, loops, volume*1e9, mass, material)
     result.update(model_digest=digest(part), mass_check=check)
     drawing = None

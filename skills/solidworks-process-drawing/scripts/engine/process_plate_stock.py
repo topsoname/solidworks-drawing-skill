@@ -24,7 +24,10 @@ def signature(model, section):
     profile = section['straight_outline']
     walls = sorted((w['key'], sorted(w['ends_mm']), w['normal']) for w in profile['walls'])
     holes = sorted(section['round_openings'], key=lambda h: h['key'])
-    return identity([model['geometry_signature'], section['axis'], profile['axes'], walls, holes])
+    evidence = [model['geometry_signature'], section['axis'], profile['axes'], walls, holes]
+    if section.get('rectangular_openings'):
+        evidence.append(sorted(section['rectangular_openings'], key=lambda h: h['key']))
+    return identity(evidence)
 
 
 def _sub(a, b):

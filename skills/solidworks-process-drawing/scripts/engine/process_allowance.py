@@ -203,15 +203,23 @@ def _plate_source(plan, report):
             and all(h['axis'] == axis and number(h['diameter']) > 0 for h in holes),
             '圆孔识别有冲突')
     area = fsum(pi*float(h['diameter'])**2/4 for h in holes)
+    if 'rectangular_openings' in section:
+        from process_rectangular_openings import area as opening_area, check
+        windows = section['rectangular_openings']
+        require(isinstance(windows, list) and windows and all(isinstance(w, dict) for w in windows),
+                '缺少矩形通孔的采集记录')
+        check(model, section)
+        area += float(sum(opening_area(w) for w in windows))
     require(isclose(gross, net+area, rel_tol=1e-6, abs_tol=.0001), '毛净面积与孔口不符')
     return model, section, thickness
 
 
-def _openings(holes, plan):
-    if plan in ('keep_all', 'defer_all'):
+def _openings(holes, plan, windows=()):
+    if not windows and plan in ('keep_all', 'defer_all'):
         plan = {h['key']: ('keep' if plan == 'keep_all' else 'defer') for h in holes}
-    require(isinstance(plan, dict) and set(plan) == {h['key'] for h in holes},
-            '应逐一说明每个贯穿圆孔的本序做法')
+    keys = {h['key'] for h in (*holes, *windows)}
+    require(isinstance(plan, dict) and set(plan) == keys and len(keys) == len(holes)+len(windows),
+            '应逐一说明每个贯穿圆孔及矩形孔的本序做法')
     openings, added = [], []
     for h in holes:
         action = plan[h['key']]
@@ -234,6 +242,12 @@ def _openings(holes, plan):
             stock = (size-now)/2
             row.update(max_offset_mm=fmt(delta), radial_mm=pair((stock-delta, stock+delta)))
         openings.append(row)
+    if windows:
+        from process_rectangular_openings import plan as plan_window
+        for item in windows:
+            row, increase = plan_window(item, plan[item['key']])
+            openings.append(row)
+            added.append(increase)
     return openings, fsum(added)
 
 
@@ -248,7 +262,8 @@ def plate(plan, report):
     minus = bounds(plan['minus_mm']) if 'minus_mm' in plan else (Fraction(0), total)
     require(0 <= minus[0] and minus[1] <= total, '一面余量超出总厚差')
     plus = total-minus[1], total-minus[0]
-    openings, extra = _openings(section['round_openings'], plan['openings'])
+    openings, extra = _openings(section['round_openings'], plan['openings'],
+                                 section.get('rectangular_openings', ()))
     outline = plan['outline']
     net = section['net_area_mm2']+extra
     if outline != 'keep':
