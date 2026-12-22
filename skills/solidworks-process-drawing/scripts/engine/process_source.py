@@ -14,6 +14,7 @@ def _profiles(faces, contours, envelope, volume):
     """Opposing closed loops, both cap areas and native volume must all agree."""
     sections = []
     report = dict(faces=faces, strip_contours=contours)
+    walls = {geometry_signature([f]): f for f in faces if f['code'][0] == 4001}
     for axis in AXES:
         if '+'+axis not in contours or '-'+axis not in contours:
             continue
@@ -29,9 +30,16 @@ def _profiles(faces, contours, envelope, volume):
             require(all(isclose(area, a, abs_tol=.0001, rel_tol=1e-6) for a in areas)
                     and isclose(volume, area*(hi-lo), rel_tol=1e-6, abs_tol=.001),
                     '两切面净面积、厚度与原生体积不符')
-        sections.append(dict(axis=axis, span=[lo, hi], thickness_mm=round(hi-lo, 6),
-                             net_area_mm2=round(area, 6), gross_area_mm2=round(shape['gross_area'], 6),
-                             round_openings=holes, outer_segments=sum(e['outer'] for e in front.values())))
+        outer = sorted(k for k, e in front.items() if e['outer'])
+        section = dict(axis=axis, span=[lo, hi], thickness_mm=round(hi-lo, 6),
+                       net_area_mm2=round(area, 6), gross_area_mm2=round(shape['gross_area'], 6),
+                       round_openings=holes, outer_segments=len(outer))
+        if all('segment' in front[k] for k in outer):
+            # Preserve actual face identity and sense. Edge directions can change on reload.
+            section['straight_outline'] = dict(axes=[AXES[i] for i in radial], walls=[
+                dict(key=k, ends_mm=sorted(planar(front[k], radial)),
+                     normal=[walls[k]['props'][i] for i in radial]) for k in outer])
+        sections.append(section)
     return sections
 
 
@@ -74,6 +82,10 @@ def geometry(scan, contours, volume, mass=None, material=None):
                   face_count=len(scan.faces), planes=planes, cylindrical_axes=groups,
                   other_cylinder_faces=other, prismatic_sections=sections,
                   surface_types=dict(Counter(str(f['code'][0]) for f in scan.faces)))
+    for section in sections:
+        if 'straight_outline' in section:
+            from process_plate_stock import signature
+            section['outline_signature'] = signature(result, section)
     if mass and isfinite(mass) and mass > 0:
         result.update(model_mass_kg=round(mass, 9), apparent_density_g_cm3=round(mass*1e6/volume, 7))
     return result

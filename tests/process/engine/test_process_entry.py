@@ -238,6 +238,23 @@ class EntryPointTests(unittest.TestCase):
         self.assertEqual(part.read_bytes(), b'Not a native part')
         self.assertFalse(list(self.work.rglob('*.SLDDRW')))
 
+    def test_bound_straight_wall_allowance_round_trip(self):
+        from .test_process_outline import rectangular
+        plan, source = rectangular()
+        a, b = self.work/'plan.json', self.work/'source.json'
+        a.write_text(json.dumps(plan), 'utf8')
+        b.write_text(json.dumps(source), 'utf8')
+        result = self.run_cli('allowance', a, '--source', b)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout)
+        self.assertEqual(out['status'], 'review_only')
+        self.assertEqual(out['outline']['gross_area_mm2'], ['684', '684'])
+        self.assertFalse(out['released'] or out['approved'])
+        plan['outline']['normal_stock_mm'].popitem()
+        a.write_text(json.dumps(plan), 'utf8')
+        self.assertEqual(self.run_cli('allowance', a, '--source', b).returncode, 2)
+        self.assertFalse(self.home.exists())
+
     def test_documented_inputs_execute_without_cad(self):
         document = (SKILL/'references'/'operation-input.md').read_text('utf8')
         examples = re.findall(r'```json\n(.*?)```', document, re.S)

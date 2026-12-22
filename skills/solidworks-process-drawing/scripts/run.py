@@ -92,7 +92,7 @@ def execute(argv=None):
                        ('fit', '核对正弦规高差、尺寸抽样、单个公差带、孔轴配合、冲裁刃口、单环修配或按实测间隙选择垫片')):
         p = actions.add_parser(name, help=desc)
         p.add_argument('input', type=Path, metavar="FILE.json")
-    p = actions.add_parser('allowance', help='核对回转轮廓、等厚板留孔、矩形料斜放切角或翻面重切余量')
+    p = actions.add_parser('allowance', help='核对回转轮廓、等厚板逐面留量与孔、矩形料斜放切角或翻面重切余量')
     p.add_argument('input', type=Path, metavar='PLAN.json')
     p.add_argument('--source', type=Path, metavar='ROUGH.json', help='等厚板所需的原生只读详单')
     p = actions.add_parser('sequence', help='按来料及每序结果连续核对整条路线')

@@ -226,8 +226,7 @@ def _openings(holes, plan):
 def plate(plan, report):
     fields(plan, ('kind', 'units', 'source', 'axis', 'rough_thickness_mm', 'outline', 'openings'),
            ('minus_mm',))
-    require(plan['units'] == 'mm' and plan['kind'] == 'plate' and plan['outline'] == 'keep',
-            '仅限明确保留外轮廓的等厚板材，单位 mm')
+    require(plan['units'] == 'mm' and plan['kind'] == 'plate', '等厚板材，单位 mm')
     model, section, thickness = _plate_source(plan, report)
     t = number(plan['rough_thickness_mm'])
     total = t-thickness
@@ -236,11 +235,17 @@ def plate(plan, report):
     require(0 <= minus[0] and minus[1] <= total, '一面余量超出总厚差')
     plus = total-minus[1], total-minus[0]
     openings, extra = _openings(section['round_openings'], plan['openings'])
+    outline = plan['outline']
     net = section['net_area_mm2']+extra
+    if outline != 'keep':
+        from process_plate_stock import offset_outline
+        outline, added = offset_outline(model, section, outline)
+        net += float(added)
     volume = net*float(t)
+    require(isfinite(volume) and volume > 0, '本序板材体积无效')
     result = dict(kind='plate', scope='nominal_section', status='review_only', approved=False,
                   released=False, source=plan['source'], source_flags=report['flags'],
-                  outline='keep', axis=plan['axis'], openings=openings,
+                  outline=outline, axis=plan['axis'], openings=openings,
                   thickness_mm=dict(finish=fmt(thickness), rough=fmt(t), total_stock=fmt(total)),
                   end_stock_mm=dict(minus=pair(minus), plus=pair(plus), fixed=minus[0] == minus[1]),
                   net_area_mm2=net, volume_mm3=volume)

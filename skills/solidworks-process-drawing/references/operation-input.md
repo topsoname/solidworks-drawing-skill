@@ -35,8 +35,12 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 
 等厚板用 `process.cmd allowance PLAN.json --source ROUGH.json`。详单取自 `rough` 返回的 `report_path`。在方案中写 `"kind":"plate"`、`"units":"mm"`、`"axis":"Z"`（按实物选择厚度方向）、`"outline":"keep"`、`"rough_thickness_mm":8`。将详单 `model` 内的 `model_digest`、`config`、`geometry_signature` 三个字段复制到方案的 `source` 对象。本例厚度仅作示意。
 
+- 保留外形用 `"outline":"keep"`。直边严格凸的等厚板还可按侧壁逐面给余量。在对应的 `model.prismatic_sections` 中查看 `straight_outline.axes` 和 `walls`。按平面内两坐标轴的顺序核对每条边的端点 `ends_mm`、外法向 `normal` 和侧壁 `key`。用 `"outline":{"normal_stock_mm":{"侧壁甲的key":0.25,"侧壁乙的key":1.75,"侧壁丙的key":0}}` 的形式逐一填全实际键值。数值是该面向外平移的名义距离，留零也要写明，不能填两面总量或坐标轴上的截距差。旧详单缺侧壁时需重新采集。
+- 逐面结果从成品截面坐标按第一轴再按第二轴最小的顶点起，沿平面内逆时针方向列出侧壁。`rough_start_mm` 中每个坐标各给一个计算包围区间，末边接首边。`plane_widths` 只列在所给坐标中严格平行的相对面。第一面留 0.25、第二面留 1.75 时，两平面间距增大 2，中面朝第二面移 0.75，`shift_toward_first_mm` 为 −0.75。间距按延伸面计算，仍需核对量具实际接触。
+- 先看 `limited_normal_coverage`。从成品边沿法向到有限粗边，全段可达时 `normal_coverage` 为 `full`。仅部分可达时为 `partial`，`normal_foot_finish_mm` 从 `finish_start_mm` 沿本边起量并向内取整。没有正长度的共同投影时为 `no_span`，计算精度不足以确定时为 `unresolved`。这些边端部的余量另核。长度和面积的上下界只反映数值计算精度，不能当作工序公差。截面净面积、体积和质量均为名义估算。
+- 逐面平移要求原外环无共线拆段和圆弧，所有侧壁平移后仍有正长度。凹口、消失的短边、重新切角和非贯穿侧壁需另给粗件依据。不能据此确认实际来料包得住拟定粗件。
 - `openings` 必填。所有整圆孔保持不变用 `"keep_all"`，全部后做用 `"defer_all"`。单独处理时按该截面每个 `round_openings` 成员的 `key` 建对象，逐孔指定 `"keep"`、`"defer"` 或 `{"rough_diameter_mm":5,"max_offset_mm":0.05}`。预孔必须能保证单边有余量。开口槽和缺口随原外轮廓，不能按圆孔删除。
-- 负向端面留量区间用可选 `minus_mm`，正向从厚度差反算。缺省时保留全部可能分配，不自动平分。只有原生质量经核对才按本件材料、保留截面和拟用厚度估算理论质量，图签口径另核。方案核对保留原始提示和待确认状态。
+- 负向端面留量区间用可选 `minus_mm`，正向从厚度差反算。缺省时保留全部可能分配，不自动平分。只有原生质量经核对才按本件材料、本序截面和拟用厚度估算理论质量，图签口径另核。方案核对保留原始提示和待确认状态。
 
 ### 矩形料斜放后粗铣两个对角
 
