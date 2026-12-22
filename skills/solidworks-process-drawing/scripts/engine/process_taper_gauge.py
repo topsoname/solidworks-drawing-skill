@@ -3,20 +3,8 @@ from fractions import Fraction
 
 from process_ball_gauge import _ball
 from process_chain import bounds, fields, identifier, pair, require, sqrt_interval
+from process_chain import interval_add as _add, interval_sub as _sub, interval_mul as _mul
 from process_taper import angles, enclose
-
-
-def _add(a, b):
-    return a[0]+b[0], a[1]+b[1]
-
-
-def _sub(a, b):
-    return a[0]-b[1], a[1]-b[0]
-
-
-def _mul(a, b):
-    values = [x*y for x in a for y in b]
-    return min(values), max(values)
 
 
 def _scale(interval, factor):

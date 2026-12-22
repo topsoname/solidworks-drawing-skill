@@ -259,6 +259,9 @@ def allowance(plan, source=None):
     if plan.get('kind') == 'plate':
         return plate(plan, source)
     require(source is None, '只有等厚板方案读取 rough 资料')
+    if plan.get('kind') == 'corner':
+        from process_corner import corner
+        return corner(plan)
     if plan.get('kind') == 'axial':
         from process_station_chart import axial_chart
         return axial_chart(plan)

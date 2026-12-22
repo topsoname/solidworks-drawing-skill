@@ -80,6 +80,19 @@ def sqrt_interval(value):
     return Fraction(low, scale), Fraction(low+1, scale)
 
 
+def interval_add(a, b):
+    return a[0]+b[0], a[1]+b[1]
+
+
+def interval_sub(a, b):
+    return a[0]-b[1], a[1]-b[0]
+
+
+def interval_mul(a, b):
+    values = [x*y for x in a for y in b]
+    return min(values), max(values)
+
+
 def difference(end, start, sign=1):
     """Subtract two signed station expressions, cancelling shared physical links."""
     terms = {k: sign*(end.get(k, 0)-start.get(k, 0)) for k in dict.fromkeys((*end, *start))}
