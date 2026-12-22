@@ -29,6 +29,117 @@ def rectangle(**patch):
     return spec
 
 
+def two_stages(**patch):
+    data = sample(sides=4, across_mm=[15.8, 16], ideal_diameter_mm=[20.3, 21],
+                  max_offset_mm=.1, radial_reserve_mm=.05, diameter_step_mm=.1,
+                  coverage=dict(finish_across_mm=[11.6, 11.8], max_shift_mm=.1,
+                                side_stock_mm=[1.9, 2.3]))
+    data.update(patch)
+    return data
+
+
+class FinishProjectionTests(TestCase):
+    def test_full_next_face_without_full_rough_corners(self):
+        d = two_stages()
+        original = deepcopy(d)
+        result = allowance(d)
+        self.assertEqual(d, original)
+        self.assertEqual(result, allowance(d))
+        self.assertEqual(result['status'], 'review_only')
+        self.assertFalse(result['sharp_covered'])
+        self.assertFalse(result['approved'] or result['released'] or result['applied'])
+        self.assertEqual(result['required_lower_mm'], ['20.3']*2)
+        self.assertEqual(result['on_grid_mm'], '20.3')
+        cov = result['coverage']
+        self.assertTrue(cov['finish_corners_covered'])
+        self.assertEqual(cov['required_centered_length_mm'], ['12']*2)
+        self.assertEqual(cov['plane_gap_mm'], ['1.9', '2.3'])
+
+    def test_round_stock_can_cover_final_corners_but_clip_the_rough_face(self):
+        d = two_stages(ideal_diameter_mm=['20.299999999999999999', 21])
+        result = allowance(d)
+        self.assertEqual(result['status'], 'hold')
+        self.assertTrue(result['coverage']['finish_corners_covered'])
+        self.assertEqual(result['issues'], [dict(kind='insufficient_coverage')])
+        d['ideal_diameter_mm'][0] = 17
+        self.assertFalse(allowance(d)['coverage']['finish_corners_covered'])
+
+    def test_moving_only_stock_axis_does_not_change_plane_stock(self):
+        d = two_stages(max_offset_mm=.2)
+        result = allowance(d)
+        self.assertEqual(result['coverage']['plane_gap_mm'], ['1.9', '2.3'])
+        self.assertEqual(result['on_grid_mm'], '20.5')
+        self.assertEqual(result['issues'], [dict(kind='insufficient_coverage')])
+
+    def test_diameter_cannot_correct_side_stock(self):
+        d = two_stages(ideal_diameter_mm=[30, 30])
+        d['coverage']['max_shift_mm'] = .11
+        out = allowance(d)
+        self.assertEqual(out['coverage']['plane_gap_mm'], ['1.89', '2.31'])
+        self.assertEqual(out['issues'], [dict(kind='short_side_stock'),
+                                        dict(kind='excess_side_stock')])
+        self.assertTrue(out['sharp_covered'])
+        self.assertEqual(out['status'], 'hold')
+
+    def test_hex_tangential_shift_beyond_shortest_rough_flat(self):
+        data = two_stages(sides=6, ideal_diameter_mm=[24, 25], across_mm=[19, 19],
+                          coverage=dict(finish_across_mm=[18, 18], max_shift_mm=.3,
+                                        side_stock_mm=[.2, .8]))
+        out = allowance(data)
+        self.assertTrue(out['coverage']['finish_corners_covered'])
+        self.assertEqual(out['issues'], [dict(kind='longer_than_flat')])
+        self.assertIsNone(out['required_lower_mm'])
+        self.assertIsNone(out['on_grid_mm'])
+        data['coverage']['max_shift_mm'] = .28
+        self.assertEqual(allowance(data)['status'], 'review_only')
+
+    def test_hex_limit_and_grid_exact_even_with_nested_root(self):
+        d = two_stages(sides=6, ideal_diameter_mm=['22.726060896607898753', 24],
+                       across_mm=[20, 20], max_offset_mm=0, radial_reserve_mm=0,
+                       diameter_step_mm='1e-18',
+                       coverage=dict(finish_across_mm=[18, 18], max_shift_mm=.2,
+                                     side_stock_mm=[.8, 1.2]))
+        out = allowance(d)
+        self.assertEqual(out['status'], 'hold')
+        self.assertEqual(out['on_grid_mm'], '22.726060896607898754')
+        d['ideal_diameter_mm'][0] = out['on_grid_mm']
+        self.assertEqual(allowance(d)['status'], 'review_only')
+
+    def test_next_stage_larger_or_shifted_past_rough_plane(self):
+        d = two_stages(ideal_diameter_mm=[32, 32])
+        d['coverage'].update(finish_across_mm=[16, 16], side_stock_mm=[0, 1])
+        result = allowance(d)
+        self.assertFalse(result['coverage']['finish_corners_covered'])
+        self.assertEqual(result['issues'], [dict(kind='short_side_stock'),
+                                           dict(kind='longer_than_flat')])
+
+    def test_zero_shift_includes_equal_faces(self):
+        for n in (4, 6):
+            d = two_stages(sides=n, across_mm=[16, 16], max_offset_mm=0,
+                           radial_reserve_mm=0, coverage=dict(finish_across_mm=[16, 16],
+                           max_shift_mm=0, side_stock_mm=[0, 0]))
+            out = allowance(d)
+            d['coverage'] = 'sharp'
+            r = allowance(d)
+            for k in ('on_grid_mm', 'required_lower_mm', 'status', 'issues'):
+                self.assertEqual(out[k], r[k])
+
+    def test_explicit_shift_and_bounds(self):
+        for field, bad in (('max_shift_mm', -1), ('max_shift_mm', False),
+                           ('side_stock_mm', [-1, 1]), ('side_stock_mm', [2, 1]),
+                           ('finish_across_mm', [0, 1]), ('finish_across_mm', [1]),
+                           ('centered_length_mm', 2), ('rotation_deg', 5)):
+            d = two_stages()
+            d['coverage'][field] = bad
+            with self.subTest(field=field, bad=bad), self.assertRaises(ValueError):
+                allowance(d)
+        for field in two_stages()['coverage']:
+            d = two_stages()
+            del d['coverage'][field]
+            with self.assertRaises(ValueError):
+                allowance(d)
+
+
 class RectangleCoverageTests(TestCase):
     def test_true_radius_can_fit_without_covering_sharp_corners(self):
         spec = rectangle()
