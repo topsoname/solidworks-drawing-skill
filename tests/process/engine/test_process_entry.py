@@ -692,6 +692,10 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(result['cuts'][-1]['radial_width_mm'], '0.059')
                 self.assertEqual(result['cuts'][-1]['diameter_difference_mm'], ['0.247', '0.325'])
                 self.assertEqual(finish['reported']['removal']['width_mm'], '0.078')
+                keyseat = result['keyseat']
+                self.assertEqual(keyseat['result_mm'], ['35.8075', '35.9365'])
+                self.assertEqual(keyseat['dimensional_window_mm'], ['35.9725', '36.0635'])
+                self.assertEqual(keyseat['width_balance_mm'], '0.021')
                 self.assertEqual(result['issues'], [])
                 data['stages'][-1]['stock_mm'][0] = .12
                 f.write_text(json.dumps(data), encoding='utf8')

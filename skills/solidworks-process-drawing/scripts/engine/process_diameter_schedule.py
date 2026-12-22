@@ -146,7 +146,7 @@ def _check_cuts(rows, sizes, surface, issues):
 
 
 def diameter_schedule(data):
-    fields(data, ('kind', 'units', 'basis', 'surface', 'stages'))
+    fields(data, ('kind', 'units', 'basis', 'surface', 'stages'), ('keyseat',))
     require(data['kind'] == 'diameter_schedule' and data['units'] == 'mm', '工序直径使用 mm')
     surface, rows = data['surface'], data['stages']
     require(surface in ('inner', 'outer'), '须指定内孔或外圆')
@@ -206,6 +206,11 @@ def diameter_schedule(data):
             _, total = removal_report(sizes[i], sizes[-1], offset, inside)
             remaining.update(total)
         stages[i]['to_final'] = remaining
-    return dict(kind=data['kind'], units='mm', surface=surface, basis=basis,
-                scope='ideal_cylinders_parallel_axes', stages=stages, cuts=cuts, issues=issues,
-                status='hold' if issues else 'review_only', approved=False, released=False, applied=False)
+    result = dict(kind=data['kind'], units='mm', surface=surface, basis=basis,
+                  scope='ideal_cylinders_parallel_axes', stages=stages, cuts=cuts, issues=issues,
+                  approved=False, released=False, applied=False)
+    if 'keyseat' in data:
+        from process_keyseat_transfer import check_section
+        result['keyseat'] = check_section(data['keyseat'], rows, sizes, offsets, inside, issues)
+    result['status'] = 'hold' if issues else 'review_only'
+    return result

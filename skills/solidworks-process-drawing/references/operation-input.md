@@ -387,7 +387,13 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 ```json
 {
   "kind":"diameter_schedule", "units":"mm", "surface":"outer",
-  "basis":"演算用工艺卡，连续圆柱面，各次找正轴线平行",
+  "basis":"演算用工艺卡，同一轴段，各次找正轴线平行",
+  "keyseat":{
+    "feature":"K1","section":"键槽直段中部，避开圆端","cut_after":"半精车",
+    "width_mm":[9.96,10],"floor_preserved":true,
+    "control":{"measure":"across_shaft","limits_mm":[35.98,36.05]},
+    "target":{"measure":"across_shaft","limits_mm":[35.8,35.95]}
+  },
   "stages":[
     {"name":"棒料","selected_nominal_mm":45,"deviations_mm":[-0.20,0.15]},
     {"name":"粗车","diameter_allowance_mm":2.4,"max_offset_mm":0.04,
@@ -412,6 +418,15 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 7. 有具体加工目标时，在相应工序行用 `setting` 核对[公差带中值与加工目标](#公差带中值与加工目标)。例中磨削目标为 39.983，计入给定误差为 39.979～39.988。仍按原有完整公差带核对相邻工序余量，不能直接用设定值缩窄工序极限。缺失公差时记录 `setting_pending`。
 8. 工艺卡另列本刀余量时，在切除它的工序行 `reported.removal` 中填明 `measure`。直径差填 `diameter`，单边切除量填 `radial`。在该口径下按原表给出名义值 `nominal_mm`、极限 `limits_mm`、变动范围宽度 `width_mm` 中至少一项。按调整后的名义值对照。偏差顺序或数值不符时保留原始记录并暂停。无法由相邻两道极限核算的项记为 `removal_pending`，不跳过中间工序借用其他刀次。
 9. 例中磨削直径差 `diameter_difference_mm` 为 0.247～0.325，宽度 `diameter_width_mm` 为 0.078。单边余量的宽度 `radial_width_mm` 为 0.059，`radial_width_parts_mm` 列出前后直径公差各一半 0.031 和 0.008，再加偏心上界的两倍 0.020。偏心会使某侧少切、另一侧多切，直径差本身不变。各步极限不能直接累加，中间直径的波动会被重复计算。
+
+### 先开键槽再改直径
+
+`diameter_schedule` 中的 `keyseat` 可选。用于同一轴段先开居中键槽，后磨外圆或加工内孔的情况。由 `feature` 和 `section` 指明键槽及同一个垂直轴线的截面。封闭键槽可选两壁平行的中间直段，不推算两端圆弧。开槽时已有的直径状态写在 `cut_after`，末行是复核状态。按该直段槽宽范围给 `width_mm`，仅在确认后续沿用同一槽底与侧壁时填 `floor_preserved: true`。
+
+1. 开槽时控制项 `control` 和末序检验项 `target` 分别给一项尺寸和上下限。跨轴、跨孔用 `across_shaft`、`across_bore`，从槽底量到对侧母线。理论同侧母线到槽底的径向深度用 `depth`。沿开口方向的半径为 R、轴心至槽底为 F，跨距为 R + F，外槽深度为 R − F，内槽深度为 F − R。
+2. 例中半精车后开槽，外圆磨去的单边范围为 0.1135～0.1725。槽底不动，对侧母线向内收缩。磨后跨距 `result_mm` 为 35.8075～35.9365，满足 35.8～35.95。若把磨前跨距按名义量 0.15 平移并照搬成品公差，写成 35.95～36.10，磨后可能达到 35.7775～35.9865。
+3. `dimensional_window_mm` 是单从目标尺寸反算出的开槽控制范围，本例为 35.9725～36.0635。磨前公差带须全部落在其中，两端分别核对。`width_balance_mm` 为目标宽度减实际推算宽度，非负时也可能整带偏移。改用槽深控制时重新按两次实际半径和测量方向换算。中间直径在首尾尺寸链中抵消，只累计开槽之后的轴线偏移上界。
+4. 按原输入逐道检查余量、槽底和两侧壁。缺极限、不能保证切除或有切穿风险时暂停，不给出改槽建议。反算范围只涉及这一项尺寸。换用新范围后仍须重查截面几何、槽端、圆角、对称度、基准和量具可达性。工序相关控制、热后变形、槽底重切或按 V 形块固定高度控制须分别分析。此处不创建模型或标注。
 
 ## 逐道核对径向余量并反推直径
 

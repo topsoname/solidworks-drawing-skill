@@ -1,5 +1,6 @@
 """One centered straight through keyseat on an outside diameter."""
-from process_chain import bounds, chain, fields, fmt, identifier, number, pair, require
+from process_chain import bounds, fields, fmt, identifier, number, pair, require
+from process_keyseat_transfer import transfer_window
 
 
 MEASURES = ('depth', 'across_shaft')
@@ -69,20 +70,15 @@ def _limits(name, slot, step):
     if 'vee_setting' in slot:
         from process_vee import after_cut
         return after_cut(name, slot, measure, goal, step['diameter'], offset)
-    # Same reference: original + (Dfinal - Dinitial)/2.
-    # Opposite reference: (Dinitial + Dfinal)/2 - original.
-    sign = 1 if measure == slot['original_measure'] else -1
-    terms = [['cut', sign], ['initial_d', '-.5' if sign == 1 else '.5'],
-             ['final_d', '.5'], ['shift', 1]]
-    ranges = dict(initial_d=slot['at_diameter'], final_d=step['diameter'],
-                  shift=pair((-offset, offset)))
-    check = chain(dict(terms=terms, ranges=ranges, target=target[measure], solve='cut'))
-    require(check['feasible'], f'{name} 本次外圆变化未给槽尺寸留足公差')
+    _, _, allowed = transfer_window(bounds(slot['at_diameter']), bounds(step['diameter']), False,
+                                    slot['original_measure'], measure, offset, goal)
+    require(allowed is not None, f'{name} 本次外圆变化未给槽尺寸留足公差')
+    permitted = pair(allowed)
     actual = bounds(slot[measure])
     require(goal[0] <= actual[0] and actual[1] <= goal[1],
-            f"{name} 键槽尺寸超限，原加工范围须落入 {check['permitted']} mm")
+            f"{name} 键槽尺寸超限，原加工范围须落入 {permitted} mm")
     return dict(feature=name, original_measure=slot['original_measure'], target_measure=measure,
-                target=pair(goal), result=slot[measure], permitted_original=check['permitted'],
+                target=pair(goal), result=slot[measure], permitted_original=permitted,
                 specified_original=slot['original'], max_radial_shift=slot['offset_sum'],
                 at_diameter=slot['at_diameter'])
 

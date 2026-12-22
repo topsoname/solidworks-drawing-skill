@@ -5,6 +5,7 @@ from process_case import grind_case
 from process_chain import bounds, chain, fields, fmt, identifier, number, pair, require
 from process_coating import after_grind, apply_layer
 from process_indexing import stations
+from process_keyseat_transfer import transfer_window
 from process_point import clearance
 from process_radial_chart import radial_stock
 from process_reference import trace as trace_references
@@ -209,17 +210,15 @@ def _slot_limits(name, slot, step):
     metric = 'across_bore' if 'across_bore' in target else 'depth'
     limits = bounds(target[metric], True)
     shift = number(slot['offset_sum'])
-    ranges = dict(initial_d=slot['at_diameter'], final_d=step['diameter'],
-                  shift=pair((-shift, shift)))
-    final_factor = '.5' if metric == 'across_bore' else '-.5'
-    check = chain(dict(terms=[['cut', 1], ['final_d', final_factor], ['initial_d', '-.5'], ['shift', 1]],
-                       ranges=ranges, target=target[metric], solve='cut'))
-    require(check['feasible'], f'{name} 磨前或改径前可分配的槽尺寸公差不足')
+    _, _, allowed = transfer_window(bounds(slot['at_diameter']), bounds(step['diameter']), True,
+                                    'across_bore', metric, shift, limits)
+    require(allowed is not None, f'{name} 磨前或改径前可分配的槽尺寸公差不足')
+    permitted = pair(allowed)
     lo, hi = bounds(slot[metric])
     label = '跨孔尺寸' if metric == 'across_bore' else '孔键槽理论深度'
     require(limits[0] <= lo and hi <= limits[1],
-            f"{name} {label}超限，原插槽区间须落入 {check['permitted']} mm")
-    return dict(feature=name, target=pair(limits), permitted_original=check['permitted'],
+            f"{name} {label}超限，原插槽区间须落入 {permitted} mm")
+    return dict(feature=name, target=pair(limits), permitted_original=permitted,
                 original_measure='across_bore', target_measure=metric,
                 specified_original=slot['original'], result=slot[metric],
                 max_radial_shift=slot['offset_sum'], at_diameter=slot['at_diameter'])
