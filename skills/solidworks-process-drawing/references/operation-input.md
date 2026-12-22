@@ -1593,6 +1593,41 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 - 单面斜度用 `plane_slope` 与 `slope_ratio` [高差, 水平距离]。已明确规面相对平台的设置角时用 `setting_angle` 与 `angle_deg` [最小角, 最大角]。计算范围为 0° 至小于 90°，实际可用范围按量具和夹具核实。V 形块承托锥面时另算规面设置角，不能直接套母线或轴线布置。
 - 可选 `stack_difference_mm` 为实际高差范围。`stack_error_mm` 取实际值减理论值，正值表示垫高。只有给出允许绝对误差 `max_error_mm` 才校核全部独立组合是否满足，不能保证则为 `hold`。各输入区间表示独立变化，输出高差端点向外包围，判定用舍入前的界。计算不核实接触、量具校准、指示表读数或工件合格性。
 
+## 圆柱局部尺寸与整段边界
+
+用 `process.cmd recheck cylinder.json` 复核同一工序状态下已取得的测量报告。限单个圆柱，已明确检验长度、截面方向及基准约束。以下为虚构的外圆示例。
+
+```json
+{
+  "method":"cylinder", "units":"mm", "basis":"plan-2",
+  "feature":"J7", "origin":"end-1", "span":[3,27],
+  "role":"shaft", "limits":[35.96,36], "rule":"maximum_material",
+  "axis":{"control":"coaxiality", "diameter":0.02, "datum":"axis-X"},
+  "readings":{
+    "feature":"J7", "origin":"end-1", "span":[3,27], "coverage":"complete",
+    "local":{"front":[35.97,35.98], "back":[35.99,36]},
+    "overall":{"kind":"circumscribed", "diameter":[36.01,36.02],
+               "alignment":"coaxial", "datum":"axis-X"}
+  }
+}
+```
+
+- `basis` 对应已核实的图纸和评定方法。`feature` 须能唯一指明该工序的实际圆柱，`origin` 确定起算面及正向，`span` 是同一坐标系中的有向坐标区间，按从小到大填写。报告与要求分别填写这三项。长度相等也要核对是否测在同一段。
+- `role` 取孔 `hole` 或轴 `shaft`。`limits` 为给定的局部尺寸上下限。按图面实际标注选择下表一项。这里的内接指在相应约束下取最大内接圆柱，外接指取最小外接圆柱。表中 t 取轴线公差带的**直径**。
+
+| `rule` | 图面依据 | 轴的整段评定 | 孔的整段评定 |
+| --- | --- | --- | --- |
+| `independent` | 尺寸与轴线独立 | 轴线误差带直径 ≤ t | 轴线误差带直径 ≤ t |
+| `envelope` | 尺寸后带 Ⓔ | 外接直径 ≤ 上限 | 内接直径 ≥ 下限 |
+| `maximum_material` | 被测要素公差值后带 Ⓜ | 外接直径 ≤ 上限 + t | 内接直径 ≥ 下限 − t |
+| `least_material` | 被测要素公差值后带 Ⓛ | 内接直径 ≥ 下限 − t | 外接直径 ≤ 上限 + t |
+
+- 包容要求不填 `axis`，另有轴线要求时分开核。其他模式在 `axis.diameter` 明确给 t。只有被测要素的实体要求允许给零。只有图面明确在 Ⓜ 或 Ⓛ 后加可逆要求时才给 `"reciprocal":true`，此时只将对应一侧的局部尺寸界限移至实效边界，另一侧和整段条件照常核对。不能因测得的轴线误差小就自动放宽尺寸。
+- `axis.control` 取轴线直线度 `straightness`、轴线对平面垂直度 `perpendicularity`、同轴度 `coaxiality` 或已明确理论位置的位置度 `position`。整段报告的 `alignment` 分别对应 `free`、`normal`、`coaxial`、`located`。包容取 `free`。除自由拟合外，两边须给同一固定基准或基准体系的 `datum`。位置度还须给同一理论位置及约束定义编号 `zone`。不处理基准要素带实体修饰、基准移动、成组公差带或共同要求。
+- `readings.local` 按测点名填局部直径范围，`overall.diameter` 填整段评定结果范围。定值写成两个相等的数。`overall.kind` 取轴线误差带直径 `axis_zone`、内接 `inscribed` 或外接 `circumscribed`。需用同一指定长度的真实测量或检验报告。这里不从几个测点拟合圆柱，也不把最大局部直径与轴线误差直接相加。局部跨距与整段直径的矛盾检查限于同方向系、垂直于评定圆柱轴线的截面上可直接比较的对向跨距，其他测法另核。
+- `coverage` 取 `complete` 须有报告确认已按指定方法覆盖整段要求，局部记录包含控制上下限的极值。仅抽测填 `sampled`。漏项、局部与整体数据矛盾、基准不符或读数区间跨界都暂缓。例中整段边界为 36.02，余量为 0 至 0.01 mm。若局部直径改为 36.01，虽有整段余量，普通 Ⓜ 仍超局部尺寸上限。
+- 输出 `required` 给出所需评定量及方向，`local_limits` 给出本项适用范围。只按输入的闭区间筛查，不代替图样确认、测量能力与不确定度评定、验收决策或工序放行。
+
 ## 孔轴直径配合
 
 ### 单独核实一个孔或轴

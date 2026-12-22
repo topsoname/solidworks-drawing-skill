@@ -24,6 +24,9 @@ def _finding(actual, target):
 
 def recheck(data):
     """All intervals are closed. Never widen a batch tolerance from one set of readings."""
+    if isinstance(data, dict) and data.get('method') == 'cylinder':
+        from process_cylinder import cylinder
+        return cylinder(data, _finding)
     if isinstance(data, dict) and data.get('method') == 'hole_spacing':
         from process_hole_spacing import spacing
         return spacing(data, _finding)
