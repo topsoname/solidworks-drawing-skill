@@ -320,6 +320,8 @@ def verify_stage(planes, op, row, before, after, *, same_frame, intermediate=())
     """Use the same checks for a single operation and a complete ordered run."""
     name = row['id']
     result = dict(stage=name, units='mm', status='hold', released=False)
+    if 'reference_trace' in row:
+        result['reference_trace'] = row['reference_trace']
     try:
         if row.get('profile') == 'panel':
             from process_panel_stage import verify

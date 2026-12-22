@@ -114,6 +114,12 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
     },
     {
       "id":"OP30", "locate":["base","side","stop"], "clamp":["pad"], "inspect_from":["base","p"],
+      "reference_stages":[
+        {"role":"locate","feature":"base","origin":"stock"},
+        {"role":"entry","step":1,"feature":"top","origin":{"operation":"OP10","step":1}},
+        {"role":"feature","step":1,"feature":"p","origin":{"operation":"OP20","step":1,"method":"drill"}},
+        {"role":"inspect_from","feature":"p","origin":{"operation":"OP30","step":1,"method":"ream"}}
+      ],
       "steps":[{"method":"ream","feature":"p","entry":"top","diameter":[10,10.02],"max_offset":0.02}]
     }
   ]
@@ -121,6 +127,15 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 ```
 
 工序按数组顺序执行，每次重新装夹单列一项。编号唯一。定位与夹紧在进入本序前核实，检验起点在本序加工后核实。要素名由助手从本件建立，跨阶段指同一物理对象。失败工步不会提交部分结果。返回 `changes` 逐步保留加工结果，`control` 列出本序的加工对象与方法，`context_only` 列出其余对象。前序尺寸不会因本次工序而自动成为受控项。
+
+### 同名面在各工步的状态
+
+用 `reference_trace.uses` 查每个引用点之前最近一次直接加工该要素的工序、工步和方法。确认工艺卡对来源有要求时，在相应工序的 `reference_stages` 逐项列出。程序只检查已声明的条件，不会根据工序编号大小猜先后。`specified` 为假时只列来源。
+
+- `origin` 填 `"stock"` 表示本条路线的初始来料，可能是上道工艺已加工的状态。也可给实际 `operation`、从 1 起算的 `step`，另可加 `method`。同名面重切后，仍要求重切前的表面会暂停。已有来料面不能满足后续才车出的轴肩状态。
+- `locate`、`clamp` 看装夹之前，`inspect_from` 看本序全部加工以后。这三种用途不写外层 `step`。引用具体工步时，外层 `step` 标出使用该面的是哪一刀，内层 `origin.step` 标出形成该面的是哪一刀。上例铰前的 p 来自钻孔，铰后检验的 p 来自铰孔。
+- 单刀的 `feature` 引用加工前已有的要素。新钻孔之前没有同名孔可供引用。该刀其余用途按原字段名选 `from`、`entry`、`exit`、`source`、`shaft`、`bore`、`intersects`、`retain` 或指向实体端面的 `end`。分段车削产生新轴肩，切槽两边留下的原圆柱面沿用切槽前的来源。
+- 适用于以独立要素命名的平面、轴孔、键槽、台阶板、锥孔、交叉孔、阶梯轴及其轴端铣扁。环件、叉形件、板带和角材的局部接触标签需另核。来源只追踪工艺计划中直接作用于该名字的工步。复合孔各层、槽旁实际剩余支承、相邻面截短、夹紧、工序精度与实物接触仍须分别确认。
 
 | 工步方法 | 除 `feature`、`method` 外的输入 |
 |---|---|

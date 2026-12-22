@@ -6,6 +6,7 @@ from process_chain import bounds, chain, fields, fmt, identifier, number, pair, 
 from process_coating import after_grind, apply_layer
 from process_indexing import stations
 from process_point import clearance
+from process_reference import trace as trace_references
 from process_shaft import cut_slot, update_shaft_slots
 from process_fixture import restraint, round_diamond, vector
 
@@ -594,7 +595,9 @@ def review(route):
         report['parting'] = bar.parting
         if bar.parting['status'] == 'hold':
             return dict(report, status='hold', reason=bar.parting['reason'], pending=ids)
-    for i, op in enumerate(ops):
+    origins = dict.fromkeys(current, 'stock')
+    for i, declared in enumerate(ops):
+        op = {k: v for k, v in declared.items() if k != 'reference_stages'}
         try:
             if ring:
                 from process_ring_route import operation
@@ -605,6 +608,7 @@ def review(route):
                 from process_texture import plan as check_texture
                 row['fixture']['surface_texture'] = check_texture(
                     op['surface_texture'], row['outgoing'], row['control'])
+            origins = trace_references(declared, row, origins)
         except ValueError as exc:
             report.update(status='hold', failed=ids[i], reason=str(exc), pending=ids[i+1:])
             break
