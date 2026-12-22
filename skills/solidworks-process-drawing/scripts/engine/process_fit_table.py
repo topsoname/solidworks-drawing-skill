@@ -5,7 +5,7 @@ from re import fullmatch
 from process_chain import fmt, pair
 
 
-# GB/T 1800.2-2020 tables 3, 6–10 and 20–26. Upper inclusive size in mm.
+# GB/T 1800.2-2020 tables 3–11 and 20–27. Upper inclusive size in mm.
 # Widths and signed shaft deviations are in µm. IT4 serves only for
 # the change of width at IT5. The previous upper end is excluded.
 #   mm   IT4 IT5 IT6 IT7 IT8   f    g    k    m    n    p
@@ -41,11 +41,39 @@ _WIDTHS = {
     400: (140, 230, 210),
     500: (155, 250, 230),
 }
-_TABLE = {'D': 3, 'H': 6, 'JS': 7, 'K': 8, 'M': 9, 'N': 9, 'P': 10,
-          'f': 20, 'g': 21, 'h': 22, 'js': 23, 'k': 24, 'm': 25, 'n': 25, 'p': 26}
+_TABLE = {'D': 3, 'F': 4, 'G': 5, 'H': 6, 'JS': 7, 'J': 8, 'K': 8, 'M': 9,
+          'N': 9, 'P': 10, 'R': 11, 'f': 20, 'g': 21, 'h': 22, 'js': 23,
+          'j': 24, 'k': 24, 'm': 25, 'n': 25, 'p': 26, 'r': 27}
+
+# Upper deviations depend on grade. Neither J nor j means a centred zone.
+# Sizes use the same inclusive upper limits as _BANDS.
+#        J6  J7  J8   j5  j6  j7
+_J_UPPER = {
+    3:   (2,  4,  6,  2,  4,  6),
+    6:   (5,  6,  10, 3,  6,  8),
+    10:  (5,  8,  12, 4,  7,  10),
+    18:  (6,  10, 15, 5,  8,  12),
+    30:  (8,  12, 20, 5,  9,  13),
+    50:  (10, 14, 24, 6,  11, 15),
+    80:  (13, 18, 28, 6,  12, 18),
+    120: (16, 22, 34, 6,  13, 20),
+    180: (18, 26, 41, 7,  14, 22),
+    250: (22, 30, 47, 7,  16, 25),
+    315: (25, 36, 55, 7,  16, 26),
+    400: (29, 39, 60, 7,  18, 29),
+    500: (33, 43, 66, 7,  20, 31),
+}
+# Tables 11 and 27 have finer size steps than the IT widths.
+# (inclusive upper limit, lower deviation for the shaft)
+_R_STEPS = (
+    (3, 10), (6, 15), (10, 19), (18, 23), (30, 28), (50, 34),
+    (65, 41), (80, 43), (100, 51), (120, 54), (140, 63), (160, 65),
+    (180, 68), (200, 77), (225, 80), (250, 84), (280, 94), (315, 98),
+    (355, 108), (400, 114), (450, 126), (500, 132),
+)
 
 
-def _deviations(row, letter, grade):
+def _deviations(row, letter, grade, r_offset):
     stop, *values = row
     if grade == 10:  # D10 only (table 3).
         _, width, low = _WIDTHS[stop]
@@ -53,6 +81,16 @@ def _deviations(row, letter, grade):
     width = _WIDTHS[stop][0] if grade == 9 else values[grade-4]
     if letter in ('JS', 'js'):
         high = Fraction(width, 2)
+    elif letter in ('J', 'j'):
+        if grade == 8 and letter == 'j':
+            return (-6, 8) if stop == 3 else None
+        col = grade-6 if letter == 'J' else grade-5+3
+        high = _J_UPPER[stop][col]
+    elif letter in ('F', 'G'):
+        high = width-values[5 if letter == 'F' else 6]
+    elif letter in ('R', 'r'):
+        delta = width-values[grade-5] if stop > 3 and grade <= 7 else 0
+        high = width+r_offset if letter == 'r' else delta-r_offset
     elif letter in ('H', 'h', 'f', 'g'):
         high = {'H': width, 'h': 0, 'f': values[5], 'g': values[6]}[letter]
     else:
@@ -87,7 +125,8 @@ def verify(source, code, nominal, lower, upper, supplied, *, size_name='直径')
         return dict(check='outside_verified_subset')
     letter, grade = match[1], int(match[2])
     if code not in ('h9', 'H9', 'JS9', 'N9', 'P9', 'D10') and (
-            letter not in _TABLE or letter == 'D' or not 5 <= grade <= 8):
+            letter not in _TABLE or letter == 'D' or not 5 <= grade <= 8
+            or (letter == 'J' and grade == 5)):
         return dict(check='outside_verified_subset')
     start = 0
     for row in _BANDS:
@@ -101,7 +140,14 @@ def verify(source, code, nominal, lower, upper, supplied, *, size_name='直径')
             return dict(edition='GB/T 1800.2-2020', table_number=table, check='conflict',
                         reason='表 9 脚注 a 规定 N9 仅适用于公称尺寸大于 1 mm')
         start = 1
-    expected = _deviations(row, letter, grade)
+    offset = None
+    if letter in ('r', 'R'):
+        start = 0
+        for stop, offset in _R_STEPS:
+            if nominal <= stop:
+                break
+            start = stop
+    expected = _deviations(row, letter, grade, offset)
     result = dict(edition='GB/T 1800.2-2020', table_number=table,
                   expected_over=fmt(start), expected_through=fmt(stop))
     if expected is None:

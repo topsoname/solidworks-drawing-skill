@@ -1909,7 +1909,9 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 
 - `nominal` 为共同公称尺寸，单位 mm。孔和轴分别给出极限尺寸 `limits_mm` 或相对公称尺寸的极限偏差 `deviations_um`，从小到大排列。两者同时给出时，换算后须一致。
 - 可在任一方附上所用表的出处及版本、代号、尺寸分段。检查 `over < nominal ≤ through`、孔轴大小写及部分代号的偏差方向。
-- 明确填写 `reference` 为 `GB/T 1800.2-2020`，可附表号，如 `GB/T 1800.2-2020 表 6`。在 0 < 公称尺寸 ≤ 500 mm 范围，核对孔 H、JS、K、M、N、P 和轴 f、g、h、js、k、m、n、p 的 5 至 8 级，另支持前述 6 个公差带。检查分段、表号和上下偏差。核对相符的一侧标记 `table_values_verified: true`。其他版次、来源、代号或范围保留为未核表值。
+- 明确填写 `reference` 为 `GB/T 1800.2-2020`，可附表号，如 `GB/T 1800.2-2020 表 6`。在 0 < 公称尺寸 ≤ 500 mm 范围，核对孔 F、G、H、JS、K、M、N、P、R 和轴 f、g、h、js、k、m、n、p、r 的 5 至 8 级。另核孔 J6 至 J8、轴 j5 至 j8 和前述 6 个公差带。检查分段、表号和上下偏差。核对相符的一侧标记 `table_values_verified: true`。其他版次、来源、代号或范围保留为未核表值。
+- 孔 F、G 见[表 4、5](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=12)。分别核对[表 8 的 J](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=16)和[表 24 的 j](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=35)。个别尺寸段与 JS 或 js 数值相同，不能据此互换代号。j8 仅在公称尺寸至 3 mm 时列有偏差，其后空格暂缓。
+- [表 11 的 R](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=19)和[表 27 的 r](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=38)在大于 50 mm 后分段更细。公称尺寸恰好 65 mm 时，R 与 r 均查大于 50 至 65 的基本偏差，公差带宽度仍按大于 50 至 80 的等级表核实。配对件各自填写所在行，不强制两侧的分段相同。标注偏差、极限尺寸及差值各自核准，不能用公差宽度相同推断上下限相符。
 - 250 < 公称尺寸 ≤ 315 mm 的 M6 孔按 [GB/T 1800.1 表 2 脚注 b](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/435fb34d98fadc44bf710adcf901b695.pdf#page=22)取上偏差 −9 μm。超过 50 mm 的 m8、n8 轴在表 25 中为空格，引用这两格时返回 `conflict`，不推算数值。M8、N8 孔另查表 9。
 - 分段包含公称尺寸但与表不符、表号或偏差不符时，`check` 为 `conflict`。保留所给值计算的 `gap_um` 及各侧的 `expected_deviations_um`，双方都能查表时另列 `reference_gap_um`，暂停判定。工序中的同类冲突也须先解决。程序不自动指定版本、改写图样或选配。
 - 最小差用最小孔减最大轴，最大差用最大孔减最小轴。例中为 19～60 μm。可用 `reported_gap_mm` 对照原资料的结果。两端颠倒或数值不符时保留所报值和复算值，暂停判定。

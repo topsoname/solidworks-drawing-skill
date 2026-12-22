@@ -192,6 +192,56 @@ class OffsetZoneTests(TestCase):
             spec['deviations_um'] = given
         return fit(spec)
 
+    def test_upper_and_lower_case_j_are_not_symmetric_by_default(self):
+        for code, d, table_no, a, b in (
+                ('J6', 16, 8, -5, 6), ('j6', 16, 24, -3, 8),
+                ('J7', 6, 8, -6, 6), ('j7', 6, 24, -4, 8),
+                ('J8', 50, 8, -15, 24), ('j5', 120, 24, -9, 6),
+                ('j6', 250, 24, -13, 16), ('j6', 251, 24, -16, 16),
+                ('j8', 3, 24, -6, 8)):
+            found = self.lookup(code, d, [a, b])
+            self.assertTrue(found['table']['table_values_verified'])
+            self.assertEqual(found['table']['table_number'], table_no)
+        self.assertEqual(self.lookup('j8', '3.0001')['table']['check'], 'conflict')
+        self.assertEqual(self.lookup('J5', 25)['table']['check'], 'outside_verified_subset')
+        shifted = self.lookup('J6', 16, [-3, 8])
+        self.assertEqual(shifted['table']['check'], 'conflict')
+        self.assertEqual(shifted['supplied']['deviations_um'], ['-3', '8'])
+
+    def test_R_and_r_use_their_own_subdivisions(self):
+        for code, d, start, stop, low, high in (
+                ('r5', 3, 0, 3, 10, 14), ('R7', 3, 0, 3, -20, -10),
+                ('R7', '3.01', 3, 6, -23, -11), ('R8', '3.01', 3, 6, -33, -15),
+                ('r6', 65, 50, 65, 41, 60), ('r6', '65.0001', 65, 80, 43, 62),
+                ('R6', 65, 50, 65, -54, -35), ('R6', 66, 65, 80, -56, -37),
+                ('R5', 225, 200, 225, -94, -74), ('R7', 355, 315, 355, -144, -87),
+                ('r7', 356, 355, 400, 114, 171), ('R8', 500, 450, 500, -229, -132)):
+            row = self.lookup(code, d, [low, high])['table']
+            self.assertEqual(row['check'], 'matched', row)
+            self.assertEqual(row['table_number'], 11 if code.isupper() else 27)
+            self.assertEqual(row['expected_over'], str(start))
+            self.assertEqual(row['expected_through'], str(stop))
+
+    def test_mating_features_can_reference_different_size_steps(self):
+        query = dict(method='limits', nominal=64,
+                     hole=dict(table=table('H7', 50, 80), deviations_um=[0, 30]),
+                     shaft=dict(table=table('r6', 50, 65), deviations_um=[41, 60]))
+        self.assertEqual(fit(query)['gap_um'], ['-60', '-11'])
+        self.assertEqual(fit(query)['status'], 'review_only')
+        query['shaft']['table']['through'] = 80
+        self.assertEqual(fit(query)['status'], 'hold')
+        self.assertEqual(fit(query)['shaft']['table']['expected_through'], '65')
+
+    def test_F_and_G_have_the_same_clearance_as_mirrored_shaft_zones(self):
+        for letter, n, low, high, num in (
+                ('F', 20, 20, 41, 4), ('G', 128, 14, 54, 5)):
+            h = self.lookup(letter+'7', n, [low, high])['table']
+            s = self.lookup(letter.lower()+'7', n, [-high, -low])['table']
+            self.assertEqual(h['table_number'], num)
+            self.assertTrue(h['table_values_verified'] and s['table_values_verified'])
+        self.assertEqual(self.lookup('F8', 80, [30, 76])['table']['check'], 'matched')
+        self.assertEqual(self.lookup('G5', 500, [20, 47])['table']['check'], 'matched')
+
     def test_hole_correction_limits_and_shaft_grade_switch(self):
         cases = [
             ('K8', 3, 8, -14, 0), ('K8', '3.0001', 8, -13, 5),
