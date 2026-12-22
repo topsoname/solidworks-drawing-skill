@@ -1,4 +1,5 @@
 """Read current, user-supplied finished geometry as evidence for a roughing plan."""
+import re
 from collections import Counter
 from math import isclose, isfinite
 from pathlib import Path
@@ -220,6 +221,28 @@ def _checked_mass(api, extension, volume):
         return None, 'unavailable'
 
 
+# Search only inside one annotation. A matched hole could still be solid,
+# pre-drilled or complete here. These terms never select a machining stage.
+_ROUTE_WORDS = re.compile(
+    r'配作(?!业)|配做|配钻(?!模板|床|头)|配铰(?!链|刀)|配镗|配磨|配攻|配制销孔|'
+    r'合[镗钻铰]|(?<!不)同[镗钻铰]|一起加工|同时加工|配合加工|组合加工|'
+    r'焊后加工|固定后加工|后序加工|后续加工|预镗|'
+    r'暂不加工|暂不钻|留实料|不钻通|不钻孔|预钻|[只仅]钻|留底孔|预留孔|留铰|留镗|待铰|待钻'
+)
+_STAGE_WORDS = re.compile(
+    r'装配[时后前]|装好后|合装后|合箱后|合模后|组装[时后]|装焊后|安装[时后]|'
+    r'定位销后|打销后|叠合后|拆开后'
+)
+_CUTTING = re.compile(r'[钻铰锪镗铣刨磨]|攻[丝牙螺]|加工|切削|切割|修配|留量|余量|销孔|留实')
+
+
+def _route_terms(compact):
+    matches = list(_ROUTE_WORDS.finditer(compact))
+    if matches or _CUTTING.search(compact):
+        matches.extend(_STAGE_WORDS.finditer(compact))
+    return list(dict.fromkeys(m.group() for m in sorted(matches, key=lambda m: m.start())))
+
+
 def overview(report):
     """Keep title block notes and detailed face records in the local report."""
     model = report['model']
@@ -234,15 +257,20 @@ def overview(report):
     drawing = report['finished']
     if drawing is None:
         return result
-    words = ('技术要求', '技术条件', '配磨', '留磨', '配作', '等高', '余量', '留量',
+    words = ('技术要求', '技术条件', '留磨', '等高', '余量', '留量',
              '时效', '热处理', '调质', '淬火', '退火', '精磨', '粗车', '粗铣', '下料')
     for i, mark in enumerate(drawing['marks']):
         ref = dict(mark_index=i, sheet=mark['sheet'], view=mark['view'], name=mark['name'])
         if mark.get('override'):
             result['overrides'].append(dict(ref, display=mark['display'], model_mm=mark.get('model_mm')))
         raw = mark.get('note') or ' '.join(mark.get('display', ()))
-        if any(word in ''.join(raw.split()) for word in words):
-            result['requirements'].append(dict(ref, text=raw))
+        compact = ''.join(raw.split())
+        terms = _route_terms(compact)
+        if terms or any(word in compact for word in words):
+            item = dict(ref, text=raw)
+            if terms:
+                item['route_terms'] = terms
+            result['requirements'].append(item)
     return result
 
 

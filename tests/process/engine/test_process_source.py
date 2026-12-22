@@ -169,6 +169,59 @@ class RoughSourceTests(TestCase):
         self.assertEqual(report, saved)
         self.assertFalse(overview(summarize(model, None))['requirements'])
 
+    def _source_hints(self, marks):
+        obj = specimen()
+        model = geometry(obj, obj.strip_contours, VOLUME)
+        report = summarize(model, dict(marks=marks))
+        saved = deepcopy(report)
+        result = overview(report)
+        self.assertEqual(report, saved)
+        self.assertEqual(result['status'], 'review_only')
+        self.assertFalse(result['approved'] or result['released'])
+        return result
+
+    def test_match_and_pilot_notes_keep_context_without_assigning_work(self):
+        ref = dict(kind=6, sheet='2', view=None, name='N1')
+        text = '销孔装配时配 钻、配\n铰。另一侧不许配钻。'
+        marks = [dict(ref, note=text), dict(ref, name='N2', note='仅钻底孔，合箱后再镗')]
+        a, b = self._source_hints(marks)['requirements']
+        self.assertEqual(a, dict(mark_index=0, sheet='2', view=None, name='N1', text=text,
+                                 route_terms=['装配时', '配钻', '配铰']))
+        self.assertEqual(b['route_terms'], ['仅钻', '合箱后'])
+
+    def test_fragmented_hole_callout_with_override(self):
+        mark = _mark(dimension(hole=True, override=True, dangling=True), '3', 'end', call)
+        mark['display'] = ['2×', '销孔', '预', '钻', '留', '铰']
+        result = self._source_hints([mark])
+        hint, = result['requirements']
+        self.assertEqual(hint['text'], ' '.join(mark['display']))
+        self.assertEqual(hint['route_terms'], ['预钻', '留铰'])
+        self.assertEqual(hint['view'], 'end')
+        self.assertEqual(result['overrides'][0]['mark_index'], hint['mark_index'])
+        self.assertEqual([f['reason'] for f in result['flags'] if 'mark_index' in f],
+                         ['dangling', 'override'])
+
+    def test_no_combination_across_notes_or_tool_names(self):
+        marks = [dict(kind=6, sheet='1', view=None, name=str(i), note=note) for i, note in enumerate(
+            ('装配作业指导书', '不同钻头', '装配铰链', '装配钻模板', '配', '铰', '装配图', '销孔',
+             '装配时注意方向', '装配后运动平稳'))]
+        self.assertFalse(self._source_hints(marks)['requirements'])
+
+    def test_qualifiers_and_negations_are_reviewed_verbatim(self):
+        for raw, expected in (('安装后与盖板一起加工', ['安装后', '一起加工']),
+                              ('拆开后镗孔', ['拆开后']),
+                              ('装配后进行配合加工', ['装配后', '配合加工']),
+                              ('不配作。上面配磨', ['配作', '配磨']),
+                              ('先留实料，暂不加工', ['留实料', '暂不加工']),
+                              ('装入定位销后合镗两孔', ['定位销后', '合镗']),
+                              ('不钻通，后序加工', ['不钻通', '后序加工']),
+                              ('调质，精磨', None)):
+            with self.subTest(text=raw):
+                mark = dict(kind=6, sheet='1', view='v', name='A', note=raw)
+                hint, = self._source_hints([mark])['requirements']
+                self.assertEqual(hint['text'], raw)
+                self.assertEqual(hint.get('route_terms'), expected)
+
     def test_check_all_views_and_restore_original_sheet_on_error(self):
         part = Path(__file__).resolve()
         configuration = NS(Name='actual')
