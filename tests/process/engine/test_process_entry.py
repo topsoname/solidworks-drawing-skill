@@ -308,7 +308,7 @@ class EntryPointTests(unittest.TestCase):
                 name = 'allowance'
             if 'cut_length' in data:
                 name = 'parting'
-            if data.get('method') in ('undercut', 'drill_web', 'flange_exit', 'blind_stops', 'groove_probe'):
+            if data.get('method') in ('undercut', 'drill_web', 'flange_exit', 'blind_stops', 'center_seat', 'groove_probe'):
                 name = 'access'
             if 'indirect' in data:
                 name = 'recheck'
@@ -427,6 +427,16 @@ class EntryPointTests(unittest.TestCase):
                 blocked = self.run_cli(name, str(f))
                 self.assertEqual(blocked.returncode, 3)
                 self.assertIn('左侧第 2 段', json.loads(blocked.stdout)['reason'])
+            elif data.get('method') == 'center_seat':
+                self.assertEqual(result['status'], 'review_only')
+                self.assertAlmostEqual(float(result['axial_overlap'][0]), 2.946781107, places=7)
+                self.assertEqual(result['trim_window'][0], '0')
+                self.assertFalse(result['released'] or result['approved'] or result['applied'])
+                data['trim'] = [1, 1.1]
+                f.write_text(json.dumps(data), 'utf8')
+                held = self.run_cli(name, f)
+                self.assertEqual(held.returncode, 3, held.stderr)
+                self.assertEqual(json.loads(held.stdout)['issues'], ['seat_length'])
             elif data.get('method') == 'blind_stops':
                 self.assertEqual(result['status'], 'review_only')
                 self.assertEqual(result['stops']['pilot']['common_coordinate_window'], ['-20.36', '-20.09'])
@@ -667,7 +677,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*11 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'groove_probe', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*11 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'center_seat', 'groove_probe', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

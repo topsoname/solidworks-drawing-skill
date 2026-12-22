@@ -119,6 +119,9 @@ def access(spec):
     if spec.get('method') == 'flange_exit':
         from process_flange_exit import flange_exit
         return flange_exit(spec)
+    if spec.get('method') == 'center_seat':
+        from process_center_seat import center_seat
+        return center_seat(spec)
     if spec.get('method') == 'blind_stops':
         from process_blind_stops import blind_stops
         return blind_stops(spec)
