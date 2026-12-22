@@ -84,4 +84,6 @@
 
 [模锻滚轮零件图与工序表](https://www.alloschool.com/assets/documents/course-138/examen-si-2-bac-stm-2015-session-rattrapage-sujet.pdf#page=17)和[评分参考](https://lakhlil.com/wp-content/uploads/2022/08/BAC-2015-SI-Rattrapage-STM-Corrige-2-1.pdf#page=7)可对照换面支承和直径目标。第 20 序的支承面应结合第 10 序完成的表面及直接控制尺寸辨认。[轮廓坐标](https://lakhlil.com/wp-content/uploads/2022/08/BAC-2015-SI-Rattrapage-STM-Corrige-2-1.pdf#page=9)取公差带中值，仅为该例选择。[工艺分析课件图 6-13](https://exp.lnc.edu.cn/suite/portal/blob?filename=42501425.pdf&key=42501425#page=8)中一处外圆偏差与括号内对称表达的下限不同。逐端回代，不替原图选择小数位，也不从加工目标反改图面要求。
 
+[转速器盘工艺资料](https://www.renrendoc.com/paper/87435414.html)的钻铰余量可用于反查整批保证条件。对照[孔的极限偏差表](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=14)和[轴的极限偏差表](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=33)，按每道实际指定的工序代号和公称尺寸分别查表，尤其要区分 11 级与 12 级的表头单位。记录中的经济精度、刀具标记和实测加工范围要分开核实。资料给的正名义余量并不保证相邻两道极限间仍留有材料。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

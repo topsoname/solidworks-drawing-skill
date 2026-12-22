@@ -794,6 +794,7 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(report['finding'], 'outside_target')
                 self.assertEqual(report['overall']['finding'], 'within_target')
             elif name == 'recheck' and data.get('method') == 'tolerance_center':
+                self.assertEqual(result['items']['粗镗孔']['limits_mm'], ['42', '42.25'])
                 outer = result['items']['外圆']['setting']
                 self.assertEqual(outer['permitted_mm'], ['49.948', '49.98'])
                 self.assertEqual(outer['actual_mm'], ['49.959', '49.989'])

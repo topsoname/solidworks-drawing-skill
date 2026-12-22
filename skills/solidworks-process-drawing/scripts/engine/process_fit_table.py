@@ -91,8 +91,8 @@ def _deviations(row, letter, grade, r_offset):
     elif letter in ('R', 'r'):
         delta = width-values[grade-5] if stop > 3 and grade <= 7 else 0
         high = width+r_offset if letter == 'r' else delta-r_offset
-    elif letter in ('H', 'h', 'f', 'g'):
-        high = {'H': width, 'h': 0, 'f': values[5], 'g': values[6]}[letter]
+    elif letter in ('f', 'g'):
+        high = values[5 if letter == 'f' else 6]
     else:
         offset = values[7+'kmnp'.index(letter.lower())]
         if letter.islower():
@@ -113,6 +113,20 @@ def _deviations(row, letter, grade, r_offset):
     return high-width, high
 
 
+def _basic_zone(nominal, letter, grade):
+    """Tables 6 and 22 use the IT widths except for their blank or restricted cells."""
+    from process_standard_tolerance import width_mm
+
+    width, start, stop = width_mm(nominal, 'IT'+str(grade))
+    if stop == 3:
+        if grade >= 17:  # Both columns are blank even above 1 mm in this first band.
+            return start, stop, None
+        if grade >= 14:
+            start = 1
+    um = width*1000
+    return start, stop, (0, um) if letter == 'H' else (-um, 0)
+
+
 def verify(source, code, nominal, lower, upper, supplied, *, size_name='直径'):
     """Compare both endpoints. The calling drawing determines the edition."""
     edition = fullmatch(r'GB\s*/\s*T\s*1800\.2\s*[-—–－]\s*(\d{4})(?:\s*表\s*(\d+))?', source)
@@ -121,33 +135,42 @@ def verify(source, code, nominal, lower, upper, supplied, *, size_name='直径')
     if edition[1] != '2020':
         return dict(check='other_edition')
     match = fullmatch(r'([a-zA-Z]+)([1-9][0-9]?)', code)
-    if not match or not 0 < nominal <= 500:
+    if not match or nominal <= 0:
         return dict(check='outside_verified_subset')
     letter, grade = match[1], int(match[2])
-    if code not in ('h9', 'H9', 'JS9', 'N9', 'P9', 'D10') and (
-            letter not in _TABLE or letter == 'D' or not 5 <= grade <= 8
-            or (letter == 'J' and grade == 5)):
-        return dict(check='outside_verified_subset')
-    start = 0
-    for row in _BANDS:
-        if nominal <= row[0]:
-            break
-        start = row[0]
-    stop = row[0]
-    table = _TABLE[letter]
-    if code == 'N9' and stop == 3:
-        if nominal <= 1:
+    if letter in ('H', 'h'):
+        if nominal > 3150 or grade > 18:
+            return dict(check='outside_verified_subset')
+        table = _TABLE[letter]
+        if 14 <= grade <= 16 and nominal <= 1:
             return dict(edition='GB/T 1800.2-2020', table_number=table, check='conflict',
-                        reason='表 9 脚注 a 规定 N9 仅适用于公称尺寸大于 1 mm')
-        start = 1
-    offset = None
-    if letter in ('r', 'R'):
+                        reason=f'表 {table} 脚注 a 规定 {code} 仅适用于公称尺寸大于 1 mm')
+        start, stop, expected = _basic_zone(nominal, letter, grade)
+    else:
+        if nominal > 500 or (code not in ('JS9', 'N9', 'P9', 'D10') and (
+                letter not in _TABLE or letter == 'D' or not 5 <= grade <= 8
+                or (letter == 'J' and grade == 5))):
+            return dict(check='outside_verified_subset')
         start = 0
-        for stop, offset in _R_STEPS:
-            if nominal <= stop:
+        for row in _BANDS:
+            if nominal <= row[0]:
                 break
-            start = stop
-    expected = _deviations(row, letter, grade, offset)
+            start = row[0]
+        stop = row[0]
+        table = _TABLE[letter]
+        if code == 'N9' and stop == 3:
+            if nominal <= 1:
+                return dict(edition='GB/T 1800.2-2020', table_number=table, check='conflict',
+                            reason='表 9 脚注 a 规定 N9 仅适用于公称尺寸大于 1 mm')
+            start = 1
+        offset = None
+        if letter in ('r', 'R'):
+            start = 0
+            for stop, offset in _R_STEPS:
+                if nominal <= stop:
+                    break
+                start = stop
+        expected = _deviations(row, letter, grade, offset)
     result = dict(edition='GB/T 1800.2-2020', table_number=table,
                   expected_over=fmt(start), expected_through=fmt(stop))
     if expected is None:

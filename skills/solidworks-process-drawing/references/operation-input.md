@@ -404,7 +404,7 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 1. 末行 `nominal_mm` 是最终基本尺寸。每道余量归在切除它的那一行。`diameter_allowance_mm` 为名义直径差，`radial_allowance_mm` 为名义单边量，只给其一。倒推上道时外圆 `outer` 加直径差，内孔 `inner` 减直径差。第一行是已有的圆柱面。实心料钻孔后继续扩、镗、铰时，由钻后的第一段有效孔径起算。
 2. 例中依次倒推得 40.3、41.8 和 44.2。另选料时在第一行填实际选用规格 `selected_nominal_mm` 和该规格的公差。本例按 45 棒料，粗车名义直径余量从 2.4 改为 3.2，调整量 0.8。后续不动。程序不选购料规格，缺料或切不净时暂停。
 3. 每行的公差依据选四者之一。已知上下偏差时在 `deviations_mm` 按下、上顺序给出 mm。已明确等级和公差带位置时用 `grade`。已有公差带代号时用 `table` 按指定的[孔轴极限偏差表](#孔与轴的配合)核对。只有基本尺寸时用 `"unknown_limits":true` 保留未决项，仍可验算其他连续且已知的工步，不跨过缺项虚构单刀切除量。
-4. `grade` 仅按 [GB/T 1800.1-2020 表 1](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/435fb34d98fadc44bf710adcf901b695.pdf#page=20)及续表查公差宽度。各道分别按本行基本尺寸查大于下界至包含上界的区间。IT01、IT0 只到 500 mm，IT1 至 IT18 到 3150 mm。`placement` 按工艺依据指定为下偏差零 `lower_zero`、上偏差零 `upper_zero` 或对称 `symmetric`。不根据工序名称推定。成品 g6 取原代号的两端偏差，不能用单独的 IT6 替代。
+4. `grade` 仅按 [GB/T 1800.1-2020 表 1](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/435fb34d98fadc44bf710adcf901b695.pdf#page=20)及续表查公差宽度。各道分别按本行基本尺寸查大于下界至包含上界的区间。IT01、IT0 只到 500 mm，IT1 至 IT18 到 3150 mm。`placement` 按工艺依据指定为下偏差零 `lower_zero`、上偏差零 `upper_zero` 或对称 `symmetric`。不根据工序名称推定。若明确标为 H12 或 h10 等，可直接给相应的 `table`，会按孔轴表的脚注及空格再核。钻头或铰刀的公差等级不能代替加工后的孔径等级。成品 g6 取原代号的两端偏差，不能用单独的 IT6 替代。
 5. `max_offset_mm` 是相对前一轴线的径向偏移上界。可用 `stock_mm` 另给本刀必须满足的单边切除量范围。例中粗车后实际直径为 41.55～41.8，半精车后为 40.238～40.3，磨后为 39.975～39.991。磨削单边实际范围为 0.1135～0.1725。粗车行的 `to_final` 直接核对到成品还余单边 0.7495～0.9425，各次偏移按独立上界相加。
 6. 与已有工序卡对照时，可在任一行内加 `"reported":{"basis":"卡片 B","nominal_mm":41.8,"limits_mm":[41.55,41.8]}`。也可对照 `deviations_mm`。数字不符或偏差次序颠倒时保留两组并暂停。适用范围限于理想圆柱和平行轴线，另核断续面、热处理变形、形状误差和夹持。只有允许去量上下界而没有名义分配时，见下一节。
 7. 有具体加工目标时，在相应工序行用 `setting` 核对[公差带中值与加工目标](#公差带中值与加工目标)。例中磨削目标为 39.983，计入给定误差为 39.979～39.988。仍按原有完整公差带核对相邻工序余量，不能直接用设定值缩窄工序极限。缺失公差时记录 `setting_pending`。
@@ -2039,6 +2039,9 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 {
   "method":"tolerance_center", "basis":"尺寸原表和计算表 A 版",
   "items":{
+    "粗镗孔":{"role":"hole","nominal_mm":42,
+      "table":{"reference":"GB/T 1800.2-2020 表 6","zone":"H12"},
+      "symmetric":{"center_mm":42.125,"plus_minus_mm":0.125}},
     "台阶距离":{"role":"length","nominal_mm":26,"deviations_mm":[-0.1,0.3],
       "symmetric":{"center_mm":26.1,"plus_minus_mm":0.2}},
     "外圆":{"role":"shaft","nominal_mm":50,
@@ -2288,7 +2291,7 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 - `product.check` 只反映所列公称宽度与代号。未给产品标准时仅核线性尺寸，不能据此认定产品符合标准。给了其他产品或版次则单列未核实。导向型、半圆键及非标准规格另核，不能改用普通型键的要求。键高、长度、端部型式及轴和轮毂槽宽的选取均不在本项中。
 - 凡有键和相应槽且这两项均核表成功，`slot_minus_key` 分别给出槽宽减键宽的有符号差。例中轴槽为 −43～27 μm，轮毂槽为 −21.5～48.5 μm。两处都需核实。仅有代号时所得是查表推算范围。任一项版次、表号、尺寸段、代号或数值未核实，整体暂缓，只显示无冲突的配对结果。
 - 差值按全宽计算，单侧实际间隙还要看相对位置。同一根键的宽度在两处相同，两组极限差不能当作独立值再次相加减。此项不核键顶间隙、槽深、圆角、形位、实际装入状态及承载，不能据此判定配合可用。
-- 在原查表范围外，另核 [GB/T 1800.2—2020](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=8450464EA932756AE6C10593E68AA1AF) 表 3、6、7、9、10、22 中的 D10、H9、JS9、N9、P9、h9。仍限公称尺寸至 500 mm。按表 9 脚注 a，N9 只用于大于 1 mm，首段为 1 < 公称尺寸 ≤ 3 mm。此处查表范围不能替代平键、键槽标准的适用条件。单项直径与配合核对共用这些表值。
+- 键和槽所用的线性尺寸表中，D10、JS9、N9、P9 核至 500 mm。N9 按表 9 脚注 a 仅用于大于 1 mm，首段为 1 < 公称尺寸 ≤ 3 mm。H 和 h 的查表范围见下节。线性尺寸表不能替代平键、键槽产品标准的适用条件。
 
 ### 孔与轴的配合
 
@@ -2311,7 +2314,9 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 - `nominal` 为共同公称尺寸，单位 mm。孔和轴分别给出极限尺寸 `limits_mm` 或相对公称尺寸的极限偏差 `deviations_um`，从小到大排列。两者同时给出时，换算后须一致。
 - 图样只给公差带和指定标准时，可在 `limits` 或工序 `diameter_fits` 中单独用 `table` 描述该侧。例见下文。给定的数值始终按原值复算，查表只补缺失的极限，不覆盖已有数值。
 - 可在任一方附上所用表的出处及版本、代号、尺寸分段。检查 `over < nominal ≤ through`、孔轴大小写及部分代号的偏差方向。
-- 明确填写 `reference` 为 `GB/T 1800.2-2020`，可附表号，如 `GB/T 1800.2-2020 表 6`。在 0 < 公称尺寸 ≤ 500 mm 范围，核对孔 F、G、H、JS、K、M、N、P、R 和轴 f、g、h、js、k、m、n、p、r 的 5 至 8 级。另核孔 J6 至 J8、轴 j5 至 j8 和前述 6 个公差带。检查分段、表号和上下偏差。核对相符的一侧标记 `table_values_verified: true`。其他版次、来源、代号或范围保留为未核表值。
+- 明确填写 `reference` 为 [GB/T 1800.2-2020](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=8450464EA932756AE6C10593E68AA1AF)，可附表号，如 `GB/T 1800.2-2020 表 6`。检查分段、表号和上下偏差。核对相符的一侧标记 `table_values_verified: true`。其他版次、来源、代号或范围保留为未核表值。
+- [表 6 的 H](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=14) 和 [表 22 的 h](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=33) 分别以下偏差为零、上偏差为零核对。1 至 13 级查 0 < 公称尺寸 ≤ 3150 mm，14 至 16 级须大于 1 mm，首段写 `over: 1`、`through: 3`。17、18 级至 3 mm 一栏留空，只从大于 3 mm 起核，均至 3150 mm。表 1 有 IT 宽度不表示指定代号有对应数据。IT01、IT0 不作 H 或 h 查表。下极限尺寸须为正。
+- 其余已核范围为 0 < 公称尺寸 ≤ 500 mm，含孔 F、G、JS、K、M、N、P、R 和轴 f、g、js、k、m、n、p、r 的 5 至 8 级，另核孔 J6 至 J8、轴 j5 至 j8 及上节的 D10、JS9、N9、P9。
 - 孔 F、G 见[表 4、5](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=12)。分别核对[表 8 的 J](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=16)和[表 24 的 j](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=35)。个别尺寸段与 JS 或 js 数值相同，不能据此互换代号。j8 仅在公称尺寸至 3 mm 时列有偏差，其后空格暂缓。
 - [表 11 的 R](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=19)和[表 27 的 r](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=38)在大于 50 mm 后分段更细。公称尺寸恰好 65 mm 时，R 与 r 均查大于 50 至 65 的基本偏差，公差带宽度仍按大于 50 至 80 的等级表核实。配对件各自填写所在行，不强制两侧的分段相同。标注偏差、极限尺寸及差值各自核准，不能用公差宽度相同推断上下限相符。
 - 250 < 公称尺寸 ≤ 315 mm 的 M6 孔按 [GB/T 1800.1 表 2 脚注 b](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/435fb34d98fadc44bf710adcf901b695.pdf#page=22)取上偏差 −9 μm。超过 50 mm 的 m8、n8 轴在表 25 中为空格，引用这两格时返回 `conflict`，不推算数值。M8、N8 孔另查表 9。

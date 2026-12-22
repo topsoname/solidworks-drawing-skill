@@ -84,7 +84,7 @@ class TableTests(TestCase):
                          shaft=dict(deviations_um=[lo, hi], table=table(shaft, a, b))))
             self.assertEqual(q['status'], 'review_only', q.get('reason'))
             self.assertTrue(all(q[k]['table']['table_values_verified'] for k in ('hole', 'shaft')))
-        for code, d, a, b in [('H10', 18, 10, 18), ('H5', 501, 500, 630)]:
+        for code, d, a, b in [('H0', 18, 10, 18), ('H5', 3151, 3150, 4000)]:
             data = dict(method='limits', nominal=d, hole=dict(deviations_um=[0, 2], table=table(code, a, b)),
                         shaft=dict(deviations_um=[-34, -16]))
             self.assertEqual(fit(data)['hole']['table']['check'], 'outside_verified_subset')
@@ -191,6 +191,78 @@ class OffsetZoneTests(TestCase):
         if given is not None:
             spec['deviations_um'] = given
         return fit(spec)
+
+    def test_basic_hole_and_shaft_from_one_to_eighteen(self):
+        bands = [
+            (3, 1, 0, 3, '0.8'), ('3.000000000000000001', 1, 3, 6, '1'),
+            (8, 4, 6, 10, '4'), (25, 10, 18, 30, '84'),
+            (25, 11, 18, 30, '130'), (25, 12, 18, 30, '210'),
+            (250, 13, 180, 250, '720'), (500, 16, 400, 500, '4000'),
+            ('500.000000000000000001', 5, 500, 630, '32'),
+            (1250, 15, 1000, 1250, '4200'), (2500, 17, 2000, 2500, '17500'),
+            (3150, 18, 2500, 3150, '33000')]
+        for size, grade, a, b, width in bands:
+            for letter, t, offsets in [('H', 6, ['0', width]), ('h', 22, ['-'+width, '0'])]:
+                zone = letter+str(grade)
+                data = self.lookup(zone, size, offsets, 'GB/T 1800.2-2020 表 '+str(t))
+                self.assertEqual(data['status'], 'review_only', data.get('reason'))
+                row = data['table']
+                self.assertEqual((row['expected_over'], row['expected_through']), (str(a), str(b)))
+                self.assertEqual(row['expected_deviations_um'], offsets)
+                self.assertTrue(row['table_values_verified'])
+
+    def test_first_band_footnotes_and_blank_cells(self):
+        for letter in 'Hh':
+            for grade in (14, 15, 16):
+                zone = letter+str(grade)
+                self.assertIn('脚注', self.lookup(zone, 1)['reason'])
+                for size in ('1.000000000000000001', 3):
+                    self.assertEqual(self.lookup(zone, size)['table']['expected_over'], '1')
+            for grade in (17, 18):
+                zone = letter+str(grade)
+                for size in (1, 2, 3):
+                    check = self.lookup(zone, size)
+                    self.assertIn('未列', check['reason'])
+                    self.assertNotIn('expected_limits_mm', check['table'])
+                check = self.lookup(zone, '3.000000000000000001')
+                self.assertEqual(check['status'], 'review_only')
+                self.assertEqual(check['table']['expected_over'], '3')
+        self.assertEqual(self.lookup('H13', 1)['status'], 'review_only')
+        self.assertIn('下限须为正', self.lookup('h13', '.14')['reason'])
+
+    def test_basic_zone_range_and_table_number_do_not_leak(self):
+        for zone, size in [('H7', '3150.0000001'), ('h10', 3200), ('g6', 501),
+                           ('J6', 800), ('H0', 18), ('h01', 18), ('JS10', 18)]:
+            self.assertEqual(self.lookup(zone, size)['table']['check'], 'outside_verified_subset')
+        wrong = self.lookup('H12', 80, source='GB/T 1800.2-2020 表 22')
+        self.assertEqual(wrong['status'], 'hold')
+        self.assertIn('表号应为 6', wrong['reason'])
+        self.assertEqual(self.lookup('h12', 50, [-.25, 0])['status'], 'hold')
+
+    def test_tool_label_cannot_rescue_an_overlapping_process_band(self):
+        from process_diameter_schedule import diameter_schedule
+        stages = [
+            dict(name='pilot', table=table('H12', 10, 18)),
+            dict(name='finish', nominal_mm=16, table=table('H9'), max_offset_mm=.005,
+                 diameter_allowance_mm=.15)]
+        data = dict(kind='diameter_schedule', basis='示例', units='mm', surface='inner', stages=stages)
+        r = diameter_schedule(data)
+        self.assertEqual(r['status'], 'hold')
+        self.assertEqual(r['cuts'][0]['radial_stock_mm'], ['-0.02', '0.1015'])
+        self.assertEqual(r['issues'][0]['kind'], 'no_positive_stock')
+        stages[0]['table']['zone'] = 'H11'
+        r = diameter_schedule(data)
+        self.assertEqual(r['status'], 'review_only')
+        self.assertEqual(r['cuts'][0]['radial_stock_mm'], ['0.015', '0.1015'])
+
+    def test_both_basic_zones_in_large_diameter_fit(self):
+        r = fit(dict(method='limits', nominal=630,
+                     hole=dict(table=table('H11', 500, 630)),
+                     shaft=dict(table=table('h12', 500, 630))))
+        self.assertEqual(r['status'], 'review_only', r.get('reason'))
+        self.assertEqual(r['gap_um'], ['0', '1140'])
+        self.assertEqual(r['hole']['limits_mm'], ['630', '630.44'])
+        self.assertEqual(r['shaft']['limits_mm'], ['629.3', '630'])
 
     def test_upper_and_lower_case_j_are_not_symmetric_by_default(self):
         for code, d, table_no, a, b in (
