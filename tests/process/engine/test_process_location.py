@@ -179,3 +179,72 @@ class LocationTests(TestCase):
         for key, expected in [('center', .084852813742), ('upper', .144852813742),
                               ('lower', .024852813742)]:
             self.assertAlmostEqual(float(values[key]['variation']), expected, places=11)
+
+    def test_tangent_normal_cancels_contact_generatrix(self):
+        face = dict(on='od', work='h', locator='tangent_plane', datum='od', direction_deg=0)
+        for direction, sign in ((0, 1), (180, -1), (60, .5), (90, 0), (120, -.5)):
+            points = dict(minus=-1, axis=0, plus=1)
+            data = setup(**{p: dict(face, point=p, direction_deg=direction) for p in points})
+            before = deepcopy(data)
+            results = result(data)
+            self.assertEqual(before, data)
+            for p, pos in points.items():
+                row = results[p]
+                self.assertAlmostEqual(float(row['variation']), abs(sign+pos)*.04)
+                self.assertFalse(row['estimated_trig'])
+                self.assertNotIn('axis_projection', row)
+                self.assertNotIn('relative_axis_projection', row)
+
+    def test_step_support_distinguishes_zone_and_one_sided_range(self):
+        face = dict(on='large', work='h', locator='tangent_plane', datum='od',
+                    direction_deg=0, point='minus')
+        data = setup(zone=dict(face, coaxial_zone_diameter=.024, max_variation=.114),
+                     signed=dict(face, axis_limits=[.004, .012]),
+                     measured=dict(face, axis_limits=[-.012, -.012]),
+                     total=dict(face, axis_span=.024))
+        checks = result(data)
+        self.assertEqual(checks['zone']['relative_axis_projection'], dict(
+            source='coaxial_zone_diameter', minimum='-0.012', maximum='0.012', peak_abs='0.012', span='0.024'))
+        self.assertEqual(checks['signed']['relative_axis_projection'], dict(
+            source='axis_limits', minimum='0.004', maximum='0.012', peak_abs='0.012', span='0.008'))
+        self.assertEqual(checks['zone']['variation'], '0.114')
+        self.assertEqual(checks['signed']['variation'], '0.098')
+        self.assertEqual(checks['measured']['variation'], '0.09')
+        self.assertEqual(checks['measured']['relative_axis_projection']['peak_abs'], '0.012')
+        self.assertEqual(checks['total']['variation'], '0.114')
+        self.assertNotIn('relative_axis_projection', checks['total'])
+        data['operations'][0]['location_errors']['zone']['max_variation'] = .1139
+        self.assertEqual(review(data)['status'], 'hold')
+
+    def test_seated_pin_and_other_axis_movement_are_distinct(self):
+        p = pin(locator='seated_pin', point='minus', direction_deg=180, datum='od',
+                coaxial_zone_diameter=.02)
+        r = result(setup(d=p))['d']
+        self.assertEqual(r['axis_projection']['span'], '0.04')
+        self.assertEqual(r['axis_projection']['peak_abs'], '0.05')
+        self.assertEqual(r['relative_axis_projection']['span'], '0.02')
+        self.assertEqual(r['relative_axis_projection']['peak_abs'], '0.01')
+        self.assertEqual(r['variation'], '0.1')
+
+    def test_vee_projection_on_distinct_radius(self):
+        r = result(setup(f=vee(30, 'minus', datum='large', axis_limits=[-.003, .005])))['f']
+        self.assertAlmostEqual(float(r['variation']), .04*cos(radians(30))/sin(radians(45))+.05+.008)
+        self.assertTrue(r['estimated_trig'])
+
+    def test_tangent_and_axis_require_unique_compatible_input(self):
+        face = dict(on='large', work='h', locator='tangent_plane', datum='od',
+                    direction_deg=90, point='axis', coaxial_zone_diameter=.012)
+        for bad in [dict(included_deg=60), dict(pin_diameter=[12, 12]), dict(max_axis_offset=0),
+                    dict(on='b'), dict(axis_span=.006), dict(axis_limits=[0, .012]),
+                    dict(coaxial_zone_diameter=0), dict(coaxial_zone_diameter=-1),
+                    dict(direction_deg=185), dict(datum='large')]:
+            with self.subTest(bad=bad):
+                self.assertEqual(review(setup(t={**face, **bad}))['status'], 'hold')
+        moved = setup(d=face)
+        moved['stock']['large']['xy'] = [3, 0]
+        self.assertEqual(review(moved)['status'], 'hold')
+        unknown = setup(d=pin(datum='od', coaxial_zone_diameter=.04))
+        del unknown['stock']['b']['xy']
+        self.assertEqual(review(unknown)['status'], 'hold')
+        for bad in (pin(axis_limits=[0, 1]), vee(datum='large', axis_limits=[.06, .03])):
+            self.assertEqual(review(setup(d=bad))['status'], 'hold')

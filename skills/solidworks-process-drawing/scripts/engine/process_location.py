@@ -1,4 +1,4 @@
-"""One-direction setup variation on ideal V blocks and plain round pins, in mm."""
+"""One-direction setup variation on planes, V blocks and plain round pins, in mm."""
 from decimal import Decimal, localcontext
 from fractions import Fraction
 
@@ -54,10 +54,33 @@ def _axis(body, planes):
     return direction[1] if direction else body.get('axis')
 
 
+def _relative(spec, base, datum, same, planes):
+    keys = set(spec).intersection(('axis_span', 'axis_limits', 'coaxial_zone_diameter'))
+    require(len(keys) == (0 if same else 1), '异要素须给一种轴位依据，同一要素不重复计入')
+    if same:
+        return Fraction(0), {}
+    primary = _axis(base, planes)
+    require(primary and primary == _axis(datum, planes), '两轴须确认平行且投影方向一致')
+    if 'axis_span' in keys:
+        width = number(spec['axis_span'])
+        require(width >= 0, '相对轴位全变动量不能为负')
+        return width, {}
+    if 'axis_limits' in keys:
+        lower, upper = bounds(spec['axis_limits'])
+    else:
+        require('xy' in base and base['xy'] == datum.get('xy'), '使用同轴公差带须有相同的名义轴位')
+        size = number(spec['coaxial_zone_diameter'])
+        require(size > 0, '同轴公差带直径须为正')
+        lower, upper = -size/2, size/2
+    projection = dict(source=next(iter(keys)), minimum=fmt(lower), maximum=fmt(upper),
+                      peak_abs=fmt(max(abs(lower), abs(upper))), span=fmt(upper-lower))
+    return upper-lower, dict(relative_axis_projection=projection)
+
+
 def single(spec, state, locate, controls, planes, pins=None):
     fields(spec, ('work', 'on', 'locator', 'datum', 'point'),
            ('included_deg', 'direction_deg', 'pin_diameter', 'axis_span', 'max_variation',
-            'max_axis_offset'))
+            'max_axis_offset', 'axis_limits', 'coaxial_zone_diameter'))
     work, on, ref = map(identifier, (spec['work'], spec['on'], spec['datum']))
     require(work in controls, f'{work} 不属于本序加工要素')
     require(on in locate and on not in controls, f'{on} 未用作本序来料定位')
@@ -68,18 +91,22 @@ def single(spec, state, locate, controls, planes, pins=None):
     require(point in ('axis', 'minus', 'plus'), '请区分轴线、负向或正向母线')
     sign = {'axis': 0, 'minus': -1, 'plus': 1}[point]
     same = on == ref
-    require(same == ('axis_span' not in spec), '异轴需声明相对轴位全变动量，同轴同一要素不重复计入')
-    extra = Fraction(0)
-    if not same:
-        primary = _axis(base, planes)
-        require(primary and primary == _axis(datum, planes), '两轴须确认平行且投影方向一致')
-        extra = number(spec['axis_span'])
-        require(extra >= 0, '相对轴位全变动量不能为负')
+    extra, relation = _relative(spec, base, datum, same, planes)
 
     kind = identifier(spec['locator'])
-    result = dict(work=work, on=on, datum=ref, point=point, locator=kind, units='mm')
+    result = dict(work=work, on=on, datum=ref, point=point, locator=kind, units='mm', **relation)
     pin = (Fraction(0), Fraction(0))
-    if kind == 'vee':
+    if kind == 'tangent_plane':
+        require(base['kind'] == 'shaft' and
+                not set(spec).intersection(('included_deg', 'pin_diameter', 'max_axis_offset')),
+                '平面支承只检查外圆，不能混用 V 形块和销参数')
+        require(not any(item.get('shaft') == on for item in state.values()),
+                '有槽外圆须另核与支承平面的真实接触')
+        angle = number(spec.get('direction_deg'))
+        coeff, exact = _projection(angle)
+        projections = [coeff]
+        result['direction_deg'] = fmt(angle)
+    elif kind == 'vee':
         require(base['kind'] == 'shaft' and 'pin_diameter' not in spec,
                 'V 形块仅适用于已指定的外圆')
         require('max_axis_offset' not in spec, '圆销轴线偏移限值不适用于 V 形块')
@@ -139,7 +166,7 @@ def single(spec, state, locate, controls, planes, pins=None):
         require(value <= limit, f'{work} 的{label} {display(value)} mm 超出本序限值 {fmt(limit)} mm')
         result[key] = fmt(limit)
 
-    if kind != 'vee':
+    if kind in ('free_pin', 'seated_pin'):
         # Signed displacement of the hole axis relative to the pin. This
         # excludes other-axis and tangent contributions to the work dimension.
         offsets = [k*(d-p)/2 for k in projections for d in diam for p in pin]
