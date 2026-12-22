@@ -55,6 +55,68 @@ class GradeTests(TestCase):
 
 
 class ScheduleTests(TestCase):
+    def test_card_distinguishes_nominal_limits_and_spread_after_stock_selection(self):
+        d = shaft()
+        card = dict(measure='diameter', nominal_mm=2.5, limits_mm=[2.3, 2.81], width_mm=.51)
+        d['stages'][1]['reported'] = dict(basis='工序单', removal=card)
+        initial = deepcopy(d)
+        q = allowance(d)
+        self.assertEqual(q['status'], 'review_only')
+        self.assertEqual(d, initial)
+        self.assertEqual(q['stages'][1]['reported']['removal']['limits_mm'], ['2.3', '2.81'])
+        self.assertEqual(q['cuts'][0]['diameter_width_mm'], '0.51')
+        self.assertEqual(q['stages'][0]['to_final']['diameter_width_mm'], '0.321')
+        card.update(nominal_mm=2, limits_mm=[2.81, 2.3], width_mm=.255)
+        q = allowance(d)
+        self.assertEqual(q['status'], 'hold')
+        self.assertEqual([x['field'] for x in q['issues']], ['nominal_mm', 'limits_mm', 'width_mm'])
+        self.assertEqual(q['issues'][0]['calculated'], '2.5')
+        self.assertEqual(q['issues'][1]['reported'], ['2.81', '2.3'])
+        self.assertEqual(q['issues'][2]['measure'], 'diameter')
+
+    def test_bore_single_side_includes_offset_but_diameter_does_not(self):
+        card = dict(measure='radial', nominal_mm=.25, limits_mm=[.15, .3], width_mm=.15)
+        d = plan('inner', dict(name='pre', deviations_mm=[0, .14]),
+                 dict(name='finish', max_offset_mm=.03, nominal_mm=20, radial_allowance_mm=.25,
+                      deviations_mm=[0, .04], reported=dict(basis='工艺卡', removal=card)))
+        q = allowance(d)
+        self.assertEqual(q['issues'], [])
+        self.assertEqual(q['cuts'][0]['diameter_difference_mm'], ['0.36', '0.54'])
+        self.assertEqual(q['cuts'][0]['diameter_width_mm'], '0.18')
+        self.assertEqual(q['cuts'][0]['radial_width_parts_mm'],
+                         dict(before='0.07', after='0.02', axis_offset='0.06'))
+        card['width_mm'] = .09
+        self.assertEqual(allowance(d)['issues'], [
+            dict(kind='reported_removal', stage='finish', measure='radial', field='width_mm',
+                 reported='0.09', calculated='0.15')])
+
+    def test_missing_predecessor_keeps_adjacent_reports_pending_and_later_rows_aligned(self):
+        d = shaft()
+        d['stages'][1] = output('unplaced', 2, unknown_limits=True)
+        for stage in d['stages'][1:]:
+            stage['reported'] = dict(basis='样卡', removal=dict(measure='diameter', width_mm=1))
+        d['stages'][1]['reported']['removal']['nominal_mm'] = 2
+        q = allowance(d)
+        self.assertEqual(q['status'], 'hold')
+        self.assertTrue(q['stages'][1]['removal_pending'])
+        self.assertTrue(q['stages'][2]['removal_pending'])
+        self.assertNotIn('removal_pending', q['stages'][3])
+        diffs = [(x['stage'], x['field']) for x in q['issues'] if x['kind'] == 'reported_removal']
+        self.assertEqual(diffs, [('unplaced', 'nominal_mm'), ('grind', 'width_mm')])
+        self.assertEqual([cut['after'] for cut in q['cuts']], ['grind'])
+
+    def test_malformed_or_unlabelled_card_removal_is_rejected(self):
+        for index, record in [(0, dict(measure='radial', nominal_mm=1)),
+                              (1, dict(width_mm=1)), (1, dict(measure='diameter')),
+                              (1, dict(measure='radius', nominal_mm=1)),
+                              (1, dict(measure='diameter', limits_mm='12')),
+                              (1, dict(measure='radial', limits_mm=[1])),
+                              (1, dict(measure='diameter', width_mm=True))]:
+            d = shaft()
+            d['stages'][index]['reported'] = dict(basis='样卡', removal=record)
+            with self.subTest(record=record), self.assertRaises(ValueError):
+                allowance(d)
+
     def test_inner_and_outer_grinding_or_reaming_do_not_presume_half_the_nominal(self):
         hole = plan('inner', dict(name='drill', **grade('IT12', 'lower_zero')),
                     output('bore', 1.8, **grade('IT10', 'lower_zero')),

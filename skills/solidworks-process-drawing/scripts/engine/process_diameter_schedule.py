@@ -2,7 +2,7 @@
 from fractions import Fraction
 
 from process_chain import bounds, fields, fmt, identifier, number, pair, require
-from process_radial_chart import radial_chart, radial_stock
+from process_radial_chart import radial_chart, removal_report
 from process_standard_tolerance import placed_grade
 
 
@@ -40,7 +40,7 @@ def _reported(row, detail, issues):
     if 'reported' not in row:
         return
     ref = row['reported']
-    fields(ref, ('basis',), ('nominal_mm', 'deviations_mm', 'limits_mm'))
+    fields(ref, ('basis',), ('nominal_mm', 'deviations_mm', 'limits_mm', 'removal'))
     require(len(ref) > 1, '缺少工序表中的数值')
     record = detail['reported'] = dict(basis=identifier(ref['basis']))
     for key in ('nominal_mm', 'deviations_mm', 'limits_mm'):
@@ -56,6 +56,35 @@ def _reported(row, detail, issues):
         if value != detail.get(key):
             issues.append(dict(kind='reported_dimension', stage=row['name'], field=key,
                                reported=value, calculated=detail.get(key)))
+
+
+def _reported_removal(ref, stage, cut, issues):
+    """A card may quote nominal, limits or spread, in one declared measure."""
+    fields(ref, ('measure',), ('nominal_mm', 'limits_mm', 'width_mm'))
+    measure = ref['measure']
+    require(measure in ('diameter', 'radial'), '工序卡上余量须声明直径或单边口径')
+    require(len(ref) > 1, '缺少工序卡中的余量值')
+    require('nominal_diameter_allowance_mm' in stage, '来料行不能申报切除量')
+    saved = stage['reported']['removal'] = dict(measure=measure)
+    values = dict(nominal_mm=stage[f'nominal_{measure}_allowance_mm'])
+    if cut is not None:
+        limits = 'diameter_difference_mm' if measure == 'diameter' else 'radial_stock_mm'
+        values.update(limits_mm=cut[limits], width_mm=cut[f'{measure}_width_mm'])
+    for field in ('nominal_mm', 'limits_mm', 'width_mm'):
+        if field not in ref:
+            continue
+        raw = ref[field]
+        if field == 'limits_mm':
+            require(isinstance(raw, (list, tuple)) and len(raw) == 2, '余量限值须有两个端点')
+            value = pair(map(number, raw))
+        else:
+            value = fmt(number(raw))
+        saved[field] = value
+        if field not in values:
+            stage['removal_pending'] = True
+        elif value != values[field]:
+            issues.append(dict(kind='reported_removal', stage=stage['name'], measure=measure,
+                               field=field, reported=value, calculated=values[field]))
 
 
 def _prepare(rows):
@@ -162,6 +191,11 @@ def diameter_schedule(data):
         elif 'selected_nominal_mm' in row:
             detail['theoretical_nominal_mm'] = fmt(theoretical)
     cuts = _check_cuts(rows, sizes, surface, issues)
+    by_name = {cut['after']: cut for cut in cuts}
+    for row, detail in zip(rows, stages):
+        ref = row.get('reported', {})
+        if 'removal' in ref:
+            _reported_removal(ref['removal'], detail, by_name.get(detail['name']), issues)
     # Do not sum extrema of adjacent cuts. A shared intermediate diameter cancels.
     offset = Fraction(0)
     for i in range(n-2, -1, -1):
@@ -169,7 +203,8 @@ def diameter_schedule(data):
         remaining = dict(nominal_diameter_mm=fmt(sign*(nominal[i]-nominal[-1])),
                          max_offset_sum_mm=fmt(offset))
         if sizes[i] is not None and sizes[-1] is not None:
-            remaining['radial_stock_mm'] = pair(radial_stock(sizes[i], sizes[-1], offset, inside))
+            _, total = removal_report(sizes[i], sizes[-1], offset, inside)
+            remaining.update(total)
         stages[i]['to_final'] = remaining
     return dict(kind=data['kind'], units='mm', surface=surface, basis=basis,
                 scope='ideal_cylinders_parallel_axes', stages=stages, cuts=cuts, issues=issues,

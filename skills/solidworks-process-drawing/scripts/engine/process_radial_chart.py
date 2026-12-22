@@ -18,6 +18,21 @@ def radial_stock(before, after, offset, inside):
     return ((large[0]-small[1])/2-offset, (large[1]-small[0])/2+offset)
 
 
+def removal_report(before, after, offset, inside, *, diameters=True):
+    """Keep diameter difference separate from the one-sided effect of decentring."""
+    low, high = radial_stock(before, after, offset, inside)
+    before_width, after_width = ((hi-lo)/2 for lo, hi in (before, after))
+    report = dict(radial_stock_mm=pair((low, high)), radial_width_mm=fmt(high-low),
+                  radial_width_parts_mm=dict(before=fmt(before_width), after=fmt(after_width),
+                                             axis_offset=fmt(2*offset)))
+    if diameters:
+        small, large = (before, after) if inside else (after, before)
+        minimum, maximum = large[0]-small[1], large[1]-small[0]
+        report.update(diameter_difference_mm=pair((minimum, maximum)),
+                      diameter_width_mm=fmt(maximum-minimum))
+    return (low, high), report
+
+
 @dataclass(frozen=True)
 class _Stage:
     name: str
@@ -117,9 +132,9 @@ def _domains(stages, unit, inside, issues):
 
 
 def _review(a, b, old, new, inside, issues):
-    lo, hi = radial_stock(old, new, b.offset, inside)
-    item = dict(before=a.name, after=b.name, max_offset_mm=fmt(b.offset),
-                radial_stock_mm=pair((lo, hi)))
+    both = 'radius_bounds_mm' not in (a.basis, b.basis)
+    (lo, hi), report = removal_report(old, new, b.offset, inside, diameters=both)
+    item = dict(before=a.name, after=b.name, max_offset_mm=fmt(b.offset), **report)
     if b.target:
         item['required_mm'] = pair(b.target)
     if lo <= 0:
@@ -174,8 +189,9 @@ def radial_chart(data):
     # Intermediate diameters cancel once, even when adjacent cuts reach
     # their individual extrema at opposite limits of that same stage.
     if sizes[0] is not None:
-        total = radial_stock(sizes[0], sizes[-1], offset, inside)
-        result['overall'] = dict(max_offset_sum_mm=fmt(offset), radial_stock_mm=pair(total))
+        both = 'radius_bounds_mm' not in (stages[0].basis, stages[-1].basis)
+        _, total = removal_report(sizes[0], sizes[-1], offset, inside, diameters=both)
+        result['overall'] = dict(max_offset_sum_mm=fmt(offset), **total)
     if not issues:
         result['status'] = 'review_only'
     return result

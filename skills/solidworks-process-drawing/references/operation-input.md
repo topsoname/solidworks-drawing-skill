@@ -395,6 +395,8 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
     {"name":"半精车","diameter_allowance_mm":1.5,"max_offset_mm":0.02,
      "grade":{"reference":"GB/T 1800.1-2020 表 1","code":"IT9","placement":"upper_zero"}},
     {"name":"磨外圆","nominal_mm":40,"radial_allowance_mm":0.15,"max_offset_mm":0.01,
+     "reported":{"basis":"演算工序卡","removal":{"measure":"diameter","nominal_mm":0.3,
+                 "limits_mm":[0.247,0.325],"width_mm":0.078}},
      "stock_mm":[0.11,0.18],"table":{"reference":"GB/T 1800.2-2020 表 21","zone":"g6"},
      "setting":{"basis":"演算工序指定中值","rule":"midpoint","value_mm":39.983,"error_mm":[-0.004,0.005]}}
   ]
@@ -408,10 +410,12 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 5. `max_offset_mm` 是相对前一轴线的径向偏移上界。可用 `stock_mm` 另给本刀必须满足的单边切除量范围。例中粗车后实际直径为 41.55～41.8，半精车后为 40.238～40.3，磨后为 39.975～39.991。磨削单边实际范围为 0.1135～0.1725。粗车行的 `to_final` 直接核对到成品还余单边 0.7495～0.9425，各次偏移按独立上界相加。
 6. 与已有工序卡对照时，可在任一行内加 `"reported":{"basis":"卡片 B","nominal_mm":41.8,"limits_mm":[41.55,41.8]}`。也可对照 `deviations_mm`。数字不符或偏差次序颠倒时保留两组并暂停。适用范围限于理想圆柱和平行轴线，另核断续面、热处理变形、形状误差和夹持。只有允许去量上下界而没有名义分配时，见下一节。
 7. 有具体加工目标时，在相应工序行用 `setting` 核对[公差带中值与加工目标](#公差带中值与加工目标)。例中磨削目标为 39.983，计入给定误差为 39.979～39.988。仍按原有完整公差带核对相邻工序余量，不能直接用设定值缩窄工序极限。缺失公差时记录 `setting_pending`。
+8. 工艺卡另列本刀余量时，在切除它的工序行 `reported.removal` 中填明 `measure`。直径差填 `diameter`，单边切除量填 `radial`。在该口径下按原表给出名义值 `nominal_mm`、极限 `limits_mm`、变动范围宽度 `width_mm` 中至少一项。按调整后的名义值对照。偏差顺序或数值不符时保留原始记录并暂停。无法由相邻两道极限核算的项记为 `removal_pending`，不跳过中间工序借用其他刀次。
+9. 例中磨削直径差 `diameter_difference_mm` 为 0.247～0.325，宽度 `diameter_width_mm` 为 0.078。单边余量的宽度 `radial_width_mm` 为 0.059，`radial_width_parts_mm` 列出前后直径公差各一半 0.031 和 0.008，再加偏心上界的两倍 0.020。偏心会使某侧少切、另一侧多切，直径差本身不变。各步极限不能直接累加，中间直径的波动会被重复计算。
 
 ## 逐道核对径向余量并反推直径
 
-用 `process.cmd allowance PLAN.json` 的 `radial` 模式核对同一轴向区段的连续几刀。以下虚构例子已知来料相对定位轴线的半径界限和成品外径，先给中间两道直径公差的宽度，反算两道的直径下限能放在哪里。
+用 `process.cmd allowance PLAN.json` 的 `radial` 模式核对同一轴向区段的连续几刀。结果与上一节一样列出单边余量的宽度及各项来源。任一端用全周半径包络时，仅给该段的单边范围和宽度，不从包络推断直径差。以下虚构例子已知来料相对定位轴线的半径界限和成品外径，先给中间两道直径公差的宽度，反算两道的直径下限能放在哪里。
 
 ```json
 {

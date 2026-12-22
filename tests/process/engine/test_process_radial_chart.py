@@ -26,6 +26,29 @@ def example():
 
 
 class RadialChartTests(TestCase):
+    def test_axis_offset_widens_one_side_only_and_intermediate_bands_cancel(self):
+        bands = [[17.2, 17.4], [16.1, 16.3], [15.1, 15.16]]
+        for surface, seq in [('outer', bands), ('inner', bands[::-1])]:
+            result = allowance(chain([
+                dict(name='start', ideal_diameter_mm=seq[0]),
+                dict(name='mid', max_offset_mm=.08, ideal_diameter_mm=seq[1]),
+                dict(name='end', max_offset_mm=.02, ideal_diameter_mm=seq[2])
+            ], surface))
+            full = result['overall']
+            self.assertEqual(full['diameter_difference_mm'], ['2.04', '2.3'])
+            self.assertEqual(full['diameter_width_mm'], '0.26')
+            self.assertEqual(full['radial_stock_mm'], ['0.92', '1.25'])
+            self.assertEqual(full['radial_width_mm'], '0.33')
+            self.assertEqual(full['radial_width_parts_mm']['axis_offset'], '0.2')
+            self.assertEqual(sum(Fraction(c['diameter_width_mm']) for c in result['cuts']),
+                             Fraction('0.66'))
+        # The outside of a form envelope is not a specified two-point size.
+        result = allowance(chain([dict(name='stock', ideal_diameter_mm=[20, 20.2]),
+                                  dict(name='rough', max_offset_mm=.05, radius_bounds_mm=[9, 9.2])]))
+        self.assertNotIn('diameter_width_mm', result['overall'])
+        self.assertNotIn('diameter_difference_mm', result['cuts'][0])
+        self.assertEqual(result['cuts'][0]['radial_width_mm'], '0.4')
+
     def test_both_neighbours_limit_one_band(self):
         plan = example()
         saved = deepcopy(plan)
@@ -42,7 +65,12 @@ class RadialChartTests(TestCase):
         self.assertEqual([c['radial_stock_mm'] for c in out['cuts']],
                          [['0.86', '1.19'], ['0.72', '0.97'], ['0.215', '0.325']])
         self.assertEqual(out['overall'], dict(max_offset_sum_mm='0.075',
-                                              radial_stock_mm=['2.005', '2.275']))
+                                              radial_stock_mm=['2.005', '2.275'],
+                                              radial_width_mm='0.27',
+                                              radial_width_parts_mm=dict(before='0.1', after='0.02',
+                                                                         axis_offset='0.15')))
+        self.assertNotIn('diameter_difference_mm', out['cuts'][0])
+        self.assertEqual(out['cuts'][1]['diameter_width_mm'], '0.42')
         plan.pop('diameter_step_mm')
         for item, answer in zip(plan['stages'][1:3], out['proposals']):
             item.pop('diameter_tolerance_mm')

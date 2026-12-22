@@ -689,6 +689,10 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(finish['limits_mm'], ['39.975', '39.991'])
                 self.assertEqual(finish['setting']['actual_mm'], ['39.979', '39.988'])
                 self.assertEqual(result['cuts'][-1]['radial_stock_mm'], ['0.1135', '0.1725'])
+                self.assertEqual(result['cuts'][-1]['radial_width_mm'], '0.059')
+                self.assertEqual(result['cuts'][-1]['diameter_difference_mm'], ['0.247', '0.325'])
+                self.assertEqual(finish['reported']['removal']['width_mm'], '0.078')
+                self.assertEqual(result['issues'], [])
                 data['stages'][-1]['stock_mm'][0] = .12
                 f.write_text(json.dumps(data), encoding='utf8')
                 hold = self.run_cli(name, str(f))
