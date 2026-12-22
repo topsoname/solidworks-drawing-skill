@@ -1,4 +1,4 @@
-"""Review nominal roughing stock on turned profiles and constant-section plates."""
+"""Review roughing stock and fixed settings on supported sections."""
 from fractions import Fraction
 from math import fsum, isclose, isfinite, pi
 
@@ -264,6 +264,9 @@ def allowance(plan, source=None):
     if plan.get('kind') == 'plate':
         return plate(plan, source)
     require(source is None, '只有等厚板方案读取 rough 资料')
+    if plan.get('kind') == 'vee_bore':
+        from process_vee_bore import vee_bore
+        return vee_bore(plan)
     if plan.get('kind') == 'corner':
         from process_corner import corner
         return corner(plan)
