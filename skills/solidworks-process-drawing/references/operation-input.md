@@ -1315,6 +1315,9 @@ process.cmd views route.json drill-A stock.json drilled.json drilled.SLDPRT --sa
 - 定位时仍有活动量的元件要在 `restraint.floating` 中逐件命名，该元件的每个接触都用相同的 `support` 引用。各自独立的元件分开登记。调好后已锁紧的定位点按固定接触给出。不要同时输入活动元件的原始触点和等效支点。
 - 活动 V 形块等沿一条直线滑动的支承给 `{"slide":[1,0,0]}`，向量代表导轨方向。摇板给实际支点 `pivot_mm` 和转轴方向 `axes`。允许绕同一支点的两根独立轴线摆动时给两个方向。方向无须为单位向量。位置与转轴必须和触点在同一个坐标系内。多级连杆、间隙、摩擦、行程终点、反力和夹紧效果另核。
 - 程序消去每个支承自身的运动，保留对工件的约束。OP10 的摇板有两个接触点，可绕 X 摆动，等效于 (30,14,0) 的一个竖向支承。全套 `contact_count` 为 7，消去摇摆后 `effective_rows` 为 6，独立约束数 `rank` 为 6。把摇板移到两只固定支承所在的 X=4 直线上会失去一项约束。`floating` 各项的 `local_rank` 只看本组，全局还要检查不同组之间的重复。需要按固定销、固定 V 形块的定位误差或对刀高度核算时，不能同时把同一接触要素指定成浮动支承。
+- `constraint_groups` 将固定接触按 `on` 分组，将能一起活动的触点按同一 `support` 分组，列出对应 `features`。组号从 1 开始，先按固定要素名、再按活动支承名排序。每组列出单独限制的方向 `held`、独立约束数 `local_rank`、去掉整组后总秩的降幅 `unique_rank` 和不再单独受限的分量 `lost_if_removed`。失去一个斜向约束可能同时放开两个分量。
+- `dependent_contacts` 分成组内的 `within_group_dependencies` 和组间的 `between_group_dependencies`。同一平面多取一个接触点可能只增加组内重复项。每组与其余各组合起来重复的约束数为 `shared_rank`。`overlaps` 单列两组之间的重复，只有共用独立坐标分量才列入 `shared_components`。三个组也可能两两独立、合用时重复。各组或各对的重复数都不能直接相加。
+- `shared_equations` 按同一工件原点给出重复的线性约束，非零系数与对应的微小位移（mm）及转角（rad）相乘后求和为零。例如 `{"Tx":"1","Ry":"3"}` 约束 Tx + 3 Ry，不能据此认定 Tx 和 Ry 各自固定。沿 Z 的长心轴和大端面可能共同限制 Rx、Ry。改用自位支承前须复核本序需要、实际接触、垂直度和刚性。秩只代表名义几何关系，不能据此断言可装、干涉或批准改装。
 - `chains` 按名称保存本序的尺寸链。沿用 `chain` 输入，还可用 `bind` 从本序来料或出料提取区间。例如在上述 OP10 中加入 `"chains":{"removal":{"terms":[["a",1],["b",-1]],"bind":{"a":["incoming","top","size"],"b":["outgoing","top","size"]},"target":[0.88,1.12]}}`，改动任何一侧的尺寸都会重算去料区间。方向和系数须由测量关系确定。
 - `bind` 依次给出阶段 `incoming` 或 `outgoing`、要素名、测量量。支持 `size`、`diameter`、`depth`、`thread_depth`、`thread_minor_diameter`、`counterbore_depth`、`counterbore_back_height`、`counterbore_diameter`、`width`、`across_bore`、`across_shaft` 和 `axis_to_floor`。同一测量在链内复用同名。外部给定量另放入 `ranges`，禁止手填覆盖已引用的区间。不要把已由其他环推得的结果再作为独立误差相加。
 

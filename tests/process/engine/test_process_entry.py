@@ -348,6 +348,10 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(hold['rank'], 6)
                     self.assertEqual(hold['contact_count'], 7)
                     self.assertEqual(hold['floating']['摇板']['local_rank'], 1)
+                    self.assertEqual(hold['between_group_dependencies'], 0)
+                    self.assertEqual(hold['overlaps'], [])
+                    rocker = next(g for g in hold['constraint_groups'] if g['support'] == '摇板')
+                    self.assertEqual(rocker['unique_rank'], 1)
                     spec = data['operations'][0]['restraint']
                     spec['floating']['摇板']['pivot_mm'][0] = 4
                     for point in spec['contacts']:

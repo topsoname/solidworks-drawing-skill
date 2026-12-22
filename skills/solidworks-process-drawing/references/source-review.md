@@ -78,4 +78,6 @@
 
 《机械制造基础》[工序余量](https://mooc1.chaoxing.com/mooc-ans/ztnodedetailcontroller/visitnodedetail?_fromV2_=&_from_=&courseId=255375771&knowledgeId=1039392786&nohead=1&rtag=)、[工序尺寸计算](https://mooc1.chaoxing.com/mooc-ans/ztnodedetailcontroller/visitnodedetail?_fromV2_=&_from_=&courseId=255375771&knowledgeId=1039392787&nohead=1&rtag=)中的孔与轴例题用于区分名义直径余量、单边极限和棒料选定后的首道调整。按每个工序基本尺寸核实[标准公差宽度](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/435fb34d98fadc44bf710adcf901b695.pdf#page=20)与[成品偏差](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=14)。例 7-5 的磨前跨距在取整后须回代，避免下限向外放宽。示例精度等级与余量不作为默认值。
 
+[机械工程师资格考试摇杆钻模](https://www.cmes.org/attachment/201936/1551839670358.pdf#page=37)的[评分参考](https://www.cmes.org/attachment/201936/1551839670358.pdf#page=45)与[长销、大端面及两销示例](https://fztr.file.gkfz.net/pdf/da847b9eaae29606e88c6593fcf8ccd8.pdf#page=3)可交叉核对定位。长心轴与大端面可能同时限制两个转角，浮动 V 形块须与心轴合看。另见[滚齿夹具](https://fztr.file.gkfz.net/pdf/da847b9eaae29606e88c6593fcf8ccd8.pdf#page=4)保留约束所要求的精度条件。题解中的配合代号须根据孔轴身份、实际公差和指定标准另核。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

@@ -11,8 +11,8 @@ def vector(values, n):
     return tuple(number(x) for x in values)
 
 
-def _rank(rows):
-    """Rank of ideal, closed, frictionless normal contacts. All arithmetic is exact."""
+def _basis(rows):
+    """Reduced row basis in the common part frame, independent of row order."""
     basis = {}
     for values in rows:
         row = list(map(Fraction, values))
@@ -21,8 +21,83 @@ def _rank(rows):
                 row = [a - row[col]*b for a, b in zip(row, v)]
         pivot = next((j for j, value in enumerate(row) if value), None)
         if pivot is not None:
-            basis[pivot] = [t / row[pivot] for t in row]
-    return len(basis)
+            new = [t / row[pivot] for t in row]
+            for col, old in basis.items():
+                if old[pivot]:
+                    basis[col] = [a - old[pivot]*b for a, b in zip(old, new)]
+            basis[pivot] = new
+    return [basis[i] for i in sorted(basis)]
+
+
+def _rank(rows):
+    return len(_basis(rows))
+
+
+def _held(basis):
+    # A coordinate is held iff its unit row belongs to the space. In a reduced
+    # basis its pivot row is then exactly that unit row.
+    return [MOTIONS[row.index(1)] for row in basis if sum(map(bool, row)) == 1]
+
+
+def _orthogonal(basis):
+    """One null vector per free column of a reduced basis."""
+    pivots = {next(i for i, a in enumerate(row) if a): row for row in basis}
+    free = []
+    for j in range(len(MOTIONS)):
+        if j not in pivots:
+            v = [0] * len(MOTIONS)
+            v[j] = 1
+            for i, row in pivots.items():
+                v[i] = -row[j]
+            free.append(v)
+    return free
+
+
+def _shared(left_free, right_free):
+    """Rows enforced separately by both sides, including mixed motion components."""
+    motions = _basis(left_free + right_free)
+    if len(motions) == len(MOTIONS):
+        return []
+    return _basis(_orthogonal(motions))
+
+
+def _equations(basis):
+    return [{key: fmt(a) for key, a in zip(MOTIONS, row) if a} for row in basis]
+
+
+def _diagnose(groups, bases, rank, held):
+    """Find the effect of removing each entire group, and exact pair intersections."""
+    total = sum(map(len, bases))
+    count = sum(g['effective_rows'] for g in groups)
+    suffix = [[] for _ in range(len(groups) + 1)]
+    for i in reversed(range(len(groups))):
+        suffix[i] = _basis(bases[i] + suffix[i+1])
+    prefix = []
+    overlaps, candidates = [], []
+    for i, (g, basis) in enumerate(zip(groups, bases)):
+        rest = _basis(prefix + suffix[i+1])
+        prefix = _basis(prefix + basis)
+        unique = rank - len(rest)
+        shared = len(basis) - unique
+        remaining = _held(rest)
+        g.update(group=i+1, local_rank=len(basis), held=_held(basis),
+                 unique_rank=unique, shared_rank=shared,
+                 lost_if_removed=[m for m in held if m not in remaining],
+                 shared_equations=[])
+        if not shared:
+            continue
+        free = _orthogonal(basis)
+        g['shared_equations'] = _equations(_shared(free, _orthogonal(rest)))
+        for j, other in candidates:
+            common = _shared(other, free)
+            if common:
+                overlaps.append(dict(groups=[j+1, i+1], rank=len(common),
+                                     shared_components=_held(common),
+                                     shared_equations=_equations(common)))
+        candidates.append((i, free))
+    return dict(constraint_groups=groups, overlaps=overlaps,
+                within_group_dependencies=count-total,
+                between_group_dependencies=total-rank)
 
 
 def _movements(item):
@@ -77,7 +152,8 @@ def restraint(data, locate):
     require(isinstance(floating, dict) and (floating or 'floating' not in data),
             '浮动支承须以名称登记')
     groups = {identifier(name): [] for name in floating}
-    rows, named = [], set()
+    fixed, named = {}, set()
+    moving = {name: set() for name in groups}
     for contact in contacts:
         fields(contact, ('on', 'at', 'normal'), ('support',))
         feature = identifier(contact['on'])
@@ -92,28 +168,35 @@ def restraint(data, locate):
             key = identifier(contact['support'])
             require(key in groups, f'未登记浮动支承 {key}')
             groups[key].append(row)
+            moving[key].add(feature)
         else:
-            rows.append(row)
+            fixed.setdefault(feature, []).append(row)
     require(named == set(locate), '部分定位要素无接触数据')
-    details = {}
-    for name, group in groups.items():
+    details, records, bases = {}, [], []
+
+    def register(features, support, physical, effective):
+        records.append(dict(features=sorted(features), support=support, contacts=physical,
+                            effective_rows=len(effective)))
+        bases.append(_basis(effective))
+
+    for feature, group in sorted(fixed.items()):
+        register([feature], None, len(group), group)
+    for name, group in sorted(groups.items()):
         moves = _movements(floating[name])
         effective = _eliminate(group, moves, name)
-        rows.extend(effective)
+        register(moving[name], name, len(group), effective)
         details[name] = dict(contacts=len(group), free_components=len(moves),
-                             local_rank=_rank(effective))
-    rank = _rank(rows)
-    held = []
-    for i, motion in enumerate(MOTIONS):
-        unit = [int(j == i) for j in range(6)]
-        if _rank([*rows, unit]) == rank:
-            held.append(motion)
+                             local_rank=len(bases[-1]))
+    basis = _basis(row for block in bases for row in block)
+    rank, held = len(basis), _held(basis)
     missing = [key for key in required if key not in held]
     require(not missing, f'理想接触仍未限制所需运动 {missing}')
-    result = dict(rank=rank, held=held, dependent_contacts=len(rows)-rank,
-                  assumption='nominal_closed_contacts')
+    count = sum(g['effective_rows'] for g in records)
+    result = dict(rank=rank, held=held, dependent_contacts=count-rank,
+                  assumption='nominal_closed_contacts',
+                  **_diagnose(records, bases, rank, held))
     if details:
-        result.update(floating=details, contact_count=len(contacts), effective_rows=len(rows))
+        result.update(floating=details, contact_count=len(contacts), effective_rows=count)
     return result
 
 

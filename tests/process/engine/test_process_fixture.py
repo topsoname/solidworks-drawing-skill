@@ -129,6 +129,106 @@ class FloatingSupportTests(TestCase):
                 restraint(dict(contacts=contacts, required=['Rx'], floating=groups), ['base'])
 
 
+class ContactGroupTests(TestCase):
+    @staticmethod
+    def evaluate(points, required=MOTIONS, **options):
+        spec = dict(contacts=points, required=list(required), **options)
+        return restraint(spec, sorted({p['on'] for p in points}))
+
+    def test_arbor_shoulder_and_floating_end_locator(self):
+        arbor = [contact('arbor', (8*x, 8*y, h), (x, y, 0))
+                 for x, y in [(1, 0), (0, 1)] for h in (-10, 18)]
+        face = [contact('face', (x, y, 0), (0, 0, 1))
+                for x, y in [(12, 0), (-12, 0), (0, -12)]]
+        jaw = [dict(contact('rim', (48, 6*y, 8), (1, y, 0)), support='V')
+               for y in (-1, 1)]
+        moves = dict(V=dict(slide=[1, 0, 0]))
+        points = arbor+face+jaw
+        r = self.evaluate(points, floating=moves)
+        self.assertEqual(r['between_group_dependencies'], 2)
+        self.assertEqual(r['within_group_dependencies'], 0)
+        self.assertEqual(r['overlaps'], [
+            dict(groups=[1, 2], rank=2, shared_components=['Rx', 'Ry'],
+                 shared_equations=[{'Rx': '1'}, {'Ry': '1'}])])
+        bar, end, vee = r['constraint_groups']
+        self.assertEqual(bar['features'], ['arbor'])
+        self.assertEqual(bar['held'], ['Tx', 'Ty', 'Rx', 'Ry'])
+        self.assertEqual(bar['unique_rank'], 2)
+        self.assertEqual(bar['lost_if_removed'], ['Tx', 'Ty', 'Rz'])
+        self.assertEqual(end['lost_if_removed'], ['Tz'])
+        self.assertEqual(vee['support'], 'V')
+        self.assertEqual(vee['held'], [])
+        self.assertEqual(vee['lost_if_removed'], ['Rz'])
+        self.assertEqual(r, self.evaluate(points[::-1], floating=moves))
+        single = self.evaluate(arbor+face[:1]+jaw, floating=moves)
+        self.assertEqual(single['between_group_dependencies'], 0)
+        self.assertEqual(single['overlaps'], [])
+
+    def test_flat_two_short_pins_and_relief(self):
+        pins = [contact(name, (x, 0, 0), n) for name, x in [('a', 0), ('b', 15)]
+                for n in [(1, 0, 0), (0, 1, 0)]]
+        r = self.evaluate(BASE + pins)
+        self.assertEqual(r['overlaps'][0]['shared_components'], ['Tx'])
+        relieved = self.evaluate(BASE + pins[:2] + pins[-1:])
+        self.assertEqual(relieved['overlaps'], [])
+        self.assertEqual(relieved['rank'], 6)
+        with self.assertRaisesRegex(ValueError, 'Rz'):
+            self.evaluate(BASE + pins[:3])
+
+    def test_extra_samples_are_internal_to_one_group(self):
+        r = self.evaluate(BASE + [BASE[1]] * 5, ['Tz'])
+        self.assertEqual(r['dependent_contacts'], 5)
+        self.assertEqual(r['within_group_dependencies'], 5)
+        self.assertEqual(r['between_group_dependencies'], 0)
+        self.assertEqual(r['constraint_groups'][0]['local_rank'], 3)
+        self.assertEqual(r['overlaps'], [])
+
+    def test_mixed_repeated_relation_does_not_hold_either_component(self):
+        points = [contact(k, (0, 0, h), (scale, 0, 0))
+                  for k, h, scale in [('one', 3, 2), ('two', 3, -5)]]
+        points.append(contact('stop', (0, 0, 0), (0, 1, 0)))
+        r = self.evaluate(points, ['Ty'])
+        self.assertEqual(r['held'], ['Ty'])
+        self.assertEqual(r['overlaps'], [
+            dict(groups=[1, 3], rank=1, shared_components=[],
+                 shared_equations=[{'Tx': '1', 'Ry': '3'}])])
+        points[1]['at'][2] = '3.000000000000000001'
+        separate = self.evaluate(points, ['Tx', 'Ty', 'Ry'])
+        self.assertEqual(separate['overlaps'], [])
+
+    def test_three_groups_can_be_dependent_without_pair_intersection(self):
+        points = [contact(k, (0, 0, 0), n) for k, n in
+                  [('a', (1, 0, 0)), ('b', (0, 1, 0)), ('c', (3, 1, 0))]]
+        r = self.evaluate(points, ['Tx', 'Ty'])
+        self.assertEqual(r['overlaps'], [])
+        self.assertEqual(r['between_group_dependencies'], 1)
+        for g in r['constraint_groups']:
+            self.assertEqual(g['shared_rank'], 1)
+            self.assertEqual(g['lost_if_removed'], [])
+        self.assertEqual(r['constraint_groups'][2]['shared_equations'],
+                         [{'Tx': '1', 'Ty': '1/3'}])
+
+    def test_support_motion_shared_across_two_features(self):
+        moving = [dict(contact(k, (x, 0, 0), (0, 0, 1)), support='bar')
+                  for k, x in [('left', -8), ('right', 12)]]
+        spec = dict(bar=dict(pivot_mm=[0, 0, -8], axes=[[0, 1, 0]]))
+        r = self.evaluate(moving + BASE[:1], ['Tz'], floating=spec)
+        fixed, bar = r['constraint_groups']
+        self.assertEqual(fixed['features'], ['base'])
+        self.assertEqual(bar['features'], ['left', 'right'])
+        self.assertEqual(bar['effective_rows'], 1)
+        self.assertEqual(bar['contacts'], 2)
+        self.assertEqual(r['overlaps'][0]['shared_components'], ['Tz'])
+        self.assertEqual(r['between_group_dependencies'], 1)
+        self.assertEqual(r['within_group_dependencies'], 0)
+
+    def test_multiple_pair_overlaps_cannot_be_added(self):
+        r = self.evaluate([dict(STOP[0], on=k) for k in ['x', 'y', 'z']], ['Tx'])
+        self.assertEqual(len(r['overlaps']), 3)
+        self.assertEqual(r['between_group_dependencies'], 2)
+        self.assertEqual(sum(g['unique_rank'] for g in r['constraint_groups']), 0)
+
+
 class LocatingTests(TestCase):
     def test_closed_contacts_rank_six_not_nine(self):
         result = restraint(dict(contacts=BASE+SIDE+STOP, required=list(MOTIONS)),
