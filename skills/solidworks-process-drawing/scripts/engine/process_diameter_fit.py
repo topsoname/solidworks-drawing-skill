@@ -1,10 +1,10 @@
-"""Signed hole-minus-shaft limits, using explicit evidence for each diameter."""
+"""Signed diameter and parallel width differences from explicitly identified limits."""
 from re import fullmatch
 
 from process_chain import bounds, fields, fmt, identifier, inverse, number, pair, require
 
 
-def _table(row, role, nominal, deviations, *, lookup=False):
+def _table(row, role, nominal, deviations, *, lookup=False, size_name='直径'):
     fields(row, ('reference', 'zone'), ('over', 'through'))
     source, code = identifier(row['reference']), identifier(row['zone'])
     result = dict(reference=source, zone=code, table_values_verified=False)
@@ -15,7 +15,7 @@ def _table(row, role, nominal, deviations, *, lookup=False):
         require(0 <= a < nominal <= b, f'{code} 查表段须满足 {fmt(a)} < 公称尺寸 ≤ {fmt(b)} mm')
         result.update(over=fmt(a), through=fmt(b))
     hole = role == 'hole'
-    require(code == (code.upper() if hole else code.lower()), '孔公差带用大写，轴公差带用小写')
+    require(code == (code.upper() if hole else code.lower()), '内尺寸（孔、槽宽）公差带用大写，外尺寸（轴、键宽）用小写')
     match = fullmatch(r'(CD|EF|FG|JS|ZA|ZB|ZC|[A-HJKMNPRSTUVXYZ])(01|[0-9]|1[0-8])', code.upper())
     require(match and code.isascii(), '线性尺寸公差带代号格式错误')
     if deviations is not None:
@@ -27,17 +27,17 @@ def _table(row, role, nominal, deviations, *, lookup=False):
         elif letter in ('A', 'B', 'C', 'CD', 'D', 'E', 'EF', 'F', 'FG', 'G'):
             require(lo > 0 if hole else hi < 0, f'{code} 所给偏差方向与代号不符')
     from process_fit_table import verify
-    result.update(verify(source, code, nominal, a, b, deviations))
+    result.update(verify(source, code, nominal, a, b, deviations, size_name=size_name))
     return result
 
 
-def _band(spec, role, nominal):
+def _band(spec, role, nominal, *, size_name='直径'):
     fields(spec, (), ('limits_mm', 'deviations_um', 'table'))
     require('limits_mm' in spec or 'deviations_um' in spec, '须明确给出极限尺寸或极限偏差')
     if 'deviations_um' in spec:
         offsets = bounds(spec['deviations_um'])
         diam = tuple(nominal+x/1000 for x in offsets)
-        require(diam[0] > 0, '按偏差计算的直径应为正')
+        require(diam[0] > 0, f'按偏差计算的{size_name}应为正')
         if 'limits_mm' in spec:
             require(diam == bounds(spec['limits_mm'], True), '极限尺寸 mm 与极限偏差 μm 不一致')
     else:
@@ -85,25 +85,60 @@ def _nominal(spec):
     return value
 
 
+def _check_linear_zone(row, role, nominal, *, size_name='直径'):
+    given = {k: row[k] for k in ('limits_mm', 'deviations_um') if k in row}
+    output, deviations = {}, None
+    if given:
+        limits, item = _band(given, role, nominal, size_name=size_name)
+        deviations = tuple((x-nominal)*1000 for x in limits)
+        output['supplied'] = item
+    table = _table(row['table'], role, nominal, deviations, lookup=True, size_name=size_name)
+    ok = table.get('check') in ('matched', 'reference_only')
+    if not ok:
+        output['reason'] = table.get('reason', '所给版本、尺寸段或代号未核表，需单独确认')
+    return dict(output, table=table, feasible=ok, status='review_only' if ok else 'hold')
+
+
 def zone(spec):
     """Read one specified diameter without inventing a mate or changing a supplied limit."""
     fields(spec, ('method', 'role', 'nominal', 'table'), ('limits_mm', 'deviations_um'))
     role = spec['role']
     require(spec['method'] == 'zone' and role in ('hole', 'shaft'), '明确核对孔或轴公差带')
     nominal = _nominal(spec)
-    output = dict(method='zone', role=role, nominal=fmt(nominal), units='mm',
-                  scope='single_diameter', released=False)
-    given = {k: spec[k] for k in ('limits_mm', 'deviations_um') if k in spec}
-    deviations = None
-    if given:
-        diam, item = _band(given, role, nominal)
-        deviations = tuple((x-nominal)*1000 for x in diam)
-        output['supplied'] = item
-    table = _table(spec['table'], role, nominal, deviations, lookup=True)
-    ok = table.get('check') in ('matched', 'reference_only')
-    if not ok:
-        output['reason'] = table.get('reason', '所给版本、尺寸段或代号未核表，需单独确认')
-    return dict(output, table=table, feasible=ok, status='review_only' if ok else 'hold')
+    return dict(_check_linear_zone(spec, role, nominal), method='zone', role=role,
+                nominal=fmt(nominal), units='mm', scope='single_diameter', released=False)
+
+
+def key_width(spec):
+    """Widths between parallel faces. Both slots have internal size, even on a shaft."""
+    names = ('key', 'shaft_slot', 'hub_slot')
+    fields(spec, ('method', 'nominal'), names)
+    require(spec['method'] == 'key_width', '需要平键或槽宽核对')
+    nominal = _nominal(spec)
+    parts, verified, differences = {}, {}, {}
+    reasons = []
+    for name in names:
+        if name not in spec:
+            continue
+        row = spec[name]
+        fields(row, ('table',), ('limits_mm', 'deviations_um'))
+        role = 'shaft' if name == 'key' else 'hole'
+        item = parts[name] = _check_linear_zone(row, role, nominal, size_name='宽度')
+        item['size_type'] = 'external' if name == 'key' else 'internal'
+        if item['feasible']:
+            verified[name] = bounds(item['table']['expected_limits_mm'], True)
+        else:
+            reasons.append(f"{name} {item['reason']}")
+    require(parts, '至少提供键宽、轴槽宽、轮毂槽宽中的一项')
+    if 'key' in verified:
+        for name in ('shaft_slot', 'hub_slot'):
+            if name in verified:
+                gap = _gap(verified[name], verified['key'], None)
+                differences[name] = {k: gap[k] for k in ('gap_mm', 'gap_um', 'kind')}
+    return dict(method='key_width', scope='parallel_widths_only', units='mm',
+                nominal=fmt(nominal), parts=parts, slot_minus_key=differences,
+                feasible=not reasons, reason='，'.join(reasons),
+                status='hold' if reasons else 'review_only', approved=False, released=False)
 
 
 def _placement(hole, shaft, nominal, target):

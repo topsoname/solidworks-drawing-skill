@@ -652,6 +652,15 @@ class EntryPointTests(unittest.TestCase):
                 blocked = self.run_cli(name, str(f))
                 self.assertEqual(blocked.returncode, 3)
                 self.assertFalse(json.loads(blocked.stdout)['within_height_budget'])
+            elif result['method'] == 'key_width':
+                self.assertEqual(result['slot_minus_key']['shaft_slot']['gap_um'], ['-43', '43'])
+                self.assertEqual(result['slot_minus_key']['hub_slot']['gap_um'], ['-21.5', '64.5'])
+                self.assertFalse(result['released'])
+                data['hub_slot']['deviations_um'] = [-21, 21]
+                f.write_text(json.dumps(data), encoding='utf8')
+                blocked = self.run_cli(name, str(f))
+                self.assertEqual(blocked.returncode, 3)
+                self.assertNotIn('hub_slot', json.loads(blocked.stdout)['slot_minus_key'])
             elif result['method'] == 'zone':
                 self.assertEqual(result['table']['expected_deviations_um'], ['-12.5', '12.5'])
                 self.assertTrue(result['table']['table_values_verified'])
@@ -677,7 +686,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*11 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'center_seat', 'groove_probe', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*11 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'center_seat', 'groove_probe', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

@@ -84,7 +84,7 @@ class TableTests(TestCase):
                          shaft=dict(deviations_um=[lo, hi], table=table(shaft, a, b))))
             self.assertEqual(q['status'], 'review_only', q.get('reason'))
             self.assertTrue(all(q[k]['table']['table_values_verified'] for k in ('hole', 'shaft')))
-        for code, d, a, b in [('H9', 18, 10, 18), ('H5', 501, 500, 630)]:
+        for code, d, a, b in [('H10', 18, 10, 18), ('H5', 501, 500, 630)]:
             data = dict(method='limits', nominal=d, hole=dict(deviations_um=[0, 2], table=table(code, a, b)),
                         shaft=dict(deviations_um=[-34, -16]))
             self.assertEqual(fit(data)['hole']['table']['check'], 'outside_verified_subset')
@@ -155,7 +155,7 @@ class SingleZoneTests(TestCase):
             self.assertEqual(d['status'], 'hold')
             self.assertNotIn('expected_limits_mm', d['table'])
             self.assertEqual(d['supplied']['limits_mm'], ['11.9945', '12.0055'])
-        for symbol in ('J6', 'JS9'):
+        for symbol in ('J6', 'JS10'):
             self.assertEqual(fit(dict(spec, table=table(symbol)))['status'], 'hold')
         spec['table']['reference'] = 'GB/T 1800.2-2020 表 23'
         self.assertIn('表号应为 7', fit(spec)['reason'])

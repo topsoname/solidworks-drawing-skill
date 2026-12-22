@@ -125,6 +125,9 @@ def fit(data):
     if mode == 'zone':
         from process_diameter_fit import zone
         return zone(data)
+    if mode == 'key_width':
+        from process_diameter_fit import key_width
+        return key_width(data)
     if mode == 'limits':
         from process_diameter_fit import limits
         return limits(data)
@@ -134,7 +137,7 @@ def fit(data):
     if mode == 'repair':
         fields(data, (*base, 'min_removal'), ('width', 'stock', 'max_removal'))
     else:
-        require(mode == 'shims', '只支持正弦规、尺寸抽样、单个公差带、孔轴配合、冲裁刃口、单环修配或逐件选择垫片')
+        require(mode == 'shims', '只支持正弦规、尺寸抽样、单个公差带、平键与槽宽、孔轴配合、冲裁刃口、单环修配或逐件选择垫片')
         fields(data, base, ('width', 'groups'))
     coefficients, ranges = links(data)
     chosen = identifier(data['link'])

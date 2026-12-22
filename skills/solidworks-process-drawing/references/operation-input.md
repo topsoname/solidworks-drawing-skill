@@ -1477,6 +1477,26 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 - 只查表可省去 `limits_mm` 和 `deviations_um`。此时 `reference_only` 表示已取得表中范围，没有验证外来数值。若另有摘录的分段，在 `table` 同时写入 `over` 和 `through`。
 - 核对原有尺寸时，`supplied` 保留输入的尺寸和偏差，`table.expected_limits_mm` 和 `table.expected_deviations_um` 是查表结果。版次、表号、分段或偏差不符以及不在支持范围时单项核对暂停。不得用查到的数值覆盖原图，也不能据此放行。
 
+### 平键宽和两处槽宽
+
+`process.cmd fit widths.json` 按给出的线性尺寸公差带检查平行两侧面之间的宽度。仅核已明确的代号和尺寸，不由轴径、传递载荷或键的名称选配合。以下为虚构输入。
+
+```json
+{
+  "method":"key_width","nominal":12,
+  "key":{"table":{"reference":"GB/T 1800.2-2020 表 22","zone":"h9"}},
+  "shaft_slot":{"table":{"reference":"GB/T 1800.2-2020 表 9","zone":"N9"},
+                "limits_mm":[11.957,12]},
+  "hub_slot":{"table":{"reference":"GB/T 1800.2-2020 表 7","zone":"JS9"},
+              "deviations_um":[-21.5,21.5]}
+}
+```
+
+- `nominal` 是共同的公称宽度，单位 mm。`key` 为键本体外尺寸。轴槽 `shaft_slot` 和轮毂槽 `hub_slot` 都是内尺寸。按已有资料给其中一项或多项，逐项给 `table`，可各自附 `limits_mm`、`deviations_um` 或两者。单查代号的状态为 `reference_only`，有原始尺寸时核对两端，保留原值。
+- 凡有键和相应槽且这两项均核表成功，`slot_minus_key` 分别给出槽宽减键宽的有符号差。例中轴槽为 −43～43 μm，轮毂槽为 −21.5～64.5 μm。两处都需核实。仅有代号时所得是查表推算范围。任一项版次、表号、尺寸段、代号或数值未核实，整体暂缓，只显示无冲突的配对结果。
+- 差值按全宽计算，单侧实际间隙还要看相对位置。同一根键的宽度在两处相同，两组极限差不能当作独立值再次相加减。此项不核键顶间隙、槽深、圆角、形位、实际装入状态及承载，不能据此判定配合可用。
+- 在原查表范围外，另核 [GB/T 1800.2—2020](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=8450464EA932756AE6C10593E68AA1AF) 表 3、6、7、9、10、22 中的 D10、H9、JS9、N9、P9、h9。仍限公称尺寸至 500 mm。按表 9 脚注 a，N9 只用于大于 1 mm，首段为 1 < 公称尺寸 ≤ 3 mm。此处查表范围不能替代平键、键槽标准的适用条件。单项直径与配合核对共用这些表值。
+
 ### 孔与轴的配合
 
 用 `process.cmd fit fit.json` 复算明确给出的孔径与轴径极限。统一按孔径减轴径记录有符号差，负值表示过盈。下例的配合要求为演算数据。
@@ -1497,7 +1517,7 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 
 - `nominal` 为共同公称尺寸，单位 mm。孔和轴分别给出极限尺寸 `limits_mm` 或相对公称尺寸的极限偏差 `deviations_um`，从小到大排列。两者同时给出时，换算后须一致。
 - 可在任一方附上所用表的出处及版本、代号、尺寸分段。检查 `over < nominal ≤ through`、孔轴大小写及部分代号的偏差方向。
-- 明确填写 `reference` 为 `GB/T 1800.2-2020`，可附表号，如 `GB/T 1800.2-2020 表 6`。在 0 < 公称尺寸 ≤ 500 mm 范围，核对孔 H、JS、K、M、N、P 和轴 f、g、h、js、k、m、n、p 的 5 至 8 级，检查分段、表号和上下偏差。核对相符的一侧标记 `table_values_verified: true`。其他版次、来源、代号或范围保留为未核表值。
+- 明确填写 `reference` 为 `GB/T 1800.2-2020`，可附表号，如 `GB/T 1800.2-2020 表 6`。在 0 < 公称尺寸 ≤ 500 mm 范围，核对孔 H、JS、K、M、N、P 和轴 f、g、h、js、k、m、n、p 的 5 至 8 级，另支持前述 6 个公差带。检查分段、表号和上下偏差。核对相符的一侧标记 `table_values_verified: true`。其他版次、来源、代号或范围保留为未核表值。
 - 250 < 公称尺寸 ≤ 315 mm 的 M6 孔按 [GB/T 1800.1 表 2 脚注 b](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/435fb34d98fadc44bf710adcf901b695.pdf#page=22)取上偏差 −9 μm。超过 50 mm 的 m8、n8 轴在表 25 中为空格，引用这两格时返回 `conflict`，不推算数值。M8、N8 孔另查表 9。
 - 分段包含公称尺寸但与表不符、表号或偏差不符时，`check` 为 `conflict`。保留所给值计算的 `gap_um` 及各侧的 `expected_deviations_um`，双方都能查表时另列 `reference_gap_um`，暂停判定。工序中的同类冲突也须先解决。程序不自动指定版本、改写图样或选配。
 - 最小差用最小孔减最大轴，最大差用最大孔减最小轴。例中为 19～60 μm。可用 `reported_gap_mm` 对照原资料的结果。两端颠倒或数值不符时保留所报值和复算值，暂停判定。
