@@ -578,7 +578,7 @@ def _operation(before, op, planes):
 
 def review(route):
     """Commit a stage only after all its checks succeed. Never release a drawing."""
-    fields(route, ('units', 'stock', 'operations'), ('planes', 'ring_indexing'))
+    fields(route, ('units', 'stock', 'operations'), ('planes', 'ring_indexing', 'rough_datums'))
     require(route['units'] == 'mm', '当前工序分析只接受 mm')
     stock = route['stock']
     bar = None
@@ -628,9 +628,13 @@ def review(route):
         report['parting'] = bar.parting
         if bar.parting['status'] == 'hold':
             return dict(report, status='hold', reason=bar.parting['reason'], pending=ids)
+    rough = None
+    if 'rough_datums' in route:
+        from process_rough_datum import RoughDatums
+        rough = RoughDatums(route['rough_datums'], current, route.get('planes', {}))
     origins = dict.fromkeys(current, 'stock')
     for i, declared in enumerate(ops):
-        op = {k: v for k, v in declared.items() if k != 'reference_stages'}
+        op = {k: v for k, v in declared.items() if k not in ('reference_stages', 'rough_supports')}
         try:
             if ring:
                 from process_ring_route import operation
@@ -642,6 +646,10 @@ def review(route):
                 row['fixture']['surface_texture'] = check_texture(
                     op['surface_texture'], row['outgoing'], row['control'])
             origins = trace_references(declared, row, origins)
+            if rough is not None:
+                rough.check(declared, row)
+            else:
+                require('rough_supports' not in declared, '须先指定实际毛坯面 rough_datums')
         except ValueError as exc:
             report.update(status='hold', failed=ids[i], reason=str(exc), pending=ids[i+1:])
             break

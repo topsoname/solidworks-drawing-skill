@@ -321,7 +321,18 @@ class EntryPointTests(unittest.TestCase):
             if name == 'review':
                 self.assertEqual(result['status'], 'review_only')
                 row = result['operations'][-1]
-                if row['id'] == 'C1' and row['profile'] == 'blank':
+                if row['id'] == '翻面加工轨面':
+                    raw = result['operations'][0]['fixture']['rough_datums']['features']['轨面']
+                    pads = raw['footprint']['pads']
+                    self.assertEqual(pads[0]['clearance_to_exclusions']['浇口残迹'], ['0.5', '0.5'])
+                    self.assertNotIn('rough_datums', row['fixture'])
+                    self.assertEqual(row['changes'][0]['stock'], ['0.9', '1.2'])
+                    data['operations'][0]['rough_supports']['轨面']['center_error'] = 1
+                    f.write_text(json.dumps(data), 'utf8')
+                    held = self.run_cli(name, str(f))
+                    self.assertEqual(held.returncode, 3, held.stderr)
+                    self.assertIn('浇口残迹', json.loads(held.stdout)['reason'])
+                elif row['id'] == 'C1' and row['profile'] == 'blank':
                     self.assertEqual(row['outgoing']['S']['outline']['edges_kept'], ['C', 'D'])
                     self.assertEqual(row['control'], {'h': ['pierce'], 'S': ['blank']})
                     self.assertEqual(row['cutting']['factor'], '1.1')
@@ -1007,7 +1018,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*21 + ['review']*16 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*21 + ['review']*17 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

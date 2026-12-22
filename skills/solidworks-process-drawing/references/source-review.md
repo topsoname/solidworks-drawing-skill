@@ -80,4 +80,6 @@
 
 [机械工程师资格考试摇杆钻模](https://www.cmes.org/attachment/201936/1551839670358.pdf#page=37)的[评分参考](https://www.cmes.org/attachment/201936/1551839670358.pdf#page=45)与[长销、大端面及两销示例](https://fztr.file.gkfz.net/pdf/da847b9eaae29606e88c6593fcf8ccd8.pdf#page=3)可交叉核对定位。长心轴与大端面可能同时限制两个转角，浮动 V 形块须与心轴合看。另见[滚齿夹具](https://fztr.file.gkfz.net/pdf/da847b9eaae29606e88c6593fcf8ccd8.pdf#page=4)保留约束所要求的精度条件。题解中的配合代号须根据孔轴身份、实际公差和指定标准另核。
 
+[机械工程师试题第 86 题](https://www.cmes.org/attachment/2020720/1595213264303.pdf#page=32)及[评分参考](https://www.cmes.org/attachment/2020720/1595213264303.pdf#page=34)结合[床身加工图 2.16](https://www.zstp.edu.cn/__local/E/7F/39/261A74EC24486A20AD8C35AE2DD_73911382_2FFB00.pdf#page=22)，用于区分保留非加工面的位置要求与控制重要面的切除均匀性。粗定位要追踪实际表面状态及每次重新安装。支承范围和毛坯缺陷以本件检查依据为准。不得由示意图量取可用支承区或直接套用装夹方案。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。
