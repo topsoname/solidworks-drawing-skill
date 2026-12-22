@@ -380,6 +380,33 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 - `constraints` 给出限制两端的项目。`continuous_mm` 是连续范围，`on_grid_mm` 是向内收至步距的范围。`trial` 仅回代指定值，未指定且有解时示算范围中部的整格。未切入或越过轴线时不报粗径。无共同解和没有整格分别标记 `no_common_stroke`、`no_grid_point`。
 - 数据应覆盖所查段全长、全周。已知毛坯为台阶、锥面、偏心或不规则外形时不套用。刀尖圆角、轴向轮廓、接近与退刀、受力和工装干涉另核。本项不改任何设定或图样。
 
+## 由工序名义余量倒推粗加工直径
+
+已从工艺卡确认各道名义余量和公差依据时，用 `process.cmd allowance PLAN.json` 的 `diameter_schedule`。各行按加工顺序列出。对同一轴向范围，先由成品倒推各道基本尺寸，再按每道的极限直径和偏心核对实际单边去量。以下是虚构的外圆示例。
+
+```json
+{
+  "kind":"diameter_schedule", "units":"mm", "surface":"outer",
+  "basis":"演算用工艺卡，连续圆柱面，各次找正轴线平行",
+  "stages":[
+    {"name":"棒料","selected_nominal_mm":45,"deviations_mm":[-0.20,0.15]},
+    {"name":"粗车","diameter_allowance_mm":2.4,"max_offset_mm":0.04,
+     "grade":{"reference":"GB/T 1800.1-2020 表 1","code":"IT12","placement":"upper_zero"}},
+    {"name":"半精车","diameter_allowance_mm":1.5,"max_offset_mm":0.02,
+     "grade":{"reference":"GB/T 1800.1-2020 表 1","code":"IT9","placement":"upper_zero"}},
+    {"name":"磨外圆","nominal_mm":40,"radial_allowance_mm":0.15,"max_offset_mm":0.01,
+     "stock_mm":[0.11,0.18],"table":{"reference":"GB/T 1800.2-2020 表 21","zone":"g6"}}
+  ]
+}
+```
+
+1. 末行 `nominal_mm` 是最终基本尺寸。每道余量归在切除它的那一行。`diameter_allowance_mm` 为名义直径差，`radial_allowance_mm` 为名义单边量，只给其一。倒推上道时外圆 `outer` 加直径差，内孔 `inner` 减直径差。第一行是已有的圆柱面。实心料钻孔后继续扩、镗、铰时，由钻后的第一段有效孔径起算。
+2. 例中依次倒推得 40.3、41.8 和 44.2。另选料时在第一行填实际选用规格 `selected_nominal_mm` 和该规格的公差。本例按 45 棒料，粗车名义直径余量从 2.4 改为 3.2，调整量 0.8。后续不动。程序不选购料规格，缺料或切不净时暂停。
+3. 每行的公差依据选四者之一。已知上下偏差时在 `deviations_mm` 按下、上顺序给出 mm。已明确等级和公差带位置时用 `grade`。已有公差带代号时用 `table` 按指定的[孔轴极限偏差表](#孔与轴的配合)核对。只有基本尺寸时用 `"unknown_limits":true` 保留未决项，仍可验算其他连续且已知的工步，不跨过缺项虚构单刀切除量。
+4. `grade` 仅按 [GB/T 1800.1-2020 表 1](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/435fb34d98fadc44bf710adcf901b695.pdf#page=20)及续表查公差宽度。各道分别按本行基本尺寸查大于下界至包含上界的区间。IT01、IT0 只到 500 mm，IT1 至 IT18 到 3150 mm。`placement` 按工艺依据指定为下偏差零 `lower_zero`、上偏差零 `upper_zero` 或对称 `symmetric`。不根据工序名称推定。成品 g6 取原代号的两端偏差，不能用单独的 IT6 替代。
+5. `max_offset_mm` 是相对前一轴线的径向偏移上界。可用 `stock_mm` 另给本刀必须满足的单边切除量范围。例中粗车后实际直径为 41.55～41.8，半精车后为 40.238～40.3，磨后为 39.975～39.991。磨削单边实际范围为 0.1135～0.1725。粗车行的 `to_final` 直接核对到成品还余单边 0.7495～0.9425，各次偏移按独立上界相加。
+6. 与已有工序卡对照时，可在任一行内加 `"reported":{"basis":"卡片 B","nominal_mm":41.8,"limits_mm":[41.55,41.8]}`。也可对照 `deviations_mm`。数字不符或偏差次序颠倒时保留两组并暂停。适用范围限于理想圆柱和平行轴线，另核断续面、热处理变形、形状误差和夹持。只有允许去量上下界而没有名义分配时，见下一节。
+
 ## 逐道核对径向余量并反推直径
 
 用 `process.cmd allowance PLAN.json` 的 `radial` 模式核对同一轴向区段的连续几刀。以下虚构例子已知来料相对定位轴线的半径界限和成品外径，先给中间两道直径公差的宽度，反算两道的直径下限能放在哪里。

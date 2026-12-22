@@ -304,7 +304,7 @@ class EntryPointTests(unittest.TestCase):
         for value in examples:
             data = json.loads(value)
             name = 'review' if 'operations' in data else ('fit' if 'method' in data else 'chain')
-            if data.get('kind') in ('turning', 'position', 'centering', 'axial', 'radial', 'plunge', 'round_slot', 'shoulder_root', 'turn_arc', 'arc_slot', 'block', 'flats', 'corner', 'vee_bore', 'bore_cleanup', 'finish_window'):
+            if data.get('kind') in ('turning', 'position', 'centering', 'axial', 'radial', 'diameter_schedule', 'plunge', 'round_slot', 'shoulder_root', 'turn_arc', 'arc_slot', 'block', 'flats', 'corner', 'vee_bore', 'bore_cleanup', 'finish_window'):
                 name = 'allowance'
             if 'cut_length' in data:
                 name = 'parting'
@@ -665,6 +665,19 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(result['trial']['lands'][1]['stock_mm'], ['0.16', '0.26'])
                 self.assertTrue(result['trial']['within'])
                 self.assertFalse(result['trial']['applied'] or result['approved'] or result['released'])
+            elif name == 'allowance' and data['kind'] == 'diameter_schedule':
+                raw, rough, turn, finish = result['stages']
+                self.assertEqual(raw['theoretical_nominal_mm'], '44.2')
+                self.assertEqual(rough['nominal_diameter_allowance_mm'], '3.2')
+                self.assertEqual(rough['to_final']['radial_stock_mm'], ['0.7495', '0.9425'])
+                self.assertEqual(turn['limits_mm'], ['40.238', '40.3'])
+                self.assertEqual(finish['limits_mm'], ['39.975', '39.991'])
+                self.assertEqual(result['cuts'][-1]['radial_stock_mm'], ['0.1135', '0.1725'])
+                data['stages'][-1]['stock_mm'][0] = .12
+                f.write_text(json.dumps(data), encoding='utf8')
+                hold = self.run_cli(name, str(f))
+                self.assertEqual(hold.returncode, 3)
+                self.assertEqual(json.loads(hold.stdout)['issues'][0]['kind'], 'insufficient_stock')
             elif name == 'allowance' and data['kind'] == 'radial':
                 self.assertEqual(result['overall']['radial_stock_mm'], ['2.005', '2.275'])
                 self.assertEqual(result['proposals'][0]['allowed_lower_mm'], ['32.1', '32.3'])
@@ -990,7 +1003,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*20 + ['review']*16 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*21 + ['review']*16 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

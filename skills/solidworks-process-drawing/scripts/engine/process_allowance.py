@@ -332,6 +332,9 @@ def allowance(plan, source=None):
     if plan.get('kind') == 'finish_window':
         from process_finish_window import finish_window
         return finish_window(plan)
+    if plan.get('kind') == 'diameter_schedule':
+        from process_diameter_schedule import diameter_schedule
+        return diameter_schedule(plan)
     if plan.get('kind') == 'radial':
         from process_radial_chart import radial_chart
         return radial_chart(plan)

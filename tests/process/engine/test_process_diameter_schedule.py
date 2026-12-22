@@ -1,0 +1,168 @@
+"""Basic-size schedules are distinct from a guaranteed range of actual radial cuts."""
+from copy import deepcopy
+from fractions import Fraction
+from unittest import TestCase
+
+from process_allowance import allowance
+from process_standard_tolerance import width_mm
+
+
+def grade(code, position):
+    return dict(grade=dict(reference='GB/T 1800.1—2020 表 1', code=code, placement=position))
+
+
+def band(zone):
+    return dict(table=dict(reference='GB/T 1800.2-2020', zone=zone))
+
+
+def plan(surface, *rows):
+    return dict(kind='diameter_schedule', units='mm', basis='试算', surface=surface, stages=list(rows))
+
+
+def output(name, amount, **options):
+    return dict(name=name, diameter_allowance_mm=amount, max_offset_mm=0, **options)
+
+
+def shaft():
+    return plan('outer', dict(name='bar', selected_nominal_mm=29, deviations_mm=[-.2, .1]),
+                output('rough', 2, **grade('IT12', 'upper_zero')),
+                output('turn', 1.3, **grade('IT9', 'upper_zero')),
+                output('grind', .2, nominal_mm=25, **band('g7')))
+
+
+class GradeTests(TestCase):
+    def test_two_unit_groups_and_the_exact_upper_boundary(self):
+        self.assertEqual(width_mm(180, 'IT11'), (Fraction(1, 4), 120, 180))
+        self.assertEqual(width_mm(180, 'IT12'), (Fraction(2, 5), 120, 180))
+        self.assertEqual(width_mm(Fraction('180.0000001'), 'IT12'), (Fraction('.46'), 180, 250))
+        self.assertEqual(width_mm(3150, 'IT18'), (33, 2500, 3150))
+        self.assertEqual(width_mm(3, 'IT01')[0], Fraction('.0003'))
+        self.assertEqual(width_mm(3, 'IT0')[0], Fraction('.0005'))
+        self.assertEqual(width_mm(500, 'IT0')[0], Fraction('.006'))
+        self.assertEqual(width_mm(2200, 'IT11')[0], Fraction('1.1'))
+        for size, code in [(501, 'IT01'), (3150, 'IT0'), (0, 'IT7'), (3151, 'IT10'),
+                           (12, 'IT00'), (100, 'IT19'), (50, 'H7')]:
+            with self.assertRaises(ValueError):
+                width_mm(size, code)
+
+    def test_verified_overlap_with_standard_zone_widths(self):
+        from process_diameter_fit import zone
+        for d in (3, 6, 10, 18, 30, 50, 80, 120, 180, 250, 315, 400, 500):
+            for g in range(5, 10):
+                q = zone(dict(method='zone', nominal=d, role='hole', **band('H'+str(g))))
+                lo, hi = map(Fraction, q['table']['expected_deviations_um'])
+                self.assertEqual(width_mm(d, 'IT'+str(g))[0], (hi-lo)/1000)
+
+
+class ScheduleTests(TestCase):
+    def test_inner_and_outer_grinding_or_reaming_do_not_presume_half_the_nominal(self):
+        hole = plan('inner', dict(name='drill', **grade('IT12', 'lower_zero')),
+                    output('bore', 1.8, **grade('IT10', 'lower_zero')),
+                    output('ream', .2, nominal_mm=25, **band('H8')))
+        q = allowance(hole)
+        self.assertEqual(q['status'], 'review_only')
+        self.assertFalse(q['approved'] or q['released'] or q['applied'])
+        self.assertEqual([row['nominal_mm'] for row in q['stages']], ['23', '24.8', '25'])
+        self.assertEqual(q['cuts'][-1]['radial_stock_mm'], ['0.058', '0.1165'])
+        s = allowance(shaft())
+        self.assertEqual(s['cuts'][-1]['radial_stock_mm'], ['0.0775', '0.114'])
+        self.assertEqual(q['stages'][-1]['nominal_radial_allowance_mm'], '0.1')
+        self.assertEqual(s['stages'][-1]['nominal_radial_allowance_mm'], '0.1')
+
+    def test_selected_stock_only_changes_first_cut_and_does_not_mutate_input(self):
+        d = shaft()
+        initial = deepcopy(d)
+        q = allowance(d)
+        self.assertEqual(q['status'], 'review_only')
+        self.assertEqual(d, initial)
+        a, b, c, e = q['stages']
+        self.assertEqual(a['theoretical_nominal_mm'], '28.5')
+        self.assertEqual(a['nominal_mm'], '29')
+        self.assertEqual(b['nominal_diameter_allowance_mm'], '2.5')
+        self.assertEqual(b['allowance_adjustment_mm'], '0.5')
+        self.assertEqual(b['to_final']['radial_stock_mm'], ['0.6485', '0.764'])
+        self.assertEqual(c['allowance_adjustment_mm'], '0')
+        self.assertNotIn('to_final', e)
+        d['stages'][0]['selected_nominal_mm'] = 30
+        u = allowance(d)
+        self.assertEqual(q['stages'][2:], u['stages'][2:])
+        self.assertEqual(u['stages'][1]['nominal_diameter_allowance_mm'], '3.5')
+        self.assertEqual(q['cuts'][1:], u['cuts'][1:])
+        d['stages'][0]['selected_nominal_mm'] = 26.5
+        self.assertIn('nonpositive_nominal_allowance', [x['kind'] for x in allowance(d)['issues']])
+
+    def test_actual_grade_uses_each_stage_nominal_and_selected_size(self):
+        d = plan('inner', dict(name='raw', selected_nominal_mm=29, **grade('IT16', 'symmetric')),
+                 output('rough', 5, **grade('IT11', 'lower_zero')),
+                 output('finish', .5, nominal_mm=36, **band('H7')))
+        q = allowance(d)
+        a, b, _ = q['stages']
+        self.assertEqual(a['theoretical_nominal_mm'], '30.5')
+        self.assertEqual(a['grade']['through_mm'], '30')
+        self.assertEqual(a['limits_mm'], ['28.35', '29.65'])
+        self.assertEqual(b['grade']['through_mm'], '50')
+        self.assertEqual(b['nominal_diameter_allowance_mm'], '6.5')
+        self.assertEqual(q['status'], 'review_only')
+
+    def test_single_side_input_retains_offsets_without_summing_cut_extrema(self):
+        d = shaft()
+        row = d['stages'][-1]
+        del row['diameter_allowance_mm']
+        row.update(radial_allowance_mm=.1, max_offset_mm=.01, stock_mm=[.07, .13])
+        d['stages'][-2]['max_offset_mm'] = .005
+        q = allowance(d)
+        self.assertEqual(q['status'], 'hold')
+        self.assertEqual(q['issues'][0]['kind'], 'insufficient_stock')
+        self.assertEqual(q['cuts'][-1]['radial_stock_mm'], ['0.0675', '0.124'])
+        self.assertEqual(q['stages'][1]['to_final']['max_offset_sum_mm'], '0.015')
+        self.assertEqual(q['stages'][1]['to_final']['radial_stock_mm'], ['0.6335', '0.779'])
+
+    def test_known_after_unknown_is_checked_without_bridging_or_defaulting(self):
+        d = shaft()
+        d['stages'][1] = output('unknown', 2, unknown_limits=True)
+        q = allowance(d)
+        self.assertEqual(q['status'], 'hold')
+        self.assertEqual(q['issues'], [dict(kind='unknown_limits', stage='unknown')])
+        self.assertNotIn('limits_mm', q['stages'][1])
+        self.assertEqual([x['after'] for x in q['cuts']], ['grind'])
+        d['stages'][-1]['table']['reference'] = 'GB/T 1800.2-2009'
+        r = allowance(d)
+        self.assertEqual(r['issues'][-1]['kind'], 'unresolved_zone')
+        self.assertNotIn('radial_stock_mm', r['stages'][0]['to_final'])
+        self.assertEqual(r['cuts'], [])
+
+    def test_existing_reference_does_not_redefine_input_limits(self):
+        d = shaft()
+        d['stages'][1]['reported'] = dict(basis='旧卡', nominal_mm=26.5,
+                                           limits_mm=[26.25, 26.5], deviations_mm=[0, -.21])
+        q = allowance(d)
+        self.assertEqual(q['status'], 'hold')
+        self.assertEqual(q['stages'][1]['limits_mm'], ['26.29', '26.5'])
+        self.assertEqual(q['stages'][1]['reported']['deviations_mm'], ['0', '-0.21'])
+        self.assertEqual({x['field'] for x in q['issues']}, {'deviations_mm', 'limits_mm'})
+        d['stages'][1]['reported'].update(limits_mm=[26.29, 26.5], deviations_mm=[-.21, 0])
+        self.assertEqual(allowance(d)['status'], 'review_only')
+
+    def test_nominal_stock_does_not_guarantee_cleanup(self):
+        d = shaft()
+        d['stages'][2] = output('turn', 1.3, **grade('IT12', 'upper_zero'))
+        q = allowance(d)
+        self.assertEqual(q['status'], 'hold')
+        self.assertEqual(q['issues'][-1], dict(kind='no_positive_stock', after='grind', lower_mm='-0.0015'))
+
+    def test_missing_or_ambiguous_data_are_rejected(self):
+        for i, extra in [(0, dict(max_offset_mm=0)), (0, dict(deviations_mm=[.1, -.1])),
+                         (1, dict(radial_allowance_mm=1)), (1, dict(max_offset_mm=-.01)),
+                         (1, dict(grade=dict(code='IT12', reference='GB/T 1800.1-2020'))),
+                         (2, dict(grade=dict(code='IT9', reference='试算', placement='upper_zero'))),
+                         (2, dict(nominal_mm=18)), (2, dict(deviations_mm=[0, 0])),
+                         (2, dict(reported=dict(basis='表'))), (2, dict(name='rough')),
+                         (2, dict(selected_nominal_mm=35)), (3, dict(nominal_mm=0)),
+                         (3, dict(diameter_allowance_mm=0)), (3, band('H7'))]:
+            d = shaft()
+            d['stages'][i].update(extra)
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                allowance(d)
+        with self.assertRaises(ValueError):
+            allowance(plan('inner', dict(name='drill', unknown_limits=True),
+                           output('ream', 25, nominal_mm=25, **band('H8'))))

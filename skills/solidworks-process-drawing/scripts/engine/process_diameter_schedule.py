@@ -1,0 +1,166 @@
+"""Back-calculate basic diameters, then check actual radial cuts over all tolerance bands."""
+from fractions import Fraction
+
+from process_chain import bounds, fields, fmt, identifier, number, pair, require
+from process_radial_chart import radial_chart, radial_stock
+from process_standard_tolerance import placed_grade
+
+
+def _dimension(row, nominal, inside, issues):
+    sources = ('deviations_mm', 'grade', 'table', 'unknown_limits')
+    selected = [k for k in sources if k in row]
+    name = row['name']
+    require(len(selected) == 1, f'{name} 的直径极限须有一种依据')
+    basis, = selected
+    detail = dict(name=name, nominal_mm=fmt(nominal), basis=basis)
+    if basis == 'unknown_limits':
+        require(row[basis] is True, '缺失极限须明确记为 true')
+        issues.append(dict(kind='unknown_limits', stage=name))
+        return detail, None
+    if basis == 'table':
+        from process_diameter_fit import zone
+        check = zone(dict(method='zone', nominal=fmt(nominal), role='hole' if inside else 'shaft',
+                          table=row[basis]))
+        detail['table'] = check['table']
+        if not check['feasible']:
+            issues.append(dict(kind='unresolved_zone', stage=name, reason=check['reason']))
+            return detail, None
+        offsets = tuple(x/1000 for x in bounds(check['table']['expected_deviations_um']))
+    elif basis == 'grade':
+        offsets, detail['grade'] = placed_grade(row[basis], nominal)
+    else:
+        offsets = bounds(row[basis])
+    size = tuple(nominal+x for x in offsets)
+    require(size[0] > 0, f'{name} 的直径必须为正')
+    detail.update(deviations_mm=pair(offsets), limits_mm=pair(size), width_mm=fmt(offsets[1]-offsets[0]))
+    return detail, size
+
+
+def _reported(row, detail, issues):
+    if 'reported' not in row:
+        return
+    ref = row['reported']
+    fields(ref, ('basis',), ('nominal_mm', 'deviations_mm', 'limits_mm'))
+    require(len(ref) > 1, '缺少工序表中的数值')
+    record = detail['reported'] = dict(basis=identifier(ref['basis']))
+    for key in ('nominal_mm', 'deviations_mm', 'limits_mm'):
+        if key not in ref:
+            continue
+        raw = ref[key]
+        if key == 'nominal_mm':
+            value = fmt(number(raw))
+        else:
+            require(isinstance(raw, (tuple, list)) and len(raw) == 2, '所报偏差或极限须有两个端点')
+            value = pair(map(number, raw))
+        record[key] = value
+        if value != detail.get(key):
+            issues.append(dict(kind='reported_dimension', stage=row['name'], field=key,
+                               reported=value, calculated=detail.get(key)))
+
+
+def _prepare(rows):
+    require(isinstance(rows, list) and len(rows) >= 2, '至少需要两个连续直径状态')
+    names = set()
+    changes, offsets = [Fraction(0)], [Fraction(0)]
+    for i, row in enumerate(rows):
+        options = ['deviations_mm', 'table', 'grade', 'unknown_limits', 'reported']
+        required = ['name']
+        if i == len(rows)-1:
+            required.append('nominal_mm')
+        if i:
+            required.append('max_offset_mm')
+            options.extend(('diameter_allowance_mm', 'radial_allowance_mm', 'stock_mm'))
+        else:
+            options.append('selected_nominal_mm')
+        fields(row, required, options)
+        name = identifier(row['name'])
+        require(name not in names, f'重复的直径状态 {name}')
+        names.add(name)
+        if not i:
+            continue
+        require(('diameter_allowance_mm' in row) != ('radial_allowance_mm' in row),
+                f'{name} 须区分名义直径余量或单边余量，只给一项')
+        amount = (number(row['diameter_allowance_mm']) if 'diameter_allowance_mm' in row
+                  else 2*number(row['radial_allowance_mm']))
+        offset = number(row['max_offset_mm'])
+        require(amount > 0 and offset >= 0, f'{name} 名义余量须大于零，轴线偏移上界不得为负')
+        if 'stock_mm' in row:
+            bounds(row['stock_mm'], True)
+        changes.append(amount)
+        offsets.append(offset)
+    return changes, offsets
+
+
+def _check_cuts(rows, sizes, surface, issues):
+    """Check every known run. Never bridge a missing stage to claim a local cut."""
+    cuts, run = [], []
+
+    def finish():
+        if len(run) >= 2:
+            result = radial_chart(dict(kind='radial', surface=surface, units='mm', stages=run))
+            cuts.extend(result['cuts'])
+            issues.extend(result['issues'])
+        run.clear()
+
+    for row, size in zip(rows, sizes):
+        if size is None:
+            finish()
+            continue
+        stage = dict(name=row['name'], ideal_diameter_mm=pair(size))
+        if run:
+            stage['max_offset_mm'] = row['max_offset_mm']
+            if 'stock_mm' in row:
+                stage['stock_mm'] = row['stock_mm']
+        run.append(stage)
+    finish()
+    return cuts
+
+
+def diameter_schedule(data):
+    fields(data, ('kind', 'units', 'basis', 'surface', 'stages'))
+    require(data['kind'] == 'diameter_schedule' and data['units'] == 'mm', '工序直径使用 mm')
+    surface, rows = data['surface'], data['stages']
+    require(surface in ('inner', 'outer'), '须指定内孔或外圆')
+    basis = identifier(data['basis'])
+    inside = surface == 'inner'
+    sign = -1 if inside else 1
+    changes, offsets = _prepare(rows)
+    n = len(rows)
+    nominal = [None]*n
+    nominal[-1] = number(rows[-1]['nominal_mm'])
+    for i in range(n-1, 0, -1):
+        nominal[i-1] = nominal[i]+sign*changes[i]
+    require(min(nominal) > 0, '理论基本尺寸应为正，实心钻孔从首个已有孔开始核对')
+    theoretical = nominal[0]
+    if 'selected_nominal_mm' in rows[0]:
+        nominal[0] = number(rows[0]['selected_nominal_mm'])
+        require(nominal[0] > 0, '所选来料直径须为正')
+    stages, sizes, issues = [], [], []
+    for i, row in enumerate(rows):
+        detail, size = _dimension(row, nominal[i], inside, issues)
+        _reported(row, detail, issues)
+        stages.append(detail)
+        sizes.append(size)
+        if i:
+            actual = sign*(nominal[i-1]-nominal[i])
+            detail.update(planned_diameter_allowance_mm=fmt(changes[i]),
+                          nominal_diameter_allowance_mm=fmt(actual),
+                          nominal_radial_allowance_mm=fmt(actual/2),
+                          allowance_adjustment_mm=fmt(actual-changes[i]))
+            if actual <= 0:
+                issues.append(dict(kind='nonpositive_nominal_allowance', after=row['name']))
+        elif 'selected_nominal_mm' in row:
+            detail['theoretical_nominal_mm'] = fmt(theoretical)
+    cuts = _check_cuts(rows, sizes, surface, issues)
+    # Do not sum extrema of adjacent cuts. A shared intermediate diameter cancels.
+    offset = Fraction(0)
+    for i in range(n-2, -1, -1):
+        offset += offsets[i+1]
+        remaining = dict(nominal_diameter_mm=fmt(sign*(nominal[i]-nominal[-1])),
+                         max_offset_sum_mm=fmt(offset))
+        if sizes[i] is not None and sizes[-1] is not None:
+            remaining['radial_stock_mm'] = pair(radial_stock(sizes[i], sizes[-1], offset, inside))
+        stages[i]['to_final'] = remaining
+    return dict(kind=data['kind'], units='mm', surface=surface, basis=basis,
+                scope='ideal_cylinders_parallel_axes', stages=stages, cuts=cuts, issues=issues,
+                status='hold' if issues else 'review_only', approved=False, released=False, applied=False)
