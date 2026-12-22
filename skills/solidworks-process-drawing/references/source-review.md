@@ -82,4 +82,6 @@
 
 [机械工程师试题第 86 题](https://www.cmes.org/attachment/2020720/1595213264303.pdf#page=32)及[评分参考](https://www.cmes.org/attachment/2020720/1595213264303.pdf#page=34)结合[床身加工图 2.16](https://www.zstp.edu.cn/__local/E/7F/39/261A74EC24486A20AD8C35AE2DD_73911382_2FFB00.pdf#page=22)，用于区分保留非加工面的位置要求与控制重要面的切除均匀性。粗定位要追踪实际表面状态及每次重新安装。支承范围和毛坯缺陷以本件检查依据为准。不得由示意图量取可用支承区或直接套用装夹方案。
 
+[模锻滚轮零件图与工序表](https://www.alloschool.com/assets/documents/course-138/examen-si-2-bac-stm-2015-session-rattrapage-sujet.pdf#page=17)和[评分参考](https://lakhlil.com/wp-content/uploads/2022/08/BAC-2015-SI-Rattrapage-STM-Corrige-2-1.pdf#page=7)可对照换面支承和直径目标。第 20 序的支承面应结合第 10 序完成的表面及直接控制尺寸辨认。[轮廓坐标](https://lakhlil.com/wp-content/uploads/2022/08/BAC-2015-SI-Rattrapage-STM-Corrige-2-1.pdf#page=9)取公差带中值，仅为该例选择。[工艺分析课件图 6-13](https://exp.lnc.edu.cn/suite/portal/blob?filename=42501425.pdf&key=42501425#page=8)中一处外圆偏差与括号内对称表达的下限不同。逐端回代，不替原图选择小数位，也不从加工目标反改图面要求。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

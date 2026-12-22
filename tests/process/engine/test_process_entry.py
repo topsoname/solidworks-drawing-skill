@@ -310,7 +310,7 @@ class EntryPointTests(unittest.TestCase):
                 name = 'parting'
             if data.get('method') in ('undercut', 'drill_web', 'flange_exit', 'radial_blind', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit'):
                 name = 'access'
-            if 'indirect' in data or data.get('method') in ('hole_spacing', 'cylinder', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat'):
+            if 'indirect' in data or data.get('method') in ('hole_spacing', 'cylinder', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'tolerance_center'):
                 name = 'recheck'
             covered.append(data.get('method', name))
             f = self.work/'工序 01.json'
@@ -687,6 +687,7 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(rough['to_final']['radial_stock_mm'], ['0.7495', '0.9425'])
                 self.assertEqual(turn['limits_mm'], ['40.238', '40.3'])
                 self.assertEqual(finish['limits_mm'], ['39.975', '39.991'])
+                self.assertEqual(finish['setting']['actual_mm'], ['39.979', '39.988'])
                 self.assertEqual(result['cuts'][-1]['radial_stock_mm'], ['0.1135', '0.1725'])
                 data['stages'][-1]['stock_mm'][0] = .12
                 f.write_text(json.dumps(data), encoding='utf8')
@@ -792,6 +793,16 @@ class EntryPointTests(unittest.TestCase):
                 report = json.loads(blocked.stdout)
                 self.assertEqual(report['finding'], 'outside_target')
                 self.assertEqual(report['overall']['finding'], 'within_target')
+            elif name == 'recheck' and data.get('method') == 'tolerance_center':
+                outer = result['items']['外圆']['setting']
+                self.assertEqual(outer['permitted_mm'], ['49.948', '49.98'])
+                self.assertEqual(outer['actual_mm'], ['49.959', '49.989'])
+                self.assertEqual(result['unresolved'], [])
+                data['items']['外圆']['setting']['value_mm'] = 50
+                f.write_text(json.dumps(data), 'utf8')
+                blocked = self.run_cli(name, str(f))
+                self.assertEqual(blocked.returncode, 3, blocked.stderr)
+                self.assertEqual(json.loads(blocked.stdout)['unresolved'], ['外圆'])
             elif name == 'recheck' and data.get('method') == 'screw_seat':
                 self.assertEqual(result['penetration'], ['10.42', '10.58'])
                 self.assertEqual(result['engagement_lower'], '9.42')
@@ -1018,7 +1029,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*21 + ['review']*17 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*21 + ['review']*17 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'tolerance_center', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

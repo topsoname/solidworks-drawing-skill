@@ -69,7 +69,7 @@ def _prepare(rows):
             required.append('nominal_mm')
         if i:
             required.append('max_offset_mm')
-            options.extend(('diameter_allowance_mm', 'radial_allowance_mm', 'stock_mm'))
+            options.extend(('diameter_allowance_mm', 'radial_allowance_mm', 'stock_mm', 'setting'))
         else:
             options.append('selected_nominal_mm')
         fields(row, required, options)
@@ -139,6 +139,16 @@ def diameter_schedule(data):
     for i, row in enumerate(rows):
         detail, size = _dimension(row, nominal[i], inside, issues)
         _reported(row, detail, issues)
+        if 'setting' in row:
+            from process_tolerance_center import compare, requests
+            request = requests(row)
+            if size is not None:
+                check = compare(nominal[i], size, True, **request)
+                detail['setting'] = check['setting']
+                for issue in check['issues']:
+                    issues.append(dict(kind=issue, stage=row['name']))
+            else:
+                detail['setting_pending'] = True
         stages.append(detail)
         sizes.append(size)
         if i:

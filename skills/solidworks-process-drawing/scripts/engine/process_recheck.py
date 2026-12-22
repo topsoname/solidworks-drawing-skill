@@ -24,6 +24,9 @@ def _finding(actual, target):
 
 def recheck(data):
     """All intervals are closed. Never widen a batch tolerance from one set of readings."""
+    if isinstance(data, dict) and data.get('method') == 'tolerance_center':
+        from process_tolerance_center import tolerance_center
+        return tolerance_center(data)
     if isinstance(data, dict) and data.get('method') == 'screw_seat':
         from process_screw_seat import screw_seat
         return screw_seat(data)
