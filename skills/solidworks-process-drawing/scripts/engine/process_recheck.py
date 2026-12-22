@@ -27,6 +27,9 @@ def recheck(data):
     if isinstance(data, dict) and data.get('method') == 'cylinder':
         from process_cylinder import cylinder
         return cylinder(data, _finding)
+    if isinstance(data, dict) and data.get('method') == 'dovetail':
+        from process_dovetail import dovetail
+        return dovetail(data, _finding)
     if isinstance(data, dict) and data.get('method') == 'hole_spacing':
         from process_hole_spacing import spacing
         return spacing(data, _finding)
