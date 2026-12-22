@@ -1,9 +1,11 @@
 """Build a pending, unannotated operation view set from a checked stage model."""
+from contextlib import contextmanager
 from math import isfinite
 from pathlib import Path
 import re
 import shutil
 from tempfile import TemporaryDirectory
+from time import sleep
 
 from drawing_copies import digest
 from drawing_delivery import ensure
@@ -15,6 +17,36 @@ from process_projection import DIRECTIONS, correction, frames, orientation
 
 _FRAME = (25, 105, 1175, 826)
 _SCALES = (.02, .05, .1, .2, .4, .5, 1., 2., 2.5, 4., 5., 10., 20., 50., 100.)
+
+
+@contextmanager
+def _relocation_probe(parent):
+    """Some Windows readers briefly hold the empty directory after document close."""
+    temp = TemporaryDirectory(dir=parent, prefix='probe-')
+    folder = Path(temp.name)
+    try:
+        yield folder
+    finally:
+        try:
+            temp.cleanup()
+        except PermissionError as error:
+            if (getattr(error, 'winerror', None) != 32 or not error.filename
+                    or Path(error.filename) != folder):
+                raise
+            # Only retry rmdir on the original, now empty probe directory. Never
+            # replay a CAD operation, remove other files or ignore a persistent lock.
+            for delay in (.05, .15, .35, .75, 1.5):
+                sleep(delay)
+                try:
+                    folder.rmdir()
+                    break
+                except FileNotFoundError:
+                    break
+                except PermissionError as locked:
+                    if getattr(locked, 'winerror', None) != 32:
+                        raise
+            else:
+                raise
 
 
 def _outline_shift(rectangles):
@@ -111,6 +143,10 @@ def view_plan(span, view_from=None, setup=None, measured=None, depth_views=None,
     require(not projection_views or (not entries and not measured and set('FRU') <= set(projection_views)
             and set(projection_views) <= axes.keys()), '全平面投影需要主、右、俯视向')
     required = set(entries.values()).union(projection_views)
+    for hint in (depth_views or {}).values():
+        if 'read_from' in hint:
+            require(hint['read_from'] in roles, '孔深投影方向错误')
+            required.add(roles[hint['read_from']])
     x, y, z = (span['XYZ'.index(axis[1])] for axis in axes['F'])
     horizontal = ['R', 'F']
     vertical = ['U', 'F']
@@ -409,8 +445,7 @@ def build(api, req):
             api.close_job(folder, [])
         # A pending working drawing is never registered as a completed release.
         # Test relocation with closed documents and only the local drawing/part pair.
-        with TemporaryDirectory(dir=folder.parent, prefix='probe-') as work:
-            other = Path(work).resolve()
+        with _relocation_probe(folder.parent) as other:
             with api.job_directory(other):
                 for file in (part, drawing):
                     shutil.copyfile(file, other/file.name)

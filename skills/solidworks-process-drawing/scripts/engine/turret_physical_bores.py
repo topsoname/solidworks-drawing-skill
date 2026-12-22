@@ -180,6 +180,9 @@ def _main_stages(row,h,tubes,ff):
             source = 'unconfirmed'
             row['issues'].append('实际钻深未独立证实，保留原向导参数及换算候选')
         row['bore_depth'] = depth
+    elif h['kind']=='pipe' and depth is None:
+        source = 'unconfirmed'
+        row['issues'].append('管螺纹底孔的实际深度未证实，不能用公称深度代替')
     elif h['kind']=='pipe':
         source = 'retained_tip'
         if design and abs(design-depth)>TOL:

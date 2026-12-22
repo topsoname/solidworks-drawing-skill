@@ -4,6 +4,7 @@ from math import dist, sqrt
 
 from process_chain import bounds, fmt, identifier, number, require
 from process_compare import AXES, EPS, _compare, _read
+from process_depth import depth_views as _depth_views
 from process_route import review, _groups
 
 
@@ -246,41 +247,6 @@ def _match(state, planes, report):
         result[name] = evidence
     require(not keyed, '模型有未列入本序或来料的键槽')
     return result
-
-
-def _depth_views(state, measured, controls):
-    """Rank the two side projections by overlap of parallel bores in model mm."""
-    hints = {}
-    peers = [key for key, obj in state.items() if obj['kind'] == 'hole']
-    for name in controls:
-        wall = measured[name]
-        if not {'flat_bottom', 'drill_point', 'counterbore'}.intersection(wall):
-            continue
-        axial = wall['axis']
-        radial = [a for a in AXES if a != axial]
-        projections = {}
-        unresolved = any(measured[k]['axis'] != axial for k in peers)
-        for index, view in enumerate(radial):
-            # Looking along this axis leaves the *other* radial coordinate on paper.
-            gaps = {}
-            for key in peers:
-                other = measured[key]
-                if key == name or other['axis'] != axial:
-                    continue
-                delta = abs(wall['center'][1-index]-other['center'][1-index])
-                widths = [item.get('counterbore', item)['diameter'] for item in (wall, other)]
-                gaps[key] = round(delta - sum(widths)/2, 6)
-            projections['+'+view] = dict(overlap=sorted(k for k, g in gaps.items() if g <= EPS),
-                                        min_gap=min(gaps.values(), default=None))
-
-        def priority(direction):
-            value = projections[direction]
-            return len(value['overlap']), -(value['min_gap'] or 0.)
-
-        best = min(projections, key=priority)
-        hints[name] = dict(preferred=best, projections=projections,
-                           needs_review=unresolved or bool(projections[best]['overlap']))
-    return hints
 
 
 def _shaft_envelope(key, state, measured, envelope):

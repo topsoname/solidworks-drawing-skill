@@ -5,18 +5,117 @@ from process_chain import require
 from process_compare import AXES, EPS, _axis, _cylinder, geometry_signature
 
 
+_FORMS = ('flat_bottom', 'drill_point', 'counterbore')
+
+
+def _stop(wall):
+    # The measured circle is at the end of the cylindrical wall, never at the apex.
+    form = next((k for k in _FORMS if k in wall), None)
+    return form, wall.get(form, {}).get('station'), wall.get('counterbore', wall)['diameter']
+
+
+def _covered(spans):
+    """Union of clipped line segments. Two peers can obscure the same part."""
+    total = 0.
+    end = float('-inf')
+    for a, b in sorted(spans):
+        total += max(0., b-max(end, a))
+        end = max(end, b)
+    return round(total, 6)
+
+
+def _projection(wall, peers, index):
+    # Looking down one radial axis leaves the other coordinate on the sheet.
+    _, station, width = _stop(wall)
+    mid = wall['center'][index]
+    gaps, crossings, spans, clearances = {}, {}, [], []
+    foreground = {'+': [], '-': []}
+    for name, peer in sorted(peers.items()):
+        x = peer['center'][index]
+        form, other, diameter = _stop(peer)
+        gaps[name] = round(abs(mid-x)-(width+diameter)/2, 6)
+        if gaps[name] > EPS or station is None or other is None:
+            continue
+        # A circular edge projects across the whole diameter, even on a shoulder.
+        left = max(mid-width/2, x-diameter/2)
+        right = min(mid+width/2, x+diameter/2)
+        separation = round(abs(station-other), 6)
+        if separation <= EPS:
+            length = round(max(0., right-left), 6)
+            crossings[name] = dict(form=form, station=other, shared_mm=length)
+            if length:
+                spans.append((left, right))
+                # Disjoint parallel bores can coincide on paper. Only a nearer
+                # one can take precedence over this edge in the native display.
+                offset = peer['center'][1-index]-wall['center'][1-index]
+                for sign, sense in (('+', 1), ('-', -1)):
+                    if sense*offset >= -EPS:
+                        foreground[sign].append((left, right))
+        elif right > left:
+            clearances.append(separation)
+    result = dict(overlap=[k for k, g in gaps.items() if g <= EPS],
+                  min_gap=min(gaps.values(), default=None))
+    if crossings or clearances:
+        result.update(stop_station=station, coincident_stops=crossings,
+                      covered_mm=_covered(spans), axial_gap=min(clearances, default=None))
+    if spans and result['covered_mm'] >= width-EPS:
+        blocked = {sign: _covered(items) for sign, items in foreground.items()}
+        result['nearer_mm'] = blocked
+        result['hidden_from'] = [s for s, length in blocked.items() if length >= width-EPS]
+    return result
+
+
+def _priority(side):
+    # Never trade a completely separate projection for a crowded one.
+    gap = side.get('axial_gap')
+    return (bool(side['overlap']), len(side.get('hidden_from', [])) == 2,
+            side.get('covered_mm', 0.),
+            len(side.get('coincident_stops', {})), -(gap if gap is not None else float('inf')),
+            len(side['overlap']), -(side['min_gap'] or 0.))
+
+
+def depth_views(state, measured, controls):
+    """Rank on model-space separation. A best-effort view still needs review."""
+    hints = {}
+    holes = {k: measured[k] for k, obj in state.items() if obj['kind'] == 'hole'}
+    for name in controls:
+        wall = measured[name]
+        if not any(k in wall for k in _FORMS):
+            continue
+        axial = wall['axis']
+        radial = [a for a in AXES if a != axial]
+        peers = {k: v for k, v in holes.items() if k != name and v['axis'] == axial}
+        unresolved = any(h['axis'] != axial for h in holes.values())
+        projections = {'+'+view: _projection(wall, peers, 1-index)
+                       for index, view in enumerate(radial)}
+        best = min(projections, key=lambda k: _priority(projections[k]))
+        chosen = projections[best]
+        hint = dict(preferred=best, projections=projections,
+                    needs_review=unresolved or bool(chosen['overlap']))
+        blocked = chosen.get('hidden_from', [])
+        if len(blocked) == 1:
+            hint['read_from'] = ('-' if blocked[0] == '+' else '+')+best[1]
+        elif len(blocked) == 2:
+            hint['section_review'] = True
+        hints[name] = hint
+    return hints
+
+
 def choose(measured, entries, axes, available, hints):
-    """Axially opposite sight lines have the same lateral separation."""
+    """Keep the selected entrance and choose a side where the actual stop can be read."""
     targets = {}
     for name, hint in hints.items():
         wall = measured[name]
-        form = next((k for k in ('flat_bottom', 'drill_point', 'counterbore') if k in wall), None)
+        form = next((k for k in _FORMS if k in wall), None)
         require(form and name in entries, f'{name} 未对应本序可核实的深度')
         profile = wall[form]
         axis = wall['axis']
         entry = profile['entry']
         require(axes[entries[name]][2] == entry and entry[1] == axis, '深度检查的入口方向错误')
         candidates = [k for k in 'FRULDB' if k in available and axes[k][2][1] == hint['preferred'][1]]
+        if 'read_from' in hint:
+            candidates = [k for k in candidates if axes[k][2] == hint['read_from']]
+        require(not hint.get('section_review'), f'{name} 孔深终止边四向均被遮住，需核实剖切方案')
         require(candidates, f'{name} 缺少可表达深度的投影')
         key = candidates[0]
         normal = axes[key][2]
