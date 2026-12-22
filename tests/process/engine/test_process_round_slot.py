@@ -21,6 +21,14 @@ def sample(**changes):
     return p
 
 
+def through():
+    p = sample()
+    del p['entry_stock_mm'], p['bottom_stock_mm']
+    p['through'] = dict(thickness_mm=[4.2, 4.4], rough_exit_mm=[.6, .8],
+                        finish_exit_mm=[.7, 1.2])
+    return p
+
+
 class RoundSlotTests(TestCase):
     def test_shorter_slot_but_larger_center_distance(self):
         p = sample(start_stock_mm=[.5]*2, end_stock_mm=[.5]*2, side_stock_mm=[1]*2)
@@ -38,7 +46,8 @@ class RoundSlotTests(TestCase):
         self.assertEqual(r['wall_bounds_mm'], ['0.5', '1'])
 
     def test_reference_and_length_are_independent(self):
-        for start, at in [(15, 'tip'), (23, 'center')]:
+        for start, at in [(15, 'tip'), (23, 'center'), (47, 'midpoint'),
+                          (71, 'last_center'), (79, 'end_tip')]:
             for length, kind in [(64, 'overall'), (56, 'center_to_tip'), (48, 'centers')]:
                 finish = slot(start, at, length, kind, 16, 5.2)
                 self.assertEqual(allowance(sample(finish=finish)), allowance(sample()))
@@ -97,6 +106,63 @@ class RoundSlotTests(TestCase):
         self.assertEqual(r['issues'], ['bottom'])
         p = sample(entry_stock_mm=[.2, 5], bottom_stock_mm=[0, 6])
         self.assertEqual(allowance(p)['issues'], ['slot_lost'])
+
+    def test_shared_midpoint_and_overall_length_bound_both_ends(self):
+        p = sample()
+        p['rough'] = slot(47, 'midpoint', 63, 'overall', 14, 5)
+        p['rough'].update(width_mm=[13.8, 14.2], length_mm=[62.8, 63.2])
+        r = allowance(p)
+        self.assertEqual(r['rough']['midpoint_mm'], ['47']*2)
+        self.assertEqual(r['rough']['start_tip_mm'], ['15.4', '15.6'])
+        self.assertEqual(r['rough']['end_tip_mm'], ['78.4', '78.6'])
+        self.assertEqual(r['wall_bounds_mm'], ['0.4', '1.1'])
+
+    def test_from_last_center_preserves_first_center_to_end_length(self):
+        p = sample()
+        p['finish'] = slot(71, 'last_center', 56, 'center_to_tip', 16, 5.2)
+        p['finish']['width_mm'] = [15.8, 16.2]
+        r = allowance(p)
+        self.assertEqual(r['finish']['start_tip_mm'], ['15', '15'])
+        self.assertEqual(r['finish']['end_tip_mm'], ['78.9', '79.1'])
+        self.assertEqual(r['finish']['first_center_mm'], ['22.9', '23.1'])
+        self.assertEqual(r['start_stock_mm'], ['0.5', '0.5'])
+
+    def test_through_slot_has_exit_not_bottom(self):
+        p = through()
+        r = allowance(p)
+        self.assertTrue(r['feasible'])
+        self.assertEqual(r['scope'], 'plan_envelope_and_exit')
+        self.assertNotIn('bottom_stock_mm', r)
+        self.assertNotIn('depth_after_facing_mm', r)
+        self.assertEqual(r['through']['rough']['exit_mm'], ['0.6', '0.8'])
+        self.assertEqual(r['through']['rough']['common_depth_mm'], ['5', '5'])
+        self.assertEqual(r['through']['finish']['common_depth_mm'], ['5.1', '5.4'])
+
+    def test_exit_limits_and_no_setting_for_whole_batch(self):
+        p = through()
+        p['through']['rough_exit_mm'] = [.65, .75]
+        p['finish']['depth_mm'] = [4.1, 5.5]
+        r = allowance(p)
+        self.assertIsNone(r['through']['rough']['common_depth_mm'])
+        self.assertEqual(r['through']['finish']['exit_mm'], ['-0.3', '1.3'])
+        self.assertEqual(r['issues'], ['rough_exit_min', 'rough_exit_max',
+                                       'finish_exit_min', 'finish_exit_max'])
+        self.assertEqual(r['status'], 'hold')
+
+    def test_unknown_exit_or_mixed_scope(self):
+        for key in ('entry_stock_mm', 'bottom_stock_mm'):
+            with self.assertRaises(ValueError):
+                allowance(dict(through(), **{key: [0, 0]}))
+        for change in (dict(thickness_mm=[0, 6]), dict(finish_exit_mm=[-.1, .8]),
+                       dict(unknown=0)):
+            p = through()
+            p['through'].update(change)
+            with self.assertRaises(ValueError):
+                allowance(p)
+        p = through()
+        del p['through']['finish_exit_mm']
+        with self.assertRaises(ValueError):
+            allowance(p)
 
     def test_invalid_or_unsupported(self):
         for bad in (dict(width_mm=[0, 2]), dict(length_mm=[14, 15]),

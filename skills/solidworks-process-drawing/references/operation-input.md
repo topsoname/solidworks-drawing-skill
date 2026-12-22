@@ -218,7 +218,7 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 
 ## 两端半圆的封闭直槽
 
-用 `process.cmd allowance round.json` 核对粗槽与成品槽。两序要用同一个原点、同一组轴向和横向正方向，且直边平行、有确定的公共区段。仅限等宽、直壁、平底、两端均为整半圆的盲槽。例中数值为合成数据。
+用 `process.cmd allowance round.json` 核对粗槽与成品槽。两序要用同一个原点、同一组轴向和横向正方向，且直边平行、有确定的公共区段。仅限等宽、直壁、两端均为整半圆的直槽。先以平底盲槽为例，以下数值均为合成数据。
 
 ```json
 {
@@ -235,11 +235,33 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 }
 ```
 
-- 以槽长方向为 X，向右为正。`start_at` 表明 `start_mm` 定位的是左端极点 `tip` 还是左圆心 `center`。`length_basis` 单独声明长度的两条尺寸界线。`overall` 量两极点，`centers` 量两圆心，`center_to_tip` 量左圆心至右极点。程序分别扣一个槽宽、零、半个槽宽得到圆心距。`axis_y_mm` 为槽中心线横向坐标。独立尺寸按极限组合，同一项槽宽参与的各次换算保持同值。
+- 以槽长方向为 X，向右为正。`start_mm` 是定位尺寸，`start_at` 选择它所指的左端极点 `tip`、左圆心 `center`、槽中点 `midpoint`、右圆心 `last_center` 或右端极点 `end_tip`。端圆心与整槽中点不能混用。`length_basis` 单独声明长度的两条尺寸界线。`overall` 量两极点，`centers` 量两圆心，`center_to_tip` 量左圆心至右极点。程序分别扣一个槽宽、零、半个槽宽得到圆心距。`axis_y_mm` 为槽中心线横向坐标。独立尺寸按极限组合，同一项槽宽参与的各次换算保持同值。
 - 输出列出两极点、两圆心、总长和圆心距。例中粗槽全长 63、圆心距 49，成品槽全长 64、圆心距 48。若只按圆心距比较就会误判。圆心距只有在刀径等于该序槽宽且刀心沿中心线直走时才等于这段刀心行程。
 - `wall_stock_mm` 限制平面内各方向的轮廓留量。对每个方向，用成品槽与粗槽在该侧的平行支承线之差检查是否留足、是否留多。前后两半圈的最坏范围分别见 `start_bounds_mm`、`end_bounds_mm`，合计见 `wall_bounds_mm`。另有明确分面要求时可给 `start_stock_mm`、`end_stock_mm` 分别限制左、右极点的轴向留量，给 `side_stock_mm` 同时限制两侧横向留量。缺省分面要求时仍查整圈。
 - 例中左右端各 0.5，两侧各 1。若粗槽横移 0.9，两端轴向不变，两侧仍留 0.1 和 1.9，但圆头斜向最薄处为 1−√(0.5²+0.9²)，约为 −0.030，已越界。
 - `depth_mm` 从该序入口基面量到槽底。先从粗槽深度扣除后续入口面去量 `entry_stock_mm`，再按成品深度核对 `bottom_stock_mm`。轴上键槽用同向的切平面作入口基面，须先把图上量至对侧外圆的尺寸和实际外径换成相应深度并处理共有尺寸。此项只查平面轮廓与底高，不判断弧面处的直壁高度、圆柱包络、盘铣刀渐出、转角误差、装夹或刀路。
+
+### 平板两序均铣通
+
+若粗、精两序均以同一面为入口，期间板厚不变，且平底刃口完整越过出口，用 `through` 代替 `entry_stock_mm` 与 `bottom_stock_mm`。两序的 `depth_mm` 均从入口面量到平底切削刃，须已扣除接近距离和无效刀端。这里的深度只用于核对切出量。图上按实际贯通状态表达。
+
+```json
+{
+  "kind":"round_slot", "units":"mm",
+  "rough":{"start_mm":[36,36], "start_at":"midpoint",
+           "length_mm":[18,18], "length_basis":"centers",
+           "width_mm":[12,12], "axis_y_mm":[0,0], "depth_mm":[18.7,18.8]},
+  "finish":{"start_mm":[45,45], "start_at":"last_center",
+            "length_mm":[32,32], "length_basis":"overall",
+            "width_mm":[14,14], "axis_y_mm":[0,0], "depth_mm":[19,19]},
+  "through":{"thickness_mm":[17.9,18.1],
+             "rough_exit_mm":[0.6,0.9], "finish_exit_mm":[0.8,1.2]},
+  "wall_stock_mm":[1,1]
+}
+```
+
+- 例中两序的圆心位置均为 27、45。对粗、精各给一组合法切出范围，含工艺要求的最小切出量和工装净空允许的最大值。先按实际进深下限减板厚上限、实际进深上限减板厚下限核对 `exit_mm`。例中粗槽切出 0.6 至 0.9，精槽切出 0.9 至 1.1。
+- 统一定深时，容许的最浅值为最厚板加最小切出量，最深值为最薄板加最大切出量。若 `common_depth_mm` 为空，不能用同一进深覆盖全批。结果不验夹具、刀路或斜刃穿透。不适用于单边开口槽、先盲后通、换面或变厚的情况。
 
 ## 粗铣圆弧槽的壁和底
 
