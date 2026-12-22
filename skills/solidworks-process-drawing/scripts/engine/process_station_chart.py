@@ -17,6 +17,21 @@ def _locations(data):
     return normal
 
 
+def _radial_spans(data, normal):
+    """Bounds must cover each named face in every state, on a common axis."""
+    if 'radial_spans_mm' not in data:
+        return {}
+    rows = data['radial_spans_mm']
+    require(isinstance(rows, dict) and len(rows) >= 2, '须给出至少两个面的径向范围')
+    result = {}
+    for name, limits in rows.items():
+        require(identifier(name) in normal, '径向范围引用了未登记面')
+        lo, hi = bounds(limits)
+        require(0 <= lo < hi, '径向范围须非负并有宽度')
+        result[name] = lo, hi
+    return result
+
+
 def _removal_target(cut):
     require(not {'allowance_mm', 'minimum_removal_mm'}.issubset(cut),
             '切除量范围和单独下限只能填一种')
@@ -48,7 +63,9 @@ def _within(limits, target):
 class _Audit:
     """Keep each physical cut once, even when it is later the datum for several other cuts."""
 
-    def __init__(self, normal, origin):
+    def __init__(self, normal, origin, spans):
+        self.spans = spans
+        self.projections = []
         self.normal = normal
         self.order = list(normal)
         self.locations = {origin: Counter()}
@@ -76,24 +93,64 @@ class _Audit:
         require(a in self.normal and b in self.normal and a != b, '两面未登记或重合')
         return 1 if self.order.index(a) < self.order.index(b) else -1
 
+    def _clearance(self, a, b):
+        if a not in self.spans or b not in self.spans:
+            return 0
+        x, y = self.spans[a], self.spans[b]
+        return max(x[0]-y[1], y[0]-x[1], 0)
+
     def order_check(self, stage):
         known = [name for name in self.order if name in self.locations]
-        for a, b in zip(known, known[1:]):
-            self._rule(difference(self.locations[b], self.locations[a]), 'order', f'{stage} {a}→{b}')
+        for i, a in enumerate(known):
+            # A radially separate neighbour cannot prove order transitively.
+            # Check every other pair when disjoint radial spans are in use.
+            for b in known[i+1:] if self.spans else known[i+1:i+2]:
+                terms = difference(self.locations[b], self.locations[a])
+                gap = self._clearance(a, b)
+                if gap:
+                    sep = spread(terms, self.inputs)
+                    if sep[0] <= 0:
+                        self.projections.append(dict(stage=stage, faces=[a, b], terms=terms,
+                                                     signed_distance_mm=pair(sep),
+                                                     radial_clearance_mm=fmt(gap)))
+                else:
+                    self._rule(terms, 'order', f'{stage} {a}→{b}')
 
     def incoming(self, origin, records):
         require(isinstance(records, dict), '来料坐标应从起始面逐一给出')
+        pending = {}
         for name, values in records.items():
-            direction = self._direction(origin, name)
-            token = self._link(bounds(values, True), kind='incoming', datum=origin, face=name)
-            self.locations[name] = Counter({token: direction})
+            require(identifier(name) != origin, '来料零点不能重复定位')
+            ref = origin
+            if isinstance(values, dict):
+                fields(values, ('from', 'size_mm'))
+                ref, values = identifier(values['from']), values['size_mm']
+            direction = self._direction(ref, name)
+            token = self._link(bounds(values, True), kind='incoming', datum=ref, face=name)
+            pending[name] = ref, token, direction
+        # Follow the actual dimension tree. A distance from the right blank end
+        # shares every upstream link with that end, including the overall length.
+        while pending:
+            ready = [face for face, (ref, _, _) in pending.items() if ref in self.locations]
+            require(ready, '来料起算面缺失或构成循环，无法追溯到零点')
+            for face in ready:
+                ref, token, direction = pending.pop(face)
+                location = self.locations[ref].copy()
+                location[token] = direction
+                self.locations[face] = location
         self.order_check('incoming')
 
     def cut(self, entry, setup, datum, base, reached):
         fields(entry, ('face', 'size_mm'),
-               ('pass_id', 'allowance_mm', 'minimum_removal_mm', 'adjust'))
+               ('pass_id', 'allowance_mm', 'minimum_removal_mm', 'adjust', 'from', 'stock_face'))
         name = identifier(entry['face'])
-        sign = self._direction(datum, name)
+        require(name != datum, '不能在本次装夹中重切定位基准')
+        ref = identifier(entry.get('from', datum))
+        if ref != datum:
+            require(ref in reached, '本刀的另一起算面须在此次装夹中先加工')
+            # The previous cut already includes this setup's shared shift.
+            base = self.locations[ref]
+        sign = self._direction(ref, name)
         step_id = identifier(entry['pass_id']) if 'pass_id' in entry else None
         previous = reached.setdefault(name, set())
         require(not previous or (step_id and None not in previous and step_id not in previous),
@@ -102,8 +159,8 @@ class _Audit:
         stamp = dict(pass_id=step_id) if step_id else {}
         tag = f'{name} [{step_id}]' if step_id else name
         size = bounds(entry['size_mm'], True)
-        key = self._link(size, kind='cut', setup=setup, datum=datum, face=name, **stamp)
-        self._rule({key: 1}, 'working', f'{setup} {datum}→{tag}')
+        key = self._link(size, kind='cut', setup=setup, datum=ref, face=name, **stamp)
+        self._rule({key: 1}, 'working', f'{setup} {ref}→{tag}')
         if 'adjust' in entry:
             require(self.adjust is None, '只允许指定一个待调整工序尺寸')
             spec = entry['adjust']
@@ -114,9 +171,24 @@ class _Audit:
         new = base.copy()
         new[key] = sign
         out = dict(face=name, distance=key, **stamp)
+        if ref != datum:
+            out['from'] = ref
         target = _removal_target(entry)
-        if name in self.locations:
-            terms = difference(self.locations[name], new, self.normal[name])
+        prior = name
+        if 'stock_face' in entry:
+            # A local cut starts on material that shares the current parent
+            # plane. Its uncut region survives independently after this step.
+            prior = identifier(entry['stock_face'])
+            require(name not in self.locations and prior in self.locations,
+                    '新局部面须从现有材料面首次切出')
+            require(self.normal[name] == self.normal[prior] == self._direction(name, prior),
+                    '局部切入须从同侧材料面向内加工')
+            if prior in self.spans and name in self.spans:
+                p, q = self.spans[prior], self.spans[name]
+                require(max(p[0], q[0]) < min(p[1], q[1]), '局部面与原材料面的径向范围未搭接')
+            out['stock_face'] = prior
+        if prior in self.locations:
+            terms = difference(self.locations[prior], new, self.normal[name])
             out['removal'] = self._rule(terms, 'removal', f'{setup} {tag}', target)
         else:
             # A face introduced only by the first cut has no known incoming position.
@@ -126,6 +198,10 @@ class _Audit:
                 self.problems.append(dict(kind='unknown_stock', label=f'{setup} {tag}',
                                           **_request(target)))
         self.locations[name] = new
+        if self._clearance(ref, name):
+            # Even disjoint radii cannot reverse a specified working dimension.
+            self._rule(difference(new, self.locations[ref], sign), 'order',
+                       f'{setup} {ref}→{tag}')
         self.order_check(f'{setup}/{tag}')
         return out
 
@@ -206,20 +282,26 @@ class _Audit:
 
 
 def axial_chart(data):
-    fields(data, ('kind', 'units', 'faces', 'origin', 'setups', 'checks'), ('incoming',))
+    fields(data, ('kind', 'units', 'faces', 'origin', 'setups', 'checks'),
+           ('incoming', 'radial_spans_mm'))
     require(data['kind'] == 'axial' and data['units'] == 'mm', '轴向尺寸链以 mm 为单位')
     normal = _locations(data)
     origin = identifier(data['origin'])
     require(origin in normal, '原始起算面未登记')
     require(isinstance(data['setups'], list) and data['setups'] and
             isinstance(data['checks'], list) and data['checks'], '需要装夹顺序和成品核对尺寸')
-    audit = _Audit(normal, origin)
+    spans = _radial_spans(data, normal)
+    audit = _Audit(normal, origin, spans)
     audit.incoming(origin, data.get('incoming', {}))
     ids = set()
     results = [audit.run(row, ids) for row in data['setups']]
     require(set(audit.locations) == set(normal), '存在未定位或未加工的登记面')
     checks = [audit.check(item) for item in data['checks']]
+    extra = {}
+    if spans:
+        extra['radial_spans_mm'] = {key: pair(v) for key, v in spans.items()}
+        extra['disjoint_projections'] = audit.projections
     return dict(kind='axial', scope='specified_linear_links', units='mm',
                 status='hold' if audit.problems else 'review_only', approved=False, released=False,
                 links=audit.links, setups=results, checks=checks, unknown_stock=audit.unknown,
-                issues=audit.problems, adjustment=audit.recommendation())
+                issues=audit.problems, adjustment=audit.recommendation(), **extra)
