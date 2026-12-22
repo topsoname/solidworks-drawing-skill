@@ -48,8 +48,36 @@ def _band(spec, role, nominal, *, size_name='直径'):
                 maximum_material_mm=fmt(diam[0 if role == 'hole' else 1]),
                 least_material_mm=fmt(diam[1 if role == 'hole' else 0]))
     if 'table' in spec:
-        item['table'] = _table(spec['table'], role, nominal, offsets)
+        table = _table(spec['table'], role, nominal, offsets, lookup=True, size_name=size_name)
+        require('over' in table or table.get('check') in ('matched', 'conflict'),
+                '未核实的表值须给出原查表段 over 和 through')
+        item['table'] = table
     return diam, item
+
+
+def _member(spec, role, nominal):
+    """Use a specified table only when the drawing supplies no numeric endpoints."""
+    fields(spec, (), ('limits_mm', 'deviations_um', 'table'))
+    if 'limits_mm' in spec or 'deviations_um' in spec:
+        return _band(spec, role, nominal)
+    require('table' in spec, '须给出尺寸极限、极限偏差或明确版次和代号')
+    check = _check_linear_zone(spec, role, nominal)
+    label = '孔' if role == 'hole' else '轴'
+    table = check['table']
+    if not check['feasible']:
+        return None, dict(table=table, reason=label+' '+table['zone']+'，'+check['reason'])
+    # Table offsets can contain half microns. Keep the original base size exact.
+    limits, detail = _band(dict(deviations_um=table['expected_deviations_um']), role, nominal)
+    return limits, dict(detail, table=table, from_table=True)
+
+
+def _require_member(spec, role, nominal):
+    limits, detail = _member(spec, role, nominal)
+    if limits is None:
+        raise ValueError(detail['reason'])
+    if detail.get('table', {}).get('check') == 'conflict':
+        raise ValueError(detail['table']['reason'])
+    return limits, detail
 
 
 def _gap(hole, shaft, target):
@@ -229,11 +257,20 @@ def limits(spec):
     fields(spec, ('method', 'nominal', 'hole', 'shaft'), ('target_mm', 'reported_gap_mm', 'samples', 'angular_locator', 'thermal'))
     require(spec['method'] == 'limits', '直径配合计算方式无效')
     nominal = _nominal(spec)
-    hole, h = _band(spec['hole'], 'hole', nominal)
-    shaft, s = _band(spec['shaft'], 'shaft', nominal)
+    hole, h = _member(spec['hole'], 'hole', nominal)
+    shaft, s = _member(spec['shaft'], 'shaft', nominal)
     target = bounds(spec['target_mm']) if 'target_mm' in spec else None
+    if hole is None or shaft is None:
+        reasons = [m.get('reason') or m.get('table', {}).get('reason') for m in (h, s)]
+        return dict(method='limits', nominal=fmt(nominal), units='mm', hole=h, shaft=s,
+                    feasible=False, status='hold', released=False, scope='unresolved_diameters',
+                    reason='，'.join(filter(None, reasons)))
     result = _gap(hole, shaft, target)
-    if 'samples' in spec:
+    if h.get('from_table') or s.get('from_table'):
+        result['gap_basis'] = 'table_limits' if h.get('from_table') and s.get('from_table') else 'mixed_limits'
+    result['gap_terms_um'] = dict(minimum=[h['deviations_um'][0], s['deviations_um'][1]],
+                                  maximum=[h['deviations_um'][1], s['deviations_um'][0]])
+    if 'samples' in spec or 'reported_gap_mm' in spec:
         result['calculated_fit_feasible'] = result['feasible']
     if target is not None:
         result['permitted_lower_deviations_um'] = _placement(hole, shaft, nominal, target)
@@ -245,7 +282,8 @@ def limits(spec):
         result['reported_gap_mm'] = given
         if given != result['gap_mm']:
             error = '所报最小孔轴差大于最大值' if lower > upper else '所报孔轴差与极限尺寸复算不一致'
-            result.update(feasible=False, reason=f'{error}，所报 {given} mm，复算 {result["gap_mm"]} mm')
+            message = f'{error}，所报 {given} mm，复算 {result["gap_mm"]} mm'
+            result.update(feasible=False, reason='，'.join(filter(None, (result.get('reason'), message))))
     if 'samples' in spec:
         data = spec['samples']
         require(isinstance(data, dict), '需给出孔或轴的抽样记录')
@@ -258,7 +296,8 @@ def limits(spec):
     tables = [item.get('table', {}) for item in (h, s)]
     conflicts = [t['reason'] for t in tables if t.get('check') == 'conflict']
     if conflicts:
-        result.update(feasible=False, gap_basis='supplied_limits',
+        result.setdefault('gap_basis', 'supplied_limits')
+        result.update(feasible=False,
                       reason='，'.join(filter(None, [result.get('reason'), *conflicts])))
         if all('expected_deviations_um' in t for t in tables):
             (a, b), (c, d) = [bounds(t['expected_deviations_um']) for t in tables]
@@ -292,9 +331,7 @@ def _check(spec, state, controls):
     require(mate in spec, '缺少配对件的直径依据')
     nominal = _nominal(spec)
     work = bounds(body['diameter'], True)
-    external, other = _band(spec[mate], mate, nominal)
-    if other.get('table', {}).get('check') == 'conflict':
-        raise ValueError(other['table']['reason'])
+    external, other = _require_member(spec[mate], mate, nominal)
     target = bounds(spec['target_mm']) if 'target_mm' in spec else None
     hole, shaft = (work, external) if role == 'hole' else (external, work)
     check = _gap(hole, shaft, target)
@@ -312,9 +349,7 @@ def _check(spec, state, controls):
         report['permitted_work_mm'] = pair(allowed)
         report['permitted_lower_deviation_um'] = _placement(hole, shaft, nominal, target)[role]
     if role in spec:
-        declared, item = _band(spec[role], role, nominal)
-        if item.get('table', {}).get('check') == 'conflict':
-            raise ValueError(item['table']['reason'])
+        declared, item = _require_member(spec[role], role, nominal)
         require(declared[0] <= work[0] and work[1] <= declared[1],
                 f'{name} 工序直径 {pair(work)} 超出指定的 {pair(declared)} mm')
         members = (declared, external) if role == 'hole' else (external, declared)

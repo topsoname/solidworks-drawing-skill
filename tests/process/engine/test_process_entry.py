@@ -973,6 +973,14 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(rejected['thermal']['upper_margin_mm'], '-0.000108')
                 self.assertIn('指定温度', rejected['reason'])
                 self.assertEqual(rejected['status'], 'hold')
+            elif result['method'] == 'limits' and result.get('gap_basis') == 'table_limits':
+                self.assertEqual(result['gap_um'], ['16', '52'])
+                self.assertEqual(result['gap_terms_um']['maximum'], ['18', '-34'])
+                data['shaft']['table']['reference'] = 'GB/T 1800.2-2009'
+                f.write_text(json.dumps(data), encoding='utf8')
+                recheck = self.run_cli(name, str(f))
+                self.assertEqual(recheck.returncode, 3)
+                self.assertNotIn('gap_um', json.loads(recheck.stdout))
             elif result['method'] == 'limits':
                 self.assertEqual(result['gap_um'], ['19', '60'])
                 self.assertEqual(result['permitted_lower_deviations_um']['shaft'], ['-40', '-31'])
@@ -982,7 +990,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*20 + ['review']*16 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*20 + ['review']*16 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

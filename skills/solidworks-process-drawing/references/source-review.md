@@ -74,4 +74,6 @@
 
 [装配尺寸链例题及解答](https://www.leretportail.com/etudier/epreuves/technologief1.pdf#page=1)中，第 1～4 页的题面与代入式使用了不同条件。第 8、14、16 页的计算过程、答案框或最终偏差相互矛盾。按实际接触面确定回路，保留原要求，分别核查已知量、计算极限和图上偏差。用原条件回代，发现差异后追查版本和签审依据。
 
+[比斯克拉大学功能尺寸讲义](https://ar.univ-biskra.dz/enseignant/bensaada/Tolerances%2Ccotation%20fonctionnelle.pdf#page=70)第 70、71 页将最小间隙近似到百分之一毫米，第 74 页有一处减法笔误。直接取两侧极限偏差交叉相减，保留原精度，区分直径间隙和轴向游隙。[台虎钳例](https://data.over-blog-kiwi.com/0/24/36/63/201307/ob_48ce3d_cours-cotation-fonctionnelle-etau.pdf#page=1)中螺杆与孔的配合、挡圈与钳体的间隙须各自核对。讲义所用代号不能代替图样指定的标准版本。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

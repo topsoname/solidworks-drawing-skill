@@ -2202,7 +2202,7 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 
 ### 孔与轴的配合
 
-用 `process.cmd fit fit.json` 复算明确给出的孔径与轴径极限。统一按孔径减轴径记录有符号差，负值表示过盈。下例的配合要求为演算数据。
+用 `process.cmd fit fit.json` 复算已给极限或已指定公差带的直径配合。统一按孔径减轴径记录有符号差，负值表示过盈。下例的配合要求为演算数据。
 
 ```json
 {
@@ -2219,15 +2219,31 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 ```
 
 - `nominal` 为共同公称尺寸，单位 mm。孔和轴分别给出极限尺寸 `limits_mm` 或相对公称尺寸的极限偏差 `deviations_um`，从小到大排列。两者同时给出时，换算后须一致。
+- 图样只给公差带和指定标准时，可在 `limits` 或工序 `diameter_fits` 中单独用 `table` 描述该侧。例见下文。给定的数值始终按原值复算，查表只补缺失的极限，不覆盖已有数值。
 - 可在任一方附上所用表的出处及版本、代号、尺寸分段。检查 `over < nominal ≤ through`、孔轴大小写及部分代号的偏差方向。
 - 明确填写 `reference` 为 `GB/T 1800.2-2020`，可附表号，如 `GB/T 1800.2-2020 表 6`。在 0 < 公称尺寸 ≤ 500 mm 范围，核对孔 F、G、H、JS、K、M、N、P、R 和轴 f、g、h、js、k、m、n、p、r 的 5 至 8 级。另核孔 J6 至 J8、轴 j5 至 j8 和前述 6 个公差带。检查分段、表号和上下偏差。核对相符的一侧标记 `table_values_verified: true`。其他版次、来源、代号或范围保留为未核表值。
 - 孔 F、G 见[表 4、5](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=12)。分别核对[表 8 的 J](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=16)和[表 24 的 j](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=35)。个别尺寸段与 JS 或 js 数值相同，不能据此互换代号。j8 仅在公称尺寸至 3 mm 时列有偏差，其后空格暂缓。
 - [表 11 的 R](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=19)和[表 27 的 r](https://jxxy.sdut.edu.cn/_upload/article/files/26/17/06ab39de419d854e8b52cb1c29b8/4ac55aa2-307d-46de-8f5c-06562a674c9f.pdf#page=38)在大于 50 mm 后分段更细。公称尺寸恰好 65 mm 时，R 与 r 均查大于 50 至 65 的基本偏差，公差带宽度仍按大于 50 至 80 的等级表核实。配对件各自填写所在行，不强制两侧的分段相同。标注偏差、极限尺寸及差值各自核准，不能用公差宽度相同推断上下限相符。
 - 250 < 公称尺寸 ≤ 315 mm 的 M6 孔按 [GB/T 1800.1 表 2 脚注 b](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/435fb34d98fadc44bf710adcf901b695.pdf#page=22)取上偏差 −9 μm。超过 50 mm 的 m8、n8 轴在表 25 中为空格，引用这两格时返回 `conflict`，不推算数值。M8、N8 孔另查表 9。
 - 分段包含公称尺寸但与表不符、表号或偏差不符时，`check` 为 `conflict`。保留所给值计算的 `gap_um` 及各侧的 `expected_deviations_um`，双方都能查表时另列 `reference_gap_um`，暂停判定。工序中的同类冲突也须先解决。程序不自动指定版本、改写图样或选配。
-- 最小差用最小孔减最大轴，最大差用最大孔减最小轴。例中为 19～60 μm。可用 `reported_gap_mm` 对照原资料的结果。两端颠倒或数值不符时保留所报值和复算值，暂停判定。
+- 最小差用最小孔减最大轴，最大差用最大孔减最小轴。`gap_terms_um` 的每一对依次为孔偏差、轴偏差，按前者减后者复算该端点。例中为 19～60 μm。可用 `reported_gap_mm` 对照原资料的结果。两端颠倒或数值不符时保留所报值和复算值，暂停判定。
 - `target_mm` 是要求区间。两端余量分别为 0.004 和 0.005 mm，总带宽有余仍需两端都能满足。反算的 `permitted_lower_deviations_um` 假定另一方不变、本方公差带宽度不变。本例只调整轴时允许下偏差 −40～−31 μm。孔和轴的反算结果不能同时套用，也不表示存在对应的标准代号。
 - 默认只核对直径。尺寸最大实体极限不等于实际作用尺寸。形状、轴线相对位置、有效长度和材料要求需另核。温度影响按下节单独给定。
+
+例如已指定 Φ16 H7/f7 及版次，直接核对两侧偏差和原载结果。
+
+```json
+{
+  "method":"limits", "nominal":16,
+  "hole":{"table":{"reference":"GB/T 1800.2-2020 表 6","zone":"H7"}},
+  "shaft":{"table":{"reference":"GB/T 1800.2-2020 表 20","zone":"f7"}},
+  "reported_gap_mm":[0.016,0.052]
+}
+```
+
+- 此例最小直径差为 0 − (−16) = 16 μm，最大为 18 − (−34) = 52 μm。按两侧偏差独立核算，不先把 0.016 mm 舍入为 0.02 mm。所报值有误与原目标超差同时出现时，分别列明。
+- `from_table` 标记查表取得的一侧。`reference_only` 表示按指定版次查到了数值，未与外来偏差记录比对。两侧均由表给出时 `gap_basis` 为 `table_limits`，只查一侧时为 `mixed_limits`。只有代号且版次未核、代号超出查表范围、行列不符或对应空格时暂停，不推断该侧的尺寸或配合。分段已给时需同时给出两端。
+- 随工序核对时，先查本序直径范围是否落入本件指定公差带，再核整带与配对件。读回单件时对侧仍取完整范围。单件可装配不能证明整带都能装配。
 
 ### 工作温度下的直径差
 

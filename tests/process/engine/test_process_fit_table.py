@@ -318,3 +318,115 @@ class OffsetZoneTests(TestCase):
         self.assertEqual(q['gap_um'], ['20', '74'])
         self.assertEqual(q['reference_gap_um'], ['30', '106'])
         self.assertEqual(q['status'], 'hold')
+
+
+def code_only(code, edition='GB/T 1800.2-2020', **kw):
+    return dict(table=dict(reference=edition, zone=code, **kw))
+
+
+class PairedZoneTests(TestCase):
+    def test_independent_pair_lookup_traces_the_two_subtractions(self):
+        for dia, h, s, gap, kind in [(16, 'H7', 'f7', ['16', '52'], 'clearance'),
+                                     (40, 'H7', 'g6', ['9', '50'], 'clearance'),
+                                     (46, 'H7', 'm6', ['-25', '16'], 'transition'),
+                                     (11, 'H8', 'f7', ['16', '61'], 'clearance'),
+                                     (46, 'H7', 'p6', ['-42', '-1'], 'interference'),
+                                     (38, 'JS7', 'h6', ['-12.5', '28.5'], 'transition')]:
+            data = dict(method='limits', nominal=dia, hole=code_only(h), shaft=code_only(s))
+            initial = deepcopy(data)
+            q = fit(data)
+            self.assertEqual(initial, data)
+            self.assertEqual((q['gap_um'], q['kind']), (gap, kind))
+            self.assertEqual(q['gap_basis'], 'table_limits')
+            self.assertEqual(q['status'], 'review_only')
+            self.assertFalse(q['released'])
+            for role in ['hole', 'shaft']:
+                row = q[role]
+                self.assertTrue(row['from_table'])
+                self.assertEqual(row['table']['check'], 'reference_only')
+                self.assertFalse(row['table']['table_values_verified'])
+            for key, expected in zip(('minimum', 'maximum'), gap):
+                a, b = map(Decimal, q['gap_terms_um'][key])
+                self.assertEqual(a-b, Decimal(expected))
+
+    def test_arithmetic_and_target_conflicts_both_survive(self):
+        data = dict(method='limits', nominal=16, hole=code_only('H7'), shaft=code_only('f7'),
+                    reported_gap_mm=[.016, .054], target_mm=[.02, .05])
+        q = fit(data)
+        self.assertEqual(q['gap_terms_um'], dict(minimum=['0', '-16'], maximum=['18', '-34']))
+        self.assertEqual(q['status'], 'hold')
+        self.assertFalse(q['calculated_fit_feasible'])
+        self.assertIn('超出', q['reason'])
+        self.assertIn('所报', q['reason'])
+        data['target_mm'] = [.016, .052]
+        q = fit(data)
+        self.assertTrue(q['calculated_fit_feasible'])
+        self.assertFalse(q['feasible'])
+
+    def test_unknown_and_conflicting_table_rows_do_not_create_limits(self):
+        for row in [code_only('g6', 'GB/T 1800.2-2009'), code_only('g6', '企业表'),
+                    code_only('g6', 'GB/T 1800.2-2020 表 20'), code_only('g6', over=25, through=50),
+                    code_only('j8'), code_only('g12')]:
+            q = fit(dict(method='limits', nominal=40, hole=code_only('H7'), shaft=row))
+            self.assertEqual(q['status'], 'hold')
+            self.assertIn('轴', q['reason'])
+            self.assertNotIn('limits_mm', q['shaft'])
+            self.assertEqual(q['hole']['limits_mm'], ['40', '40.025'])
+            self.assertNotIn('gap_um', q)
+        with self.assertRaises(ValueError):
+            fit(dict(method='limits', nominal=40, hole=code_only('H7'), shaft=code_only('G6')))
+
+    def test_one_table_and_one_supplied_range_never_replace_a_conflicting_input(self):
+        data = dict(method='limits', nominal=18, hole=pair(21)['hole'], shaft=code_only('f7'))
+        q = fit(data)
+        self.assertEqual(q['status'], 'hold')
+        self.assertEqual(q['gap_basis'], 'mixed_limits')
+        self.assertEqual(q['gap_um'], ['16', '55'])
+        self.assertEqual(q['reference_gap_um'], ['16', '61'])
+        self.assertNotIn('from_table', q['hole'])
+        data['hole'] = dict(limits_mm=[18, 18.021])
+        q = fit(data)
+        self.assertEqual(q['status'], 'review_only')
+        self.assertEqual(q['gap_um'], ['16', '55'])
+
+    def test_adding_a_recorded_limit_still_checks_the_same_table(self):
+        data = dict(method='limits', nominal=40, hole=code_only('H7'), shaft=code_only('g6'))
+        data['shaft']['deviations_um'] = [-25, -9]
+        q = fit(data)
+        self.assertTrue(q['shaft']['table']['table_values_verified'])
+        self.assertEqual(q['gap_um'], ['9', '50'])
+        data['shaft']['deviations_um'][1] = -10
+        q = fit(data)
+        self.assertEqual(q['status'], 'hold')
+        self.assertEqual(q['gap_um'], ['10', '50'])
+        self.assertEqual(q['reference_gap_um'], ['9', '50'])
+        data['shaft']['table']['reference'] = '另一版'
+        with self.assertRaises(ValueError):
+            fit(data)
+
+    def test_other_member_can_use_a_finer_step_at_a_shared_boundary(self):
+        q = fit(dict(method='limits', nominal=65, hole=code_only('H7', over=50, through=80),
+                     shaft=code_only('r6', over=50, through=65)))
+        self.assertTrue(q['feasible'])
+        self.assertEqual(q['hole']['table']['expected_through'], '80')
+        self.assertEqual(q['shaft']['table']['expected_through'], '65')
+
+    def test_operation_and_measured_diameter_keep_the_full_counterpart_zone(self):
+        from process_sequence import sequence
+        from .test_process_coating import model
+        route = steps()
+        spec = dict(feature='shaft', nominal=65, hole=code_only('H7'), shaft=code_only('n6'),
+                    target_mm=[-.039, .01])
+        route['operations'][1]['diameter_fits'] = dict(pivot=spec)
+        route['operations'] = route['operations'][:2]
+        r = sequence(route, [model(), model(65.10), model(65.025)], same_frame=True)
+        self.assertEqual(r['status'], 'review_only', r.get('reason'))
+        q = r['operations'][-1]['diameter_fits']['pivot']
+        self.assertEqual(q['declared_fit']['gap_um'], ['-39', '10'])
+        self.assertEqual(q['result']['gap_um'], ['-30', '10'])
+        self.assertEqual(q['model_fit']['gap_um'], ['-25', '5'])
+        self.assertFalse(q['mate_measured'])
+        spec['target_mm'][0] = -.03
+        self.assertIn('全公差带', review(route)['reason'])
+        spec['hole'] = code_only('H7', 'GB/T 1800.2-2009')
+        self.assertIn('H7', review(route)['reason'])
