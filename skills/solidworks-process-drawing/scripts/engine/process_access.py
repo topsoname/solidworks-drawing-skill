@@ -119,6 +119,9 @@ def access(spec):
     if spec.get('method') == 'groove_probe':
         from process_groove_probe import groove_probe
         return groove_probe(spec)
+    if spec.get('method') == 'radial_blind':
+        from process_radial_blind import radial_blind
+        return radial_blind(spec)
     if spec.get('method') == 'flange_exit':
         from process_flange_exit import flange_exit
         return flange_exit(spec)
