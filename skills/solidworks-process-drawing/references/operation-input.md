@@ -4,7 +4,7 @@
 
 按任务查找输入示例
 
-- [从成品准备粗加图](#从成品准备粗加图) · [工序与工步](#工序与工步) · [对照分卡核实加工后的状态](#对照分卡核实加工后的状态) · [同名面在各工步的状态](#同名面在各工步的状态) · [插槽后再磨内孔](#插槽后再磨内孔)
+- [从成品准备粗加图](#从成品准备粗加图) · [工序与工步](#工序与工步) · [对照分卡核实加工后的状态](#对照分卡核实加工后的状态) · [同名面在各工步的状态](#同名面在各工步的状态) · [本序轴向尺寸与参考尺寸](#本序轴向尺寸与参考尺寸) · [插槽后再磨内孔](#插槽后再磨内孔)
 - [从名义轮廓检查余量](#从名义轮廓检查余量) · [逐道核对径向余量并反推直径](#逐道核对径向余量并反推直径) · [轴肩根部的留量](#轴肩根部的留量) · [翻面与重切同一面](#翻面与重切同一面) · [可选的工序检查](#可选的工序检查)
 - [刀具通过与避让](#刀具通过与避让) · [直壁留量与刀心轨迹](#直壁留量与刀心轨迹) · [装夹方向和投影](#装夹方向和投影) · [本序加工边](#本序加工边) · [指定方向的定位误差](#指定方向的定位误差)
 - [极值法](#极值法) · [多项要求共用一个设定量](#多项要求共用一个设定量) · [阶梯剖中的孔、槽与腔底](#阶梯剖中的孔槽与腔底) · [间接测量与单件复核](#间接测量与单件复核) · [孔轴直径配合](#孔轴直径配合) · [命令与边界](#命令与边界)
@@ -979,6 +979,40 @@ process.cmd stage route.json P stock.json finish.json --same-frame --intermediat
 process.cmd sequence route.json stock.json finish.json --same-frame --intermediate P drilled.json --intermediate P enlarged.json --intermediate P bored.json
 process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame --intermediate drilled.json --intermediate enlarged.json --intermediate bored.json
 ```
+
+### 本序轴向尺寸与参考尺寸
+
+用 `process.cmd recheck FILE.json` 核对直肩轴或轴套。按指定工序的图面意图独立摘录端面与轴肩之间的轴向尺寸。方向按工艺规定的起算面到目标面填写，不按图上左右或箭头朝向填写。以下限值只演示核对方法。
+
+```json
+{
+  "method":"bar_dimensions","basis":"示例 T 的拟标尺寸","operation":"T",
+  "route":{
+    "units":"mm",
+    "stock":{"s":{"kind":"bar","axis":"Z","xy":[0,0],"ends":["A","E"],
+                  "length":[69.88,70.12],"diameter":[21.98,22.02]}},
+    "operations":[{
+      "id":"T","locate":["A"],"clamp":["s"],"inspect_from":["E"],
+      "steps":[
+        {"method":"turn_step","feature":"j2","source":"s","end":"E","shoulder":"D",
+         "from":"E","size":[13.97,14.03],"diameter":[11.98,12.02],"max_offset":0},
+        {"method":"turn_step","feature":"j1","source":"s","end":"D","shoulder":"C",
+         "from":"E","size":[32.95,33.05],"diameter":[15.97,16.03],"max_offset":0}
+      ]
+    }]
+  },
+  "items":[
+    {"from":"E","to":"C","role":"control","limits_mm":[32.95,33.05]},
+    {"from":"E","to":"D","role":"control","limits_mm":[13.97,14.03]},
+    {"from":"C","to":"D","role":"reference","value_mm":19}
+  ]
+}
+```
+
+- `planned` 只取本序按起算面给定的控制距离和槽宽。两个槽等宽仍按各自槽壁区分。按去量再切同一端面的工步列在 `removals`，旧面已消失。前序尺寸和 `distances` 校核项不会自动变成本序控制尺寸。
+- `control` 逐项核对起点、终点与上下限。把尺寸改从对面量、漏标、重复标、擅自改变范围或多标一个控制环均需复核。`cycle` 给出构成闭链的一组序号，序号从 1 起。`missing` 给出没有按原方向摘录的控制距离。即使没有摘录也可传空数组查缺。
+- `reference` 是括号内的参考尺寸。示例中 C 至 D 的范围为 18.92～19.08，给 19 作参考不会闭合控制链。若改作独立受控尺寸，需先核对工艺和公差分配。参考值按提供的精度直接代入，多个值须能在同一件上同时成立。若互相矛盾，`reference_conflict` 列出一组冲突序号。原图取整时另核原数值和舍入规则。
+- `review_only` 仅说明所列轴向关系与路线相容，不能证明参考值就是设计公称值，或图上括号、尺寸界线与真实模型关联正确。直径、倒角、实际装夹、刀具可达性和原生标注另核。此检查不会建图、补标或放行。
 
 ### 外圆直通键槽
 

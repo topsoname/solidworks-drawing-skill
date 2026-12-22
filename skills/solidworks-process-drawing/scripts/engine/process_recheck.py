@@ -24,6 +24,9 @@ def _finding(actual, target):
 
 def recheck(data):
     """All intervals are closed. Never widen a batch tolerance from one set of readings."""
+    if isinstance(data, dict) and data.get('method') == 'bar_dimensions':
+        from process_bar_dimensions import bar_dimensions
+        return bar_dimensions(data)
     if isinstance(data, dict) and data.get('method') == 'wall_pass':
         from process_wall_pass import wall_pass
         return wall_pass(data)

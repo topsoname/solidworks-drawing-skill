@@ -64,4 +64,6 @@
 
 [过盈连接旧题](https://lkp.mb.tu-dortmund.de/storages/me-mb/r/dokumente/Klausuren/Beispielklausuren/Klausur_bspl_ME1_SS06_Loesung.pdf#page=15)与[DIN 7190-1:2017-02 修订说明](https://www.dinmedia.de/de/norm/din-7190-1/248945061)采用的表面压平系数不同。先核适用标准、版次、表面参数和装配方法。国内资料另查 [GB/T 5371—2004](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=0ABF84421E4388FCEEAC3645C0EE14B4)。按[厂商手册](https://www.ntnglobal.com/en/products/catalog/pdf/2250E_01.pdf#page=17)区分实际直径差、有效过盈与配合引起的应力。不能用 MPa 代替 μm，也不能把装配压平量扣作磨削余量。
 
+[广东工业大学零件图尺寸标注课件](https://courses.gdut.edu.cn/pluginfile.php/671542/mod_resource/content/0/9-3%E9%9B%B6%E4%BB%B6%E5%9B%BE%E7%9A%84%E5%B0%BA%E5%AF%B8%E6%A0%87%E6%B3%A8.pdf#page=13)以封闭尺寸链和阶梯轴加工顺序说明标注依据。逐步核对端面、轴肩和槽壁，区分直接控制的台阶位置、扣除槽宽与倒角后的直段、由其他尺寸导出的参考值。调头装夹时保留实际起算面。课件的工步示意无法确定具体粗加工余量或检验起点。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

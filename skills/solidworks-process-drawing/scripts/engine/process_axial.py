@@ -7,10 +7,20 @@ from process_projection import frames, orientation
 from turret_scan import _projector
 
 
-def _role(row, face):
+def face_role(row, face):
     if face not in row['incoming']:
         return 'created'
     return 'recut' if face in row['control'] else 'retained'
+
+
+def cut_dimensions(row):
+    """Yield only direct axial controls, in cutting order, from a reviewed bar operation."""
+    for index, change in enumerate(row['changes'], 1):
+        if 'reference' in change:
+            target = change.get('shoulder', change['feature'])
+            yield change['reference'], target, change['size'], index
+        if 'far_shoulder' in change:
+            yield change['shoulder'], change['far_shoulder'], change['width'], index
 
 
 def measure(row, state):
@@ -22,8 +32,8 @@ def measure(row, state):
         lo, hi = bounds(limits, True)
         require(lo <= abs(delta) <= hi, f'{origin} 到 {to} 的实际轴向距离与范围不符')
         result.append(dict(origin=origin, to=to, purpose=purpose, size=fmt(abs(delta)),
-                           model_delta=fmt(delta), origin_state=_role(row, origin),
-                           destination_state=_role(row, to)))
+                           model_delta=fmt(delta), origin_state=face_role(row, origin),
+                           destination_state=face_role(row, to)))
         span = frozenset((origin, to))
         if span in spans:
             # One-based local index. Reversing a check keeps its datum and changes the sign.
@@ -31,11 +41,8 @@ def measure(row, state):
         else:
             spans[span] = len(result)
 
-    for c in row['changes']:
-        if 'reference' in c:
-            add(c['reference'], c.get('shoulder', c['feature']), 'cut', c['size'])
-        if 'far_shoulder' in c:
-            add(c['shoulder'], c['far_shoulder'], 'cut', c['width'])
+    for origin, to, limits, _ in cut_dimensions(row):
+        add(origin, to, 'cut', limits)
     for check in row['distances']:
         add(check['origin'], check['to'], 'check_only', check['size'])
     return result
