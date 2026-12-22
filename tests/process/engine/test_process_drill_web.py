@@ -162,3 +162,108 @@ class DrillWebTests(TestCase):
             data['zones'][1].update(extra)
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 access(data)
+
+    def test_contact_with_floor_is_not_positive_finishing_stock(self):
+        data = pilot()
+        original = access(data)
+        self.assertTrue(original['feasible'])
+        self.assertNotIn('pre_drill_window', original)
+        data['pre_drill']['requirements'] = dict(min_floor_stock=.1)
+        r = access(data)
+        self.assertFalse(r['feasible'])
+        self.assertTrue(r['pre_cut_contained'])
+        self.assertIn('平底留量不足', r['reason'])
+        self.assertNotIn('锥坑', r['reason'])
+        self.assertEqual(r['pre_drill_window']['upper'], '1.9')
+        self.assertFalse(r['pre_drill_window']['floor_stock_ok'])
+
+    def test_radial_and_floor_stock_independent_of_full_depth(self):
+        data = pilot()
+        data['pre_drill']['requirements'] = dict(min_full_depth=1, min_radial_stock=.2)
+        row = access(data)
+        self.assertIn('侧壁留量不足', row['reason'])
+        self.assertTrue(row['pre_drill_window']['depth_possible'])
+        self.assertFalse(row['pre_drill_window']['radial_stock_ok'])
+        data['pre_drill']['max_offset'] = .8
+        self.assertTrue(access(data)['feasible'])
+
+    def test_positive_singleton_in_both_depth_conventions(self):
+        for basis, depth in (('tip', 5.5), ('shoulder', 1.5)):
+            data = pilot()
+            raw = data['pre_drill']
+            raw['tool'].update(depth=[depth]*2, depth_to=basis)
+            raw['requirements'] = dict(min_full_depth=1.5, min_floor_stock=.5)
+            r = access(data)
+            w = r['pre_drill_window']
+            self.assertTrue(w['depth_possible'] and w['lower_inclusive'] and w['upper_inclusive'])
+            self.assertTrue(r['feasible'])
+            self.assertEqual(w['depth_to'], basis)
+            self.assertEqual(w['lower'], str(depth))
+            self.assertEqual(w['upper'], str(depth))
+
+    def test_tip_cannot_buy_full_wall_by_consuming_floor_stock(self):
+        data = pilot()
+        raw = data['pre_drill']
+        raw['tool'].update(diameter=[7.5, 8], point_angle=[90, 120],
+                           depth=[5.2, 5.5], depth_to='tip')
+        raw['requirements'] = dict(min_full_depth=1.6, min_floor_stock=.5)
+        r = access(data)
+        w = r['pre_drill_window']
+        self.assertFalse(w['depth_possible'] or w['full_depth_ok'])
+        self.assertTrue(w['floor_stock_ok'])
+        self.assertEqual((w['lower'], w['upper']), ('5.6', '5.5'))
+        self.assertIn('没有共同深度', r['reason'])
+        self.assertFalse(r['feasible'])
+
+    def test_no_minimum_does_not_admit_zero_length_or_breakthrough(self):
+        data = pilot()
+        data['min_web'] = 0
+        data['zones'][0]['thickness'] = [6, 8]
+        data['stations'][1] = [0, 0]
+        data['pre_drill']['requirements'] = dict(min_radial_stock=0)
+        w = access(data)['pre_drill_window']
+        self.assertEqual((w['lower'], w['upper']), ('0', '2'))
+        self.assertFalse(w['lower_inclusive'] or w['upper_inclusive'])
+        self.assertTrue(w['depth_possible'])
+        data['pre_drill']['requirements']['min_full_depth'] = 2
+        self.assertFalse(access(data)['pre_drill_window']['depth_possible'])
+
+    def test_blind_pilot_limited_by_underside_recess(self):
+        data = pilot()
+        data.update(transverse=[0, 0],
+                    pockets=[dict(name='back', diameter=[2, 2], center=[2, 2],
+                                  transverse=[0, 0], thickness=[7.6, 7.6])])
+        data['pre_drill']['requirements'] = dict(min_full_depth=1)
+        row = access(data)
+        w = row['pre_drill_window']
+        self.assertFalse(row['final']['sufficient'])
+        self.assertEqual(w['upper'], '1.6')
+        self.assertEqual(w['web_limit'], '1.6')
+        self.assertTrue(w['upper_inclusive'])
+        self.assertFalse(row['pre_drill']['sufficient'])
+
+    def test_large_pilot_with_depth_to_tip(self):
+        data = dict(method='drill_web', center=[0, 0], stations=[[-20]*2, [20]*2],
+                    zones=[dict(name='back', thickness=[20, 20])], min_web=2,
+                    tool=dict(bottom='flat', diameter=[26, 26.021], depth=[12]*2),
+                    pre_drill=dict(max_offset=.1, requirements=dict(
+                        min_radial_stock=.4, min_floor_stock=.2, min_full_depth=4),
+                        tool=dict(bottom='cone', depth_to='tip', diameter=[24.9, 25],
+                                  point_angle=[118, 120], depth=[11.6, 11.8])))
+        row = access(data)
+        self.assertTrue(row['feasible'])
+        w = row['pre_drill_window']
+        self.assertEqual(w['upper'], '11.8')
+        self.assertAlmostEqual(float(w['lower']), 4+12.5/tan(radians(59)), places=8)
+        data['pre_drill']['tool']['depth'][0] = 11.5
+        r = access(data)
+        self.assertIn('全径深度不足', r['reason'])
+        self.assertTrue(r['pre_drill_window']['depth_possible'])
+
+    def test_invalid_pre_drilling_limits(self):
+        for patch in (None, [], {}, dict(min_full_depth=-1), dict(min_floor_stock=True),
+                      dict(min_radial_stock=-1), dict(min_web=0)):
+            data = pilot()
+            data['pre_drill']['requirements'] = patch
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                access(data)

@@ -131,6 +131,31 @@ def _pass(tool, center, zones, web, transverse, pockets, error=0):
                 zones=[row for _, row in checks], outside=skipped)
 
 
+def _requirements(spec, drill, early, target, radial, axial):
+    """Intersect the full-wall minimum, flat floor and back-web constraints."""
+    fields(spec, (), ('min_full_depth', 'min_radial_stock', 'min_floor_stock'))
+    require(spec, '至少需要一项预钻要求')
+    size = number(spec.get('min_full_depth', 0))
+    side = number(spec.get('min_radial_stock', 0))
+    floor = number(spec.get('min_floor_stock', 0))
+    require(min(size, side, floor) >= 0, '预钻有效深度和最小留量不能为负')
+
+    # For a tip-based dimension the longest point raises the required
+    # minimum. For a shoulder-based one it lowers the permitted maximum.
+    h = point_height_upper(drill.radius[1], drill.angle[0])
+    lower = size+(h if drill.depth_to == 'tip' else 0)
+    floor_limit = target.depth[0]-floor-drill.extra(0)
+    web_limit = Fraction(early['web_depth_limit'])
+    upper = min(floor_limit, web_limit)
+    closed = early['inclusive'] or upper < web_limit
+    possible = lower < upper or (lower == upper and size > 0 and closed)
+    return dict(depth_to=drill.depth_to, lower=fmt(lower), upper=fmt(upper),
+                lower_inclusive=size > 0, upper_inclusive=closed,
+                depth_possible=possible, floor_limit=fmt(floor_limit),
+                web_limit=fmt(web_limit), full_depth_ok=drill.shoulder()[0] >= size,
+                radial_stock_ok=radial >= side, floor_stock_ok=axial >= floor)
+
+
 def drill_web(spec):
     fields(spec, ('method', 'center', 'stations', 'zones', 'tool', 'min_web'), ('pre_drill', 'transverse', 'pockets'))
     require(spec['method'] == 'drill_web', '需明确分段背面余厚检查')
@@ -148,7 +173,7 @@ def drill_web(spec):
         problems.append('成孔的局部轴向余厚不足')
     if 'pre_drill' in spec:
         raw = spec['pre_drill']
-        fields(raw, ('tool', 'max_offset'))
+        fields(raw, ('tool', 'max_offset'), ('requirements',))
         drill = _cut(raw['tool'])
         error = number(raw['max_offset'])
         require(error >= 0, '预钻中心最大偏移不能为负')
@@ -160,6 +185,17 @@ def drill_web(spec):
         result.update(pre_drill=early, radial_stock_lower=fmt(radial),
                       floor_stock_lower=fmt(axial), flat_floor_depth_limit=fmt(tool.depth[0]-height),
                       pre_cut_contained=radial >= 0 and axial >= 0)
+        if 'requirements' in raw:
+            check = _requirements(raw['requirements'], drill, early, tool, radial, axial)
+            result['pre_drill_window'] = check
+            if not check['depth_possible']:
+                problems.append('预钻全径段与平底留量、背面余厚没有共同深度')
+            if not check['full_depth_ok']:
+                problems.append('预钻全径深度不足')
+            if not check['radial_stock_ok'] and radial >= 0:
+                problems.append('预钻后侧壁留量不足')
+            if not check['floor_stock_ok'] and axial >= 0:
+                problems.append('预钻后平底留量不足')
         if not early['sufficient']:
             problems.append('预钻的局部轴向余厚不足')
         if radial < 0:

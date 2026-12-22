@@ -1299,7 +1299,9 @@ process.cmd views route.json drill-A stock.json drilled.json drilled.SLDPRT --sa
   "method":"drill_web","center":[0,0],"stations":[[-12,-12],[-3,-3],[12,12]],
   "zones":[{"name":"slot","thickness":[9,10]},{"name":"boss","thickness":[15,16]}],
   "tool":{"bottom":"flat","diameter":[10,10],"depth":[6,7]},
-  "pre_drill":{"max_offset":0.1,"tool":{"bottom":"cone","diameter":[6,6],
+  "pre_drill":{"max_offset":0.1,
+               "requirements":{"min_full_depth":2,"min_radial_stock":1.5,"min_floor_stock":0.4},
+               "tool":{"bottom":"cone","diameter":[6,6],
                "depth":[2.4,2.5],"point_angle":[90,90]}},
   "min_web":1.5
 }
@@ -1308,7 +1310,9 @@ process.cmd views route.json drill-A stock.json drilled.json drilled.SLDPRT --sa
 - `center` 是成孔轴线坐标范围。`stations` 按坐标递增给出各分界范围，首尾也要给出，预钻及成孔的整个投影均须严格在内。每对相邻分界对应一段 `zones`，`thickness` 从入口量到该段的背面。按相互独立的上下限核算，分界相切时两侧都查。
 - `tool` 给直径和深度。平底用 `flat`，锥底用 `cone` 并给实际钻尖顶角。锥底默认 `depth_to` 为 `shoulder`，表示全径深度。深度已包含尖高时明确给 `tip`。按读回或工艺文件确认起止条件。`full_diameter_depth` 与 `apex_depth_upper` 分别给出全径深度范围与最深尖端位置。`web_lower` 是局部轴向余厚的保守下界。`web_depth_limit` 按输入的深度定义反求界限。要求 `min_web` 为零时也不得贯穿。
 - 加工平底前若先用锥尖钻，给出 `pre_drill`。两次进刀从同一面开始，轴线平行，`max_offset` 是两次孔心间距的上界。同轴时填零。检查预钻的余厚，并按最小成孔和最大预钻核对侧壁、平底两处能否完全去除预钻痕迹。`flat_floor_depth_limit` 沿用预钻给定的深度定义，只约束平底不留锥坑，未计必需的精加工余量。
-- 示例的槽底段余厚下界为 2 mm，预钻的侧向和底部余量下界分别为 1.9 和 0.5 mm。将预钻深度上限加至 3.1 mm，余厚仍足，但平底可能留下 0.1 mm 深的锥坑。
+- `pre_drill.requirements` 仅给本件有依据的项目。`min_full_depth` 是预钻全直径直孔段的最短长度，`min_radial_stock` 是后续加工前最少单边留量，`min_floor_stock` 是平底至最深钻尖要留的最少材料。未指定时只要求形成全径段、预钻不越过平底及侧壁。没有锥坑不代表留足了精加工余量。
+- `pre_drill_window` 用预钻原深度定义给出深度限制。全径段的最短要求给下限，平底留量和局部背面余厚中的较严一项给上限，另查整段预钻尺寸公差能否落入。`depth_possible` 仅说明存在可用的预钻深度，扩孔的径向留量和后续平底自己的背面余厚仍须独立核对。即使填零，预钻全径深度和背面剩余厚度也必须大于零。上下限能否取等号分别见 `lower_inclusive`、`upper_inclusive`。
+- 示例的槽底段余厚下界为 2 mm，预钻的侧向和底部余量下界分别为 1.9 和 0.5 mm。按全径深度可取 2 至 2.6 mm。将上限改为 2.7 mm 时没有锥坑，但底部只留 0.3 mm，达不到指定的 0.4 mm。改为 3.1 mm 时背面余厚仍足，平底却可能留下 0.1 mm 深的锥坑。
 - 仅核对所给截面的轴向余厚。斜面、交孔、螺纹牙型、斜向最短距离、钻尖横刃和偏摆须另核，不能据此更改尺寸或放行。
 
 ### 背面有平底圆凹

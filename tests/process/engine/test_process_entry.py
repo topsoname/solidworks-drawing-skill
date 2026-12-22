@@ -473,6 +473,15 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(result['final']['web_lower'], '2')
                 self.assertEqual(result['radial_stock_lower'], '1.9')
                 self.assertEqual(result['floor_stock_lower'], '0.5')
+                window = result['pre_drill_window']
+                self.assertEqual([window['lower'], window['upper']], ['2', '2.6'])
+                data['pre_drill']['tool']['depth'][1] = 2.7
+                f.write_text(json.dumps(data), encoding='utf8')
+                held = self.run_cli('access', str(f))
+                self.assertEqual(held.returncode, 3, held.stderr)
+                row = json.loads(held.stdout)
+                self.assertTrue(row['pre_cut_contained'])
+                self.assertFalse(row['pre_drill_window']['floor_stock_ok'])
                 data['pre_drill']['tool']['depth'][1] = 3.1
                 f.write_text(json.dumps(data), encoding='utf8')
                 blocked = self.run_cli('access', str(f))
