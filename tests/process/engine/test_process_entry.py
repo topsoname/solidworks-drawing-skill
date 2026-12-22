@@ -362,6 +362,10 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(json.loads(blocked.stdout)['checks']['hub']['relation'], 'straddles')
             elif name == 'allowance' and data['kind'] == 'axial':
                 self.assertEqual(result['status'], 'review_only')
+                steps = result['setups'][0]['cuts']
+                self.assertEqual([cut['pass_id'] for cut in steps], ['R1', 'R2'])
+                self.assertEqual([cut['removal']['limits_mm'] for cut in steps],
+                                 [['0.18', '0.44'], ['0.16', '0.32']])
                 self.assertEqual(result['setups'][-1]['cuts'][0]['removal']['limits_mm'], ['0.1', '0.2'])
                 self.assertFalse(result['unknown_stock'])
             elif name == 'allowance':

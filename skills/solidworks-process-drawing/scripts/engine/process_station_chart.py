@@ -17,6 +17,34 @@ def _locations(data):
     return normal
 
 
+def _removal_target(cut):
+    require(not {'allowance_mm', 'minimum_removal_mm'}.issubset(cut),
+            '切除量范围和单独下限只能填一种')
+    if 'minimum_removal_mm' in cut:
+        low = number(cut['minimum_removal_mm'])
+        require(low > 0, '单独给出的最小切除量须为正')
+        return low, None
+    if 'allowance_mm' in cut:
+        limits = bounds(cut['allowance_mm'])
+        require(limits[0] >= 0, '切削余量下限不能为负')
+        return limits
+    return None
+
+
+def _request(target):
+    if target is None:
+        return {}
+    if target[1] is None:
+        return dict(minimum_removal_mm=fmt(target[0]))
+    return dict(required_mm=pair(target))
+
+
+def _within(limits, target):
+    low, high = limits
+    return low > 0 and (target is None or
+                        (low >= target[0] and (target[1] is None or high <= target[1])))
+
+
 class _Audit:
     """Keep each physical cut once, even when it is later the datum for several other cuts."""
 
@@ -36,12 +64,9 @@ class _Audit:
 
     def _rule(self, terms, kind, label, target=None):
         limits = spread(terms, self.inputs)
-        valid = limits[0] > 0 and (target is None or
-                                  target[0] <= limits[0] and limits[1] <= target[1])
+        valid = _within(limits, target)
         result = dict(kind=kind, label=label, terms=dict(terms), limits_mm=pair(limits),
-                      within=valid)
-        if target is not None:
-            result['required_mm'] = pair(target)
+                      within=valid, **_request(target))
         if not valid:
             self.problems.append(dict(result))
         self.rules.append((result, limits, target))
@@ -65,14 +90,20 @@ class _Audit:
         self.order_check('incoming')
 
     def cut(self, entry, setup, datum, base, reached):
-        fields(entry, ('face', 'size_mm'), ('allowance_mm', 'adjust'))
+        fields(entry, ('face', 'size_mm'),
+               ('pass_id', 'allowance_mm', 'minimum_removal_mm', 'adjust'))
         name = identifier(entry['face'])
         sign = self._direction(datum, name)
-        require(name not in reached, '同次装夹重复切削同一面需分开核对')
-        reached.add(name)
+        step_id = identifier(entry['pass_id']) if 'pass_id' in entry else None
+        previous = reached.setdefault(name, set())
+        require(not previous or (step_id and None not in previous and step_id not in previous),
+                '同次装夹重切同一面时须为每一刀指定不同的 pass_id')
+        previous.add(step_id)
+        stamp = dict(pass_id=step_id) if step_id else {}
+        tag = f'{name} [{step_id}]' if step_id else name
         size = bounds(entry['size_mm'], True)
-        key = self._link(size, kind='cut', setup=setup, datum=datum, face=name)
-        self._rule({key: 1}, 'working', f'{setup} {datum}→{name}')
+        key = self._link(size, kind='cut', setup=setup, datum=datum, face=name, **stamp)
+        self._rule({key: 1}, 'working', f'{setup} {datum}→{tag}')
         if 'adjust' in entry:
             require(self.adjust is None, '只允许指定一个待调整工序尺寸')
             spec = entry['adjust']
@@ -82,23 +113,20 @@ class _Audit:
             self.adjust = key, delta, grid
         new = base.copy()
         new[key] = sign
-        out = dict(face=name, distance=key)
-        target = None
-        if 'allowance_mm' in entry:
-            target = bounds(entry['allowance_mm'])
-            require(target[0] >= 0, '切削余量下限不能为负')
+        out = dict(face=name, distance=key, **stamp)
+        target = _removal_target(entry)
         if name in self.locations:
             terms = difference(self.locations[name], new, self.normal[name])
-            out['removal'] = self._rule(terms, 'removal', f'{setup} {name}', target)
+            out['removal'] = self._rule(terms, 'removal', f'{setup} {tag}', target)
         else:
             # A face introduced only by the first cut has no known incoming position.
-            self.unknown.append(dict(setup=setup, face=name))
+            self.unknown.append(dict(setup=setup, face=name, **stamp))
             out['removal'] = None
             if target is not None:
-                self.problems.append(dict(kind='unknown_stock', label=f'{setup} {name}',
-                                          required_mm=pair(target)))
+                self.problems.append(dict(kind='unknown_stock', label=f'{setup} {tag}',
+                                          **_request(target)))
         self.locations[name] = new
-        self.order_check(f'{setup}/{name}')
+        self.order_check(f'{setup}/{tag}')
         return out
 
     def run(self, row, ids):
@@ -113,7 +141,7 @@ class _Audit:
         if 'shift_mm' in row:
             shared = self._link(bounds(row['shift_mm']), kind='shift', setup=name, datum=datum)
             base[shared] = 1
-        reached = set()
+        reached = {}
         cuts = [self.cut(entry, name, datum, base, reached) for entry in contents]
         return dict(id=name, datum=datum, shift=shared, cuts=cuts)
 
@@ -151,10 +179,16 @@ class _Audit:
                 trim(first, ceil(edge)-1, rule)
             if target is not None:
                 need = (target[0]-a)/(k*step)
-                cap = (target[1]-b)/(k*step)
-                if k < 0:
-                    need, cap = cap, need
-                trim(ceil(need), floor(cap), rule)
+                if k > 0:
+                    trim(ceil(need), last, rule)
+                else:
+                    trim(first, floor(need), rule)
+                if target[1] is not None:
+                    cap = (target[1]-b)/(k*step)
+                    if k > 0:
+                        trim(first, floor(cap), rule)
+                    else:
+                        trim(ceil(cap), last, rule)
         available = first <= last and not any(p['kind'] == 'unknown_stock' for p in self.problems)
         result = dict(distance=token, feasible_on_known_links=available, limiting=limiting,
                       increment_mm=fmt(step), applied=False)
@@ -164,8 +198,7 @@ class _Audit:
             revised = dict(self.inputs)
             revised[token] = tuple(x+delta for x in revised[token])
             for rule, _, target in self.rules:
-                p, q = spread(rule['terms'], revised)
-                require(p > 0 and (target is None or target[0] <= p and q <= target[1]),
+                require(_within(spread(rule['terms'], revised), target),
                         '工序尺寸修正后复核未通过')
             result.update(on_grid_mm=pair((first*step, last*step)), nearest_change_mm=fmt(delta),
                           proposed_limits_mm=pair(revised[token]))

@@ -168,3 +168,89 @@ class AxialChartTests(TestCase):
             if choices:
                 self.assertEqual(list(map(Decimal, fix['on_grid_mm'])), [min(choices), max(choices)])
                 self.assertEqual(Decimal(fix['nearest_change_mm']), min(choices, key=abs))
+
+
+def opposed():
+    return dict(kind='axial', units='mm', origin='A', faces=[['A', '-'], ['B', '+']],
+                incoming={'B': [29.5, 29.9]}, setups=[
+                    dict(id='first', datum='A', shift_mm=[-.1, .1], cuts=[
+                        dict(face='B', pass_id='turn', size_mm=[28.92, 29.02],
+                             minimum_removal_mm=.35, adjust=adjust()),
+                        dict(face='B', pass_id='finish', size_mm=[28.6, 28.7],
+                             minimum_removal_mm=.23)]),
+                    dict(id='reverse', datum='B', shift_mm=[.02, .09], cuts=[
+                        dict(face='A', pass_id='turn', size_mm=[28.13, 28.22],
+                             minimum_removal_mm=.3),
+                        dict(face='A', pass_id='finish', size_mm=[27.84, 27.93],
+                             allowance_mm=[.2, .38])])],
+                checks=[{'from': 'A', 'to': 'B', 'limits_mm': [27.75, 27.91]}])
+
+
+class PassTests(TestCase):
+    def test_distinct_passes_keep_shared_setup_and_original_stock(self):
+        p = opposed()
+        saved = deepcopy(p)
+        r = allowance(p)
+        self.assertEqual(p, saved)
+        self.assertEqual(r['status'], 'hold')
+        self.assertFalse(r['approved'] or r['released'])
+        cuts = [cut for row in r['setups'] for cut in row['cuts']]
+        self.assertEqual([r['links'][c['distance']]['pass_id'] for c in cuts],
+                         ['turn', 'finish']*2)
+        self.assertEqual([c['removal']['limits_mm'] for c in cuts],
+                         [['0.38', '1.08'], ['0.22', '0.42'], ['0.3', '0.76'], ['0.2', '0.38']])
+        self.assertEqual(len(r['issues']), 1)
+        self.assertEqual(r['issues'][0]['minimum_removal_mm'], '0.23')
+        self.assertNotIn('required_mm', r['issues'][0])
+        self.assertIn('finish', r['issues'][0]['label'])
+        self.assertEqual(r['checks'][0]['limits_mm'], ['27.75', '27.91'])
+        for setup in r['setups']:
+            a, b = setup['cuts']
+            self.assertIn(setup['shift'], a['removal']['terms'])
+            self.assertEqual(b['removal']['terms'], {a['distance']: 1, b['distance']: -1})
+
+    def test_minimum_at_both_sides_of_same_pass_limits_adjustment(self):
+        p = opposed()
+        fix = allowance(p)['adjustment']
+        self.assertEqual(fix['on_grid_mm'], ['0.01', '0.03'])
+        self.assertEqual(fix['proposed_limits_mm'], ['28.93', '29.03'])
+        self.assertFalse(fix['applied'])
+        p['setups'][0]['cuts'][0]['size_mm'] = fix['proposed_limits_mm']
+        self.assertEqual(allowance(p)['status'], 'review_only')
+        p['setups'][0]['cuts'][1]['minimum_removal_mm'] = .251
+        self.assertFalse(allowance(p)['adjustment']['feasible_on_known_links'])
+
+    def test_incomplete_stock_blocks_proposal_only_for_required_cut(self):
+        p = opposed()
+        del p['incoming']
+        r = allowance(p)
+        self.assertEqual(r['unknown_stock'], [dict(setup='first', face='B', pass_id='turn')])
+        self.assertEqual(r['issues'][0]['minimum_removal_mm'], '0.35')
+        self.assertFalse(r['adjustment']['feasible_on_known_links'])
+        del p['setups'][0]['cuts'][0]['minimum_removal_mm']
+        self.assertEqual(allowance(p)['adjustment']['on_grid_mm'], ['0.01', '1'])
+
+    def test_ambiguous_or_invalid_pass_information(self):
+        for field, value in [('minimum_removal_mm', -1), ('minimum_removal_mm', 0),
+                             ('minimum_removal_mm', True), ('minimum_removal_mm', None),
+                             ('allowance_mm', [.1, 1]), ('pass_id', ''), ('pass_id', 'turn'),
+                             ('pass_id', None), ('pass_id', 5)]:
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                p = opposed()
+                p['setups'][0]['cuts'][1][field] = value
+                allowance(p)
+        for i in (0, 1):
+            p = opposed()
+            del p['setups'][0]['cuts'][i]['pass_id']
+            with self.assertRaises(ValueError):
+                allowance(p)
+
+    def test_negative_bound_rounded_toward_feasible_steps(self):
+        p = opposed()
+        first, second = p['setups'][0]['cuts']
+        del first['adjust']
+        second['adjust'] = adjust(-.1, .1, .02)
+        # Decrease on B removes more during finishing but starves the next setup.
+        self.assertFalse(allowance(p)['adjustment']['feasible_on_known_links'])
+        p['setups'][1]['cuts'][0]['minimum_removal_mm'] = .251
+        self.assertEqual(allowance(p)['adjustment']['on_grid_mm'], ['-0.04', '-0.02'])
