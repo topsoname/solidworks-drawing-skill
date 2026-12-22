@@ -210,6 +210,9 @@ def _batch(data):
 def parting(data):
     require(isinstance(data, dict) and data.get('units') == 'mm' and 'cut_length' in data,
             '下料需给出 mm 单位和切下时的单件长度')
+    if 'pickup' in data:
+        from process_pickup import pickup
+        return pickup(data)
     if 'batch' in data:
         return _batch(data)
     return plan({k: v for k, v in data.items() if k not in ('units', 'cut_length')},

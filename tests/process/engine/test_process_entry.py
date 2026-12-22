@@ -595,6 +595,18 @@ class EntryPointTests(unittest.TestCase):
                 blocked = self.run_cli(name, str(f))
                 self.assertEqual(blocked.returncode, 3)
                 self.assertIn('刀柄', json.loads(blocked.stdout)['reason'])
+            elif name == 'parting' and 'pickup' in data:
+                self.assertEqual(result['scope'], 'pickup')
+                self.assertEqual(result['contact_length'], ['8', '8'])
+                self.assertEqual(result['nose_gap_window'], ['19', '25'])
+                self.assertFalse(result['released'])
+                data['pickup']['nose_gap'] = [18, 18]
+                f.write_text(json.dumps(data), encoding='utf8')
+                blocked = self.run_cli(name, str(f))
+                self.assertEqual(blocked.returncode, 3)
+                held = json.loads(blocked.stdout)
+                self.assertEqual(held['contact_length'], ['6', '6'])
+                self.assertIn('插入上限', held['reason'])
             elif name == 'parting' and 'batch' in data:
                 row = result['by_source']['card']
                 self.assertEqual((row['material_capacity'], row['setup_capacity']), (20, 19))
@@ -716,7 +728,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*12 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'hole_spacing', 'parting', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*12 + ['review']*15 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'hole_spacing', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):
