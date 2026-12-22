@@ -114,21 +114,41 @@ def _axial(rough, finish, sign, left, offset):
     return items
 
 
+def turning_shoulders(rough, finish, left, offset):
+    shoulders, unmatched = [], []
+    for side, sign in (('outer', 1), ('inner', -1)):
+        r, f = rough[side], finish[side]
+        comparisons = _axial(r, f, sign, left, offset)
+        shoulders.extend(comparisons)
+        for phase, group in (('rough', r), ('finish', f)):
+            linked = {x[phase+'_after'] for x in comparisons}
+            unmatched.extend(dict(phase=phase, after=key, station=fmt(z))
+                             for z, _, _, _, key in _shoulders(group, sign) if key not in linked)
+    return shoulders, unmatched
+
+
 def turning(plan):
     fields(plan, ('kind', 'units', 'rough', 'finish', 'left_mm', 'max_offset_mm'))
     require(plan['kind'] == 'turning' and plan['units'] == 'mm', '请明确回转件和 mm 单位')
-    rough, length, volume = _profile(plan['rough'])
-    finish, target, final = _profile(plan['finish'])
+    raw, part = _profile(plan['rough']), _profile(plan['finish'])
     left = bounds(plan['left_mm'])
     offset = number(plan['max_offset_mm'])
     require(offset >= 0, '平行轴径向偏移须非负')
+    return review_turning(raw, part, left, offset)
+
+
+def review_turning(raw, part, left, offset):
+    """Evaluate already parsed profiles, including exact shifts found by a search."""
+    rough, length, volume = raw
+    finish, target, final = part
     right = length-target-left[1], length-target-left[0]
     notes = []
     if min(*left, *right) < 0:
         notes.append('粗加工两端未覆盖成品全部轴向范围')
     if rough['inner'] and not finish['inner']:
         notes.append('已有通孔的粗件不能覆盖实心成品')
-    checks, shoulders, unmatched = [], [], []
+    shoulders, unmatched = turning_shoulders(rough, finish, left, offset)
+    checks = []
     for side, sign in (('outer', 1), ('inner', -1)):
         r, f = rough[side], finish[side]
         for a in r:
@@ -140,12 +160,6 @@ def turning(plan):
                 if low < 0:
                     notes.append(f"{a.face}/{b.face} 同截面余量不足，最小径向差 {fmt(low)} mm")
                 checks.append(row)
-        comparisons = _axial(r, f, sign, left, offset)
-        shoulders.extend(comparisons)
-        for phase, group in (('rough', r), ('finish', f)):
-            linked = {x[phase+'_after'] for x in comparisons}
-            unmatched.extend(dict(phase=phase, after=key, station=fmt(z))
-                             for z, _, _, _, key in _shoulders(group, sign) if key not in linked)
     if any(Fraction(item['axial_mm'][0]) < 0 for item in shoulders):
         notes.append('同向台肩存在负轴向差，请核对真实对应关系和起算面')
     contact = [key for key, p in (('left', left), ('right', right)) if p[0] == 0]
@@ -270,6 +284,9 @@ def allowance(plan, source=None):
     if plan.get('kind') == 'corner':
         from process_corner import corner
         return corner(plan)
+    if plan.get('kind') == 'position':
+        from process_position import position
+        return position(plan)
     if plan.get('kind') == 'radial':
         from process_radial_chart import radial_chart
         return radial_chart(plan)
