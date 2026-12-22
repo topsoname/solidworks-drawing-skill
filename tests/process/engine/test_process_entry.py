@@ -378,6 +378,9 @@ class EntryPointTests(unittest.TestCase):
                     first = result['operations'][0]['changes'][0]['radial_travel']
                     self.assertEqual(first['reference'], 'od_tangent')
                     self.assertEqual(first['mandrel']['status'], 'unknown')
+                    pin = row['changes'][0]['radial_travel']['mandrel']
+                    self.assertEqual(pin['nearest_section'], 'rim')
+                    self.assertEqual(pin['clearance_lower'], '0.97')
                 elif row['id'] == 'A3':
                     self.assertEqual(row['profile'], 'angle')
                     self.assertEqual(row['outgoing']['opening']['thickness'], ['8.98', '9.02'])

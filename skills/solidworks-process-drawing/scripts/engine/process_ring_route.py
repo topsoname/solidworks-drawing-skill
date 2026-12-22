@@ -97,7 +97,9 @@ def operation(state, op, indexing, total):
     if indexing is not None:
         change['index_station'] = _index(indexing, len(state), total, blank, side)
     if 'breakthrough' in step:
-        change['radial_travel'] = travel(step['breakthrough'], diameter, outer, inner)
+        opposite, = (label for label in blank['ends'] if label != origin)
+        stations = {origin: size, opposite: (length[0]-size[1], length[1]-size[0])}
+        change['radial_travel'] = travel(step['breakthrough'], diameter, outer, inner, stations=stations)
     display = {}
     if 'highlight' in op:
         require(op['highlight'] == 'red_thick', '加工边显示方式无效')

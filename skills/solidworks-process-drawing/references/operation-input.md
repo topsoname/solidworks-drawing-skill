@@ -1906,7 +1906,10 @@ python process.py views route.json OP30 before.json after.json OP30.SLDPRT --sam
     {"id":"R2","locate":["base","id"],"clamp":["top"],"inspect_from":["base","id"],
      "setup_view":{"front":"-Y","up":"+Z"},"highlight":"red_thick",
      "steps":[{"method":"radial_drill","feature":"pin2","entry":"-Y","end":"to_bore",
-       "diameter":[9.98,10.02],"along":{"from":"base","size":[8.97,9.03]}}]}
+       "diameter":[9.98,10.02],"along":{"from":"base","size":[8.97,9.03]},
+       "breakthrough":{"tool_diameter":[10,10],"point_angle":[90,90],"approach":[1,1],
+         "full_exit":[0.5,0.5],"mandrel":{"diameter":[24,24],"max_center_error":0.02,
+         "min_gap":0.96,"reach":{"from":"base","depth":[2.9,3]}}}}]}
   ]
 }
 ```
@@ -1917,6 +1920,10 @@ python process.py views route.json OP30 before.json after.json OP30.SLDPRT --sam
 - `center_wall` 是中心处壁厚。外半径 R、内半径 B、孔半径 r 时，`full_exit_from_tangent` 从外圆切平面算到孔的整个圆周进入内孔，距离为 R − √(B² − r²)。以名义值 24、13、5 为例，中心厚 11，全径处要走 12 mm。以真实圆边、孔壁和相贯曲线核实，面包围盒不能代替交点。
 - 可选 `breakthrough` 的 `radial_travel` 按指定刀具直径复算。钻尖位置 `tip_from_entry` 由外圆切平面起量，`full_exit` 是全径进入内孔后的附加行程。另计接近和锥尖，`feed_seconds` 只含给定转速下的进给。对侧整圈内壁按未切除状态保守核对钻尖和全径刃口的轴向余量，均需为正且不小于 `minimum_opposite_gap`。前序孔不能默认为退刀空间。
 - 如有同轴且在本工位连续的实心轴，可在 `breakthrough` 中给出 `"mandrel":{"diameter":[10,10.01],"max_center_error":0.02,"min_gap":0.5}` 核对其最大包络。未给心轴时标为未知。开槽心轴、台阶、钻套、刀柄等另查。
+- 短圆柱销仅伸入环件一端时，在 `mandrel` 给出 `reach.from`（实际插入端面）和 `reach.depth`（安装后从该端面起算的伸入量上下限）。按覆盖所有可能位置的实心平头圆柱核算，直径上限的一半加 `max_center_error` 为最大半径。轴向窜动、未贴合和孔心偏移需要计入伸入量与孔位极限，同一项不重复计。此处只核净空，不能代替销的定位长度、配合和夹紧校核。
+- `station_from_entry_end` 为孔心距插销端的轴向范围。与孔位基准同端时直接采用原区间，异端时按环长减孔位换算。对照模型时由孔心和该端面实际位置重新核实。`axial_projection_gap_lower` 只沿环件轴线看销端至刀身的距离。投影重叠时仍需看钻尖是否能从销端避开。
+- `clearance_lower` 为空间净距的保守下限，与给定 `min_gap` 比较，零净空不通过。在两轴所在平面内，分别核对钻尖、锥面中间及全径边。结果中的 `nearest_section` 分别为 `tip`、`flank`、`rim`，对应控制下限的刀具部位。指定钻尖行程时，以同一尖端位置下较平的锥面核算。按全径切出量定位时，以同一外缘位置下较尖的锥面核算。
+- 上例第二孔，销从 base 伸入，距离下限为 8.97−3−5=0.97 mm。改从 top 伸入则为 17.98−9.03−3−5=0.95 mm，低于要求的 0.96 mm。例中由全径边控制。此结论不用于轴向偏孔、倾斜销、刀具摆动或非圆柱外廓。
 - `views` 原生读取正视图本序外圆相贯线，反算孔径和轴向孔位，另从轴端投影核实内外径。仅指定 `highlight` 才突出当前入口。未给装夹、检验和标注依据不放行。
 
 ### 圆端底板与两片立耳

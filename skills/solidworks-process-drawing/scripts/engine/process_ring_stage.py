@@ -57,8 +57,10 @@ def verify(row, before, after, same_frame, op):
         step['index_station'] = change['index_station']
     if 'radial_travel' in change:
         radii = [number(shape[k])*2 for k in ('outer', 'inner')]
+        stock, = (v for v in new.values() if v['kind'] == 'ring')
+        stations = {end: (abs(number(z)-number(item['station'])),)*2 for end, z in stock['ends'].items()}
         step['radial_travel'] = travel(op['steps'][0]['breakthrough'], bounds(row['outgoing'][name]['diameter']),
-                                       (radii[0],)*2, (radii[1],)*2)
+                                       (radii[0],)*2, (radii[1],)*2, stations=stations)
     result = dict(status='review_only', geometry=dict(before=a, after=b, actual=[step], issues=[]),
                   incoming=old, outgoing=new, view_from={name: side})
     for label in ('profile', 'fixture', 'control', 'changes', 'locate', 'clamp', 'inspect_from',
