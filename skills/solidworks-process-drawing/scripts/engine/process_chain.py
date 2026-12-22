@@ -80,6 +80,12 @@ def sqrt_interval(value):
     return Fraction(low, scale), Fraction(low+1, scale)
 
 
+def difference(end, start, sign=1):
+    """Subtract two signed station expressions, cancelling shared physical links."""
+    terms = {k: sign*(end.get(k, 0)-start.get(k, 0)) for k in dict.fromkeys((*end, *start))}
+    return {k: v for k, v in terms.items() if v}
+
+
 def spread(coefficients, ranges):
     lo = hi = Fraction(0)
     for name, k in coefficients.items():

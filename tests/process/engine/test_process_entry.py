@@ -245,7 +245,7 @@ class EntryPointTests(unittest.TestCase):
         for value in examples:
             data = json.loads(value)
             name = 'review' if 'operations' in data else ('fit' if 'method' in data else 'chain')
-            if data.get('kind') == 'turning':
+            if data.get('kind') in ('turning', 'axial'):
                 name = 'allowance'
             if 'cut_length' in data:
                 name = 'parting'
@@ -360,6 +360,10 @@ class EntryPointTests(unittest.TestCase):
                 blocked = self.run_cli(name, str(f))
                 self.assertEqual(blocked.returncode, 3)
                 self.assertEqual(json.loads(blocked.stdout)['checks']['hub']['relation'], 'straddles')
+            elif name == 'allowance' and data['kind'] == 'axial':
+                self.assertEqual(result['status'], 'review_only')
+                self.assertEqual(result['setups'][-1]['cuts'][0]['removal']['limits_mm'], ['0.1', '0.2'])
+                self.assertFalse(result['unknown_stock'])
             elif name == 'allowance':
                 self.assertEqual(result['status'], 'review_only')
                 self.assertEqual(result['end_stock_mm']['right'], ['0.8', '1.4'])
@@ -465,7 +469,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance'] + ['review']*14 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*2 + ['review']*14 + ['chain']*2 + ['sine_bar', 'zone', 'limits', 'limits', 'samples', 'samples', 'repair', 'shims', 'recheck', 'parting', 'undercut', 'flange_exit', 'drill_web', 'drill_web', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

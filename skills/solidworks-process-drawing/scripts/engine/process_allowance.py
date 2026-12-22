@@ -258,5 +258,8 @@ def allowance(plan, source=None):
     require(isinstance(plan, dict), '需要粗加工方案')
     if plan.get('kind') == 'plate':
         return plate(plan, source)
-    require(source is None, '回转轮廓对照仅根据指定的两组尺寸核算')
+    require(source is None, '只有等厚板方案读取 rough 资料')
+    if plan.get('kind') == 'axial':
+        from process_station_chart import axial_chart
+        return axial_chart(plan)
     return turning(plan)

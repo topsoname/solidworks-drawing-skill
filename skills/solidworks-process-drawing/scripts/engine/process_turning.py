@@ -2,7 +2,7 @@
 from collections import Counter
 from copy import deepcopy
 
-from process_chain import bounds, fields, fmt, identifier, number, pair, require, spread
+from process_chain import bounds, difference, fields, fmt, identifier, number, pair, require, spread
 from process_fixture import vector
 from process_projection import frames
 
@@ -44,10 +44,7 @@ class Bar:
             require(self.minimum >= 0, '最小壁厚不能为负')
 
     def _difference(self, first, second):
-        # Counter subtraction with '-' would silently discard negative coefficients.
-        diff = self.position[second].copy()
-        diff.subtract(self.position[first])
-        return {key: value for key, value in diff.items() if value}
+        return difference(self.position[second], self.position[first])
 
     def dimension(self, first, second):
         require(first in self.faces and second in self.faces and first != second,
@@ -126,8 +123,7 @@ class Bar:
         else:
             fields(step, ('method', 'feature', 'from', 'size'), ('allowance',))
             info = self._write_station(name, step, term)
-        prior.subtract(self.position[name])
-        terms = {k: sign*v for k, v in prior.items() if v}
+        terms = difference(prior, self.position[name], sign)
         stock = spread(terms, self.ranges)
         require(stock[0] > 0, f'{name} 不能保证有端面余量，范围 {pair(stock)} mm')
         if 'allowance' in step:
