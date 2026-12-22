@@ -38,6 +38,10 @@ def fixture(shape='stepped', x=3, y=-2):
     if shape == 'groove':
         profile[3:3] = [(32, 6), (32, 9), (18, 9), (18, 6)]
         volume -= 14*pi*(81-36)
+    return turned(profile, volume, x, y, shape)
+
+
+def turned(profile, volume, x=0, y=0, shape='stepped'):
     faces, edges = [], []
     for i, ((u, r), (v, s)) in enumerate(zip(profile, profile[1:]+profile[:1])):
         m = max(r, s)

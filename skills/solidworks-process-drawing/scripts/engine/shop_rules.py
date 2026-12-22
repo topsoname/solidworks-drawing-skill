@@ -187,6 +187,7 @@ def brief(api,part,section=None):
     from process_blank_scan import contours
     from process_facets import facets
     from process_section_trace import rings
+    from process_flange_scan import traces as axial_trims
     from process_flat_trace import trace as end_flat
     from process_cross_trace import traces as crossed
     from turret_production import feature_work
@@ -205,7 +206,7 @@ def brief(api,part,section=None):
                     **rims(doc,scan,api),**external_rims(doc,scan,api),**traces(doc,scan,api),
                     **end_flat(doc,scan,api),**rings(doc,scan,api),
                     **native(api,doc),**contours(doc,scan,api),**facets(doc,scan,api),
-                    **crossed(doc,scan,api))
+                    **crossed(doc,scan,api),**axial_trims(doc,scan,api))
         if isinstance(section,dict) and section.get('section')=='keyseat':
             from process_keyseat_native import prove
             result['native_section']=prove(api,doc,scan,result,section)

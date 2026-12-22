@@ -112,6 +112,7 @@ def execute(argv=None):
     mode.add_argument('--half-section', choices=('left', 'right', 'top', 'bottom'),
                       help='核对同轴通孔件的轴向半剖，按图面指定剖开侧')
     mode.add_argument('--bodies', action='store_true', help='分开核实两直边实体的接触和共同投影')
+    mode.add_argument('--flange', action='store_true', help='沿轴比较两份法兰模型的分层孔壁、缺口和空隙')
     mode.add_argument('--bores', action='store_true', help='核对单件两个相贯孔的外口和侧向投影')
     p.add_argument('--native', type=Path, metavar='MODEL.SLDPRT',
                    help='核对无标注原生投影，或用临时实体核实剖切几何')
@@ -212,6 +213,12 @@ def execute(argv=None):
                     raise ValueError('原生剖切结果与指定模型、方向或剖开侧不一致')
                 analysis['native'] = dict(report=str(path), **proof)
             return emit(analysis)
+        if args.flange:
+            if args.native or not args.other or not args.same_frame:
+                raise ValueError('法兰分层投影需两份同坐标读回与 --same-frame，不生成原生图')
+            from process_flange_projection import project
+            return emit(project(load(args.scan), dict(front=args.front, up=args.up),
+                                load(args.other), same_frame=args.same_frame))
         if args.bores:
             if args.native:
                 raise ValueError('交叉孔原生图需经工序核对，请用 views')

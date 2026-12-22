@@ -62,6 +62,22 @@ class EntryPointTests(unittest.TestCase):
             self.assertEqual(self.run_cli(*args, *bad).returncode, 2)
         self.assertFalse(self.home.exists())
 
+    def test_flange_sections_compare_pair_without_starting_cad(self):
+        from .test_process_flange_projection import models
+        p, q = self.work/'blank.json', self.work/'flange.json'
+        for path, report in zip((p, q), models()):
+            path.write_text(json.dumps(report), 'utf8')
+        args = ('project', str(p), str(q), '--flange', '--up=+Y', '--front=-Z')
+        answer = self.run_cli(*args, '--same-frame')
+        self.assertEqual(answer.returncode, 0, answer.stderr)
+        row, = json.loads(answer.stdout)['stations']
+        self.assertEqual(row['cut_length_mm'], 16)
+        self.assertEqual([w['state'] for w in row['layers']], ['full', 'air', 'open'])
+        self.assertEqual(self.run_cli(*args).returncode, 2)
+        for bad in (('--bores',), ('--profile',), ('--native', str(p)), ('--front=-X',)):
+            self.assertEqual(self.run_cli(*args, '--same-frame', *bad).returncode, 2)
+        self.assertFalse(self.home.exists())
+
     def test_keyseat_section_rejects_axial_view_and_mismatched_model(self):
         from .test_process_keyseat_section import hub
         path = self.work/'hub.json'
