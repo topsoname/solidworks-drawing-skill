@@ -72,6 +72,7 @@ class _Audit:
         self.inputs, self.links = {}, {}
         self.rules, self.problems, self.unknown = [], [], []
         self.adjust = None
+        self.stations, self.latest = {}, {}
 
     def _link(self, lohi, **context):
         token = 'x'+str(len(self.links)+1)
@@ -160,6 +161,9 @@ class _Audit:
         tag = f'{name} [{step_id}]' if step_id else name
         size = bounds(entry['size_mm'], True)
         key = self._link(size, kind='cut', setup=setup, datum=ref, face=name, **stamp)
+        # Keep the actual reference version, including earlier cuts in the same setup.
+        self.stations[key] = (self.latest.get(ref), sign)
+        self.latest[name] = key
         self._rule({key: 1}, 'working', f'{setup} {ref}→{tag}')
         if 'adjust' in entry:
             require(self.adjust is None, '只允许指定一个待调整工序尺寸')
@@ -228,6 +232,15 @@ class _Audit:
         terms = difference(self.locations[b], self.locations[a], sign)
         return self._rule(terms, 'final', f'{a}→{b}', bounds(check['limits_mm'], True))
 
+    def recheck(self, revised):
+        checks = []
+        for rule, _, target in self.rules:
+            interval = spread(rule['terms'], revised)
+            require(_within(interval, target), '工序尺寸修正后复核未通过')
+            if rule['kind'] in ('removal', 'final'):
+                checks.append(dict(kind=rule['kind'], label=rule['label'], limits_mm=pair(interval)))
+        return checks
+
     def recommendation(self):
         if not self.adjust:
             return None
@@ -273,9 +286,7 @@ class _Audit:
             # Substitute in all chains again. Do not change any tolerance width.
             revised = dict(self.inputs)
             revised[token] = tuple(x+delta for x in revised[token])
-            for rule, _, target in self.rules:
-                require(_within(spread(rule['terms'], revised), target),
-                        '工序尺寸修正后复核未通过')
+            self.recheck(revised)
             result.update(on_grid_mm=pair((first*step, last*step)), nearest_change_mm=fmt(delta),
                           proposed_limits_mm=pair(revised[token]))
         return result
@@ -283,7 +294,7 @@ class _Audit:
 
 def axial_chart(data):
     fields(data, ('kind', 'units', 'faces', 'origin', 'setups', 'checks'),
-           ('incoming', 'radial_spans_mm'))
+           ('incoming', 'radial_spans_mm', 'joint_adjustment'))
     require(data['kind'] == 'axial' and data['units'] == 'mm', '轴向尺寸链以 mm 为单位')
     normal = _locations(data)
     origin = identifier(data['origin'])
@@ -298,6 +309,10 @@ def axial_chart(data):
     require(set(audit.locations) == set(normal), '存在未定位或未加工的登记面')
     checks = [audit.check(item) for item in data['checks']]
     extra = {}
+    if 'joint_adjustment' in data:
+        from process_station_adjust import joint_window
+        require(audit.adjust is None, '联算时不得再给单刀调整条件')
+        extra['joint_adjustment'] = joint_window(audit, data['joint_adjustment'])
     if spans:
         extra['radial_spans_mm'] = {key: pair(v) for key, v in spans.items()}
         extra['disjoint_projections'] = audit.projections
