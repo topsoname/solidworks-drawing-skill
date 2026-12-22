@@ -111,3 +111,75 @@ class OffsetSectionTests(TestCase):
             p['features']['near'].update(change)
             with self.assertRaises(ValueError):
                 recheck(p)
+
+    def test_unread_turn_can_split_a_feature(self):
+        data = sample()
+        data['features']['extra'] = hole(12, 0, 6, 8)
+        out = recheck(data)
+        self.assertEqual(out['unresolved'], [])
+        self.assertEqual(out['status'], 'hold')
+        self.assertEqual(out['turns'][0]['finding'], 'incomplete_feature')
+        data['features']['extra'] = hole(9, 0, 6, 8)
+        self.assertEqual(recheck(data)['turns'][0]['finding'], 'edge_at_turn')
+
+    def test_two_halves_can_share_the_projected_axis(self):
+        d = sample(reading(10, 'left', 6), reading(13, 'right', 8))
+        d['features'] = dict(left=hole(12, 0, 6, 6))
+        for right, edge in (
+                (hole(12, -8, 8, 8), '16'),
+                (dict(shape='box', center_mm=[12, -8], direction=[0, 5],
+                      length_mm=10, width_mm=6, depth_mm=8), '15'),
+                (dict(shape='slot', first_mm=[8, -8], last_mm=[16, -8],
+                      width_mm=4, depth_mm=8), '18'),
+                (dict(shape='slot', first_mm=[12, -7], last_mm=[12, -9],
+                      width_mm=4, depth_mm=8), '14')):
+            d['features']['right'] = right
+            v = recheck(d)
+            t = v['turns'][0]
+            self.assertEqual(v['status'], 'review_only')
+            self.assertFalse(v['released'])
+            self.assertEqual(t['finding'], 'shared_axis_candidate')
+            self.assertEqual((t['left_end_mm'], t['right_end_mm']), ('9', edge))
+
+    def test_shared_axis_must_be_at_turn_and_enough_room(self):
+        d = sample(reading(10, 'left', 6))
+        d['features'] = dict(left=hole(12, 0, 6, 6), right=hole('12.001', -8, 8, 8))
+        self.assertEqual(recheck(d)['turns'][0]['finding'], 'unproven_halves')
+        d['features']['right']['center_mm'] = [12, -8]
+        d['legs'][1]['x_mm'] = [12, 15]
+        self.assertEqual(recheck(d)['turns'][0]['finding'], 'check_half_span')
+        self.assertEqual(recheck(d)['status'], 'hold')
+
+    def test_same_hole_at_different_section_offsets(self):
+        d = sample(reading(11, 'one', 9))
+        d['features'] = dict(one=hole(12, -4, 12, 9))
+        self.assertEqual(recheck(d)['turns'][0]['finding'], 'same_cut')
+        d['features']['one']['center_mm'][1] = -5
+        res = recheck(d)
+        self.assertEqual(res['turns'][0]['finding'], 'check_chord')
+        self.assertEqual(res['status'], 'hold')
+
+    def test_shared_background_does_not_supply_second_half(self):
+        d = sample(reading(10, 'one', 9))
+        d['features'] = dict(one=hole(12, 0, 6, 9), base=dict(shape='box',
+                             center_mm=[12, -4], direction=[1, 0], length_mm=20,
+                             width_mm=14, depth_mm=2))
+        self.assertEqual(recheck(d)['turns'][0]['finding'], 'incomplete_feature')
+        d['features']['one']['depth_mm'] = 2
+        self.assertEqual(recheck(d)['turns'][0]['finding'], 'shared_depth')
+
+    def test_common_section_requires_matching_shape(self):
+        d = sample(reading(11, 'one', 9))
+        for a, b, expected in (
+                ([12, -11], [12, 4], 'same_cut'),
+                ([12, -7], [12, -1], 'same_cut'),
+                ([8, -4], [18, -4], 'same_cut'),
+                ([8, -3], [18, -3], 'check_chord'),
+                ([11, -9], [13, 2], 'check_chord')):
+            d['features'] = dict(one=dict(shape='slot', first_mm=a, last_mm=b,
+                                          width_mm=12, depth_mm=9))
+            self.assertEqual(recheck(d)['turns'][0]['finding'], expected)
+        d['features'] = dict(one=dict(shape='arc_slot', center_mm=[2, -4],
+                                     start_ray=[0, -1], end_ray=[0, 1],
+                                     radius_mm=10, width_mm=6, depth_mm=9))
+        self.assertEqual(recheck(d)['turns'][0]['finding'], 'check_chord')

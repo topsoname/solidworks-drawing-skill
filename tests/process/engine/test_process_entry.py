@@ -724,6 +724,7 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(report['overall']['finding'], 'within_target')
             elif name == 'recheck' and data.get('method') == 'offset_section':
                 self.assertEqual(result['unresolved'], [])
+                self.assertEqual(result['turns'][0]['finding'], 'clear')
                 self.assertEqual(result['readings'][2]['inside'], ['pass', 'recess'])
                 self.assertEqual(result['readings'][2]['remaining_mm'], '0')
                 data['readings'][2].update(feature='other', depth_mm=8)
@@ -732,6 +733,15 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(held.returncode, 3, held.stderr)
                 row = json.loads(held.stdout)['readings'][2]
                 self.assertEqual(row['issues'], ['not_cut', 'depth'])
+                data['readings'].pop()
+                data['features']['extra'] = dict(shape='circle', center_mm=[28, 16],
+                                                diameter_mm=4, depth_mm=3)
+                f.write_text(json.dumps(data), encoding='utf8')
+                held = self.run_cli(name, str(f))
+                self.assertEqual(held.returncode, 3, held.stderr)
+                out = json.loads(held.stdout)
+                self.assertEqual(out['unresolved'], [])
+                self.assertEqual(out['turns'][0]['finding'], 'incomplete_feature')
             elif name == 'recheck' and data.get('method') == 'dovetail':
                 self.assertEqual(result['finding'], 'within_target')
                 self.assertAlmostEqual(float(result['closed'][0]), 15.037009084755)

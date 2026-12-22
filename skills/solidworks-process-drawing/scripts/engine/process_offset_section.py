@@ -114,6 +114,86 @@ def _legs(items):
     return result
 
 
+def _contacts(x, y, features):
+    inside, edges = {}, {}
+    for key, (depth, locate) in features.items():
+        sign = locate((x, y))
+        if sign < 0:
+            inside[key] = depth
+        elif sign == 0:
+            edges[key] = depth
+    floor = max(inside.values(), default=0)
+    owners = sorted(k for k, value in inside.items() if value == floor)
+    return inside, edges, floor, owners
+
+
+def _same_chord(region, y1, y2):
+    """Sufficient conditions for identical horizontal cuts of the same shape."""
+    kind = region['shape']
+    if kind == 'circle':
+        return y1+y2 == 2*_xy(region['center_mm'])[1]
+    if kind == 'box':
+        return 0 in _xy(region['direction'])
+    if kind == 'slot':
+        a, b = _xy(region['first_mm']), _xy(region['last_mm'])
+        if a[1] == b[1]:
+            return y1+y2 == 2*a[1]
+        if a[0] == b[0]:
+            low, high = sorted((a[1], b[1]))
+            return y1+y2 == low+high or (low <= y1 <= high and low <= y2 <= high)
+    return False
+
+
+def _half_extent(region, x, y):
+    """Projected half-width on a supported horizontal symmetry cut."""
+    kind = region['shape']
+    if kind == 'slot':
+        a, b = _xy(region['first_mm']), _xy(region['last_mm'])
+        if a[0]+b[0] == 2*x and a[1]+b[1] == 2*y and 0 in _diff(a, b):
+            return abs(a[0]-b[0])/2+number(region['width_mm'])/2
+    elif _xy(region['center_mm']) == (x, y):
+        if kind == 'circle':
+            return number(region['diameter_mm'])/2
+        if kind == 'box':
+            dx, dy = _xy(region['direction'])
+            if not dy:
+                return number(region['length_mm'])/2
+            if not dx:
+                return number(region['width_mm'])/2
+    return None
+
+
+def _turn(left, right, features, regions):
+    begin, x, before = left
+    _, end, after = right
+    a, ae, az, first = _contacts(x, before, features)
+    b, be, bz, last = _contacts(x, after, features)
+    row = dict(x_mm=fmt(x), before_y_mm=fmt(before), after_y_mm=fmt(after),
+               before=first, after=last, edges=sorted(set(ae) | set(be)))
+    if any(z >= az for z in ae.values()) or any(z >= bz for z in be.values()):
+        return dict(row, finding='edge_at_turn', hold=True)
+    if len(first) > 1 or len(last) > 1:
+        return dict(row, finding='shared_depth', hold=True)
+    if first == last:
+        if not first:
+            return dict(row, finding='clear', hold=False)
+        if _same_chord(regions[first[0]], before, after):
+            return dict(row, finding='same_cut', hold=False)
+        return dict(row, finding='check_chord', hold=True)
+    if not first or not last or first[0] in b or last[0] in a:
+        return dict(row, finding='incomplete_feature', hold=True)
+    # Two distinct features can share a projected centreline, even though
+    # they are not coaxial in the solid. Do not approve the drawing itself.
+    left_span = _half_extent(regions[first[0]], x, before)
+    right_span = _half_extent(regions[last[0]], x, after)
+    if left_span is None or right_span is None:
+        return dict(row, finding='unproven_halves', hold=True)
+    if x-left_span <= begin or x+right_span >= end:
+        return dict(row, finding='check_half_span', hold=True)
+    return dict(row, finding='shared_axis_candidate', hold=False,
+                left_end_mm=fmt(x-left_span), right_end_mm=fmt(x+right_span))
+
+
 def _station(reading, legs, features, stock):
     fields(reading, ('x_mm', 'feature', 'depth_mm'))
     x, name = number(reading['x_mm']), identifier(reading['feature'])
@@ -126,15 +206,7 @@ def _station(reading, legs, features, stock):
     if not hit:
         return dict(row, issues=['trace_endpoint'])
     leg, y = hit[0]
-    inside, edges = {}, {}
-    for key, (depth, locate) in features.items():
-        sign = locate((x, y))
-        if sign < 0:
-            inside[key] = depth
-        elif sign == 0:
-            edges[key] = depth
-    floor = max(inside.values(), default=0)
-    owners = sorted(k for k, value in inside.items() if value == floor)
+    inside, edges, floor, owners = _contacts(x, y, features)
     row.update(leg=leg, y_mm=fmt(y), inside=sorted(inside), boundary=sorted(edges))
     if name in edges or any(z >= floor for z in edges.values()):
         return dict(row, issues=['profile_edge'])
@@ -166,7 +238,9 @@ def offset_section(data):
     require(isinstance(checks, list) and checks, '至少提供一处待核的剖面读数')
     rows = [_station(reading, legs, features, stock) for reading in checks]
     unresolved = [i for i, row in enumerate(rows, 1) if row['issues']]
-    return dict(method='offset_section', units='mm', scope='specified_stations_only',
-                readings=rows, unresolved=unresolved,
-                status='hold' if unresolved else 'review_only', released=False,
+    turns = [_turn(a, b, features, regions) for a, b in zip(legs, legs[1:])]
+    held = bool(unresolved) or any(turn['hold'] for turn in turns)
+    return dict(method='offset_section', units='mm', scope='specified_stations_and_turns',
+                readings=rows, unresolved=unresolved, turns=turns,
+                status='hold' if held else 'review_only', released=False,
                 applied=False, approved=False)
