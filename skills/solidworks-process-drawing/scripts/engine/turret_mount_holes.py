@@ -5,7 +5,7 @@ normal 朝外，实际钻进方向取负。None 表示证据不足，不能按�
 没有定位公差数值、基准或攻通要求的设计证据时，本模块不会编造这些参数。
 """
 from collections import defaultdict
-from math import atan2, degrees, dist, hypot, pi, sqrt, tan
+from math import atan2, degrees, dist, hypot, pi, sin, sqrt, tan
 from statistics import median
 
 PLANE, CYL, CONE = 4001, 4002, 4003
@@ -279,6 +279,116 @@ def _angles(rows, center, basis):
     return dict(angles=angles, even=len(rows)>=3 and max(gaps)-min(gaps)<.001)
 
 
+def _stepped_patterns(ff, kinds, wizards):
+    """有沉孔证据的阵列必须整组核对，不能将入口的大径单独继承为一个孔。"""
+    claims = defaultdict(list)
+    diameters = set()
+    for w in wizards:
+        if w.get('CounterBoreDiameter') or w.get('Type') == 14:
+            diameters.add(w.get('CounterBoreDiameter'))
+        for claim in w.get('counterbore_patterns') or ():
+            if isinstance(claim, dict) and isinstance(claim.get('name'), str):
+                claims[claim['name']].append((w, claim))
+    members = defaultdict(list)
+    for i, f in ff.items():
+        if kinds.get(f['ft']) == 'CirPattern':
+            members[f['ft']].append(i)
+    for name, ids in members.items():
+        walls = [ff[i] for i in ids if _kind(ff[i]) == CYL and ff[i].get('rev')]
+        if (walls and any(_kind(ff[i]) == PLANE for i in ids) and
+                len({round(f['props'][6], 4) for f in walls}) > 1):
+            claims.setdefault(name, [])
+        elif any(isinstance(d, (int, float)) and abs(d-2*f['props'][6]) < EPS
+                 for f in walls for d in diameters):
+            if not any(_kind(ff[i]) == CONE for i in ids):
+                claims.setdefault(name, [])
+    return {name: (rows, members[name]) for name, rows in claims.items()}
+
+
+def _step_bounds(hole, ff, tubes):
+    """以同轴两端和半径复算两段外包范围，平肩取大径在孔肩上的整圆。"""
+    step = hole['counterbore']
+    for j in (hole['face'], step['face'], step['shoulder']):
+        shoulder = j == step['shoulder']
+        tube = tubes[step['face'] if shoulder else j]
+        box = ff[j]['code'][2]
+        for i, a in enumerate(tube['normal']):
+            start, stop = tube['start'][i], tube['stop'][i]
+            if shoulder:
+                start = stop
+            half = tube['diameter']*sqrt(max(0., 1.-a*a))/2
+            if (abs(box[i] - (min(start, stop)-half)) > EPS or
+                    abs(box[i+3] - (max(start, stop)+half)) > EPS):
+                return False
+    return True
+
+
+def _step_instances(w, claim, ids, holes, ff, tubes, bores, kinds, structures):
+    """逐肩核实原孔及复制孔。任何缺段、换面或不等距均放弃整组继承。"""
+    def exact(codes, expected):
+        return (isinstance(codes, (list, tuple)) and len(codes) == len(expected)
+                and all(type(i) is int and i >= 0 for i in codes) and set(codes) == set(expected))
+
+    count = claim.get('count')
+    d, D, depth = (w.get(k) for k in ('ThruHoleDiameter', 'CounterBoreDiameter', 'CounterBoreDepth'))
+    if (w.get('type') != 'HoleWzd' or w.get('Type') != 14 or w.get('EndCondition') != 1 or
+            kinds.get(w['feature']) != 'HoleWzd' or kinds.get(claim['name']) != 'CirPattern' or
+            w.get('ThreadDepth') or w.get('ThreadDiameter') or w.get('TapDrillDiameter') or
+            not all(type(v) in (int, float) and 0 < v < float('inf') for v in (d, D, depth))
+            or D <= d+EPS or type(count) is not int or count < 3 or len(ids) != 3*(count-1)
+            or not exact(claim.get('codes'), ids) or len(w['counterbore_patterns']) != 1):
+        return
+    seeds = [h for h in holes if h['feature'] == w['feature']]
+    if len(seeds) != 1 or seeds[0]['kind'] != 'counterbore' or seeds[0]['issues']:
+        return
+    seed = seeds[0]
+    step = seed['counterbore']
+    original = {seed['face'], step['face'], step['shoulder']}
+    if (not exact(w.get('codes'), original) or
+            original != {j for j, f in ff.items() if f['ft'] == w['feature']} or
+            abs(seed['diameter']-d) > EPS or abs(step['diameter']-D) > EPS or
+            abs(step['depth']-depth) > EPS):
+        return
+    shoulders = {i: [] for i in ids if _kind(ff[i]) == PLANE}
+    if len(shoulders) != count-1:
+        return
+    for i in ids:
+        if i in shoulders:
+            continue
+        ends = set(_ends(i, bores, ff)).intersection(shoulders)
+        if i not in tubes or len(ends) != 1:
+            return
+        shoulders[ends.pop()].append(i)
+    group = [seed]
+    for shoulder, walls in shoulders.items():
+        if len(walls) != 2:
+            return
+        main, large = sorted(walls, key=lambda j: tubes[j]['diameter'])
+        row = _counterbore(main, large, w, ff, tubes, bores)
+        if (not row or row['issues'] or row['counterbore']['shoulder'] != shoulder or
+                any(row[k] != seed[k] for k in ('entry_face', 'exit_face', 'wall')) or
+                dist(row['normal'], seed['normal']) > 1.e-6 or _process(row) != _process(seed)):
+            return
+        row['seed_face'] = seed['face']
+        group.append(row)
+    if not all(_step_bounds(h, ff, tubes) for h in group):
+        return
+    n = seed['normal']
+    centers = set()
+    for j, f in structures:
+        if (kinds.get(f['ft']) in ('Fillet', 'Chamfer') or abs(_dot(n, _axis(f))) < .999999 or
+                not _tube(f)['full']):
+            continue
+        p = f['props'][:3]
+        center = _shift(p, n, _dot(n, _delta(seed['entry'], p)))
+        radii = [dist(center, h['entry']) for h in group]
+        if (max(radii)-min(radii) <= EPS and 2*min(radii)*sin(pi/count) > D+EPS
+                and _angles(group[:], center, _basis(n))['even']):
+            centers.add(tuple(_point(center)))
+    if len(centers) == 1:
+        return group
+
+
 def _pattern(center, group, support):
     n = group[0]['normal']
     axes = _basis(n)
@@ -290,8 +400,9 @@ def _pattern(center, group, support):
         return
     parts = defaultdict(list)
     for h in group:
-        parts[_process(h)].append(h)
-    if not any(len(g)>=3 and g[0]['kind']=='thread' for g in parts.values()):
+        parts[_process(h), h.get('counterbore_pattern')].append(h)
+    if not any(len(g)>=3 and (g[0]['kind']=='thread' or g[0].get('counterbore_pattern'))
+               for g in parts.values()):
         return
     families = [dict(_summarize(items),**_angles(items,center,axes)) for items in parts.values()]
     return dict(center=_point(center),axes=axes,normal=n,count=len(group),families=families,
@@ -302,7 +413,8 @@ def _pattern(center, group, support):
 def _patterns(holes, structures):
     groups = defaultdict(list)
     for h in holes:
-        if h['entry'] is not None and h['kind'] in ('thread','plain','clearance'):
+        if h['entry'] is not None and (h['kind'] in ('thread','plain','clearance')
+                                       or h.get('counterbore_pattern')):
             groups[_station(h)].append(h)
     candidates = {}
     for group in groups.values():
@@ -819,7 +931,21 @@ def analyze_model(faces, wizards, bores, *, features=()):
     copies = _clones(holes,tubes,ff,owner,bores,kinds,tips)
     structures = [(j,f) for j,f in ff.items() if _kind(f)==CYL and j not in owner
                   and kinds.get(f['ft'])!='CirPattern']
+    stepped = _stepped_patterns(ff, kinds, wi)
+    copies = [h for h in copies if ff[h['face']]['ft'] not in stepped]
+    checked = {}
+    for name, (claims, ids) in stepped.items():
+        group = (_step_instances(*claims[0], ids, holes, ff, tubes, bores, kinds, structures)
+                 if len(claims) == 1 else None)
+        if group:
+            for h in group:
+                h['counterbore_pattern'] = name
+            copies.extend(group[1:])
+            checked[name] = {h['face'] for h in group}
     patterns = _verified_rings(_patterns(holes+copies,structures),copies,ff,tubes,kinds,review)
+    for name, (_, ids) in stepped.items():
+        if not any(name in checked and checked[name].issubset(p['members']) for p in patterns):
+            review.append(dict(pattern=name, faces=sorted(ids), issue='沉孔阵列的种子、孔肩或分度未能整组核实'))
     registered = {i for p in patterns for i in p['members']}
     holes.extend(h for h in copies if h['face'] in registered)
     for h in holes:

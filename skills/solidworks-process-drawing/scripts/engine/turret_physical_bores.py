@@ -384,6 +384,7 @@ def build_holes(scan):
                              bore_depth=src['bore_depth'],thread_depth=src['thread_depth'],
                              issues=sorted({q for h in rows for q in h['issues']})))
     review = [dict(face=j,issues=h['issues'])for j,h in holes.items()if h['issues']]
+    review.extend(item for item in base['review'] if 'pattern' in item)
     coverage = dict(faces=len(ff),cylinders=len(segments),internal_cylinders=len(inner),
                     roles=dict(Counter(s['role']for s in segments)),openings=len(holes),
                     located=sum(h['entry_face'] is not None and h['entry'] is not None for h in holes.values()),

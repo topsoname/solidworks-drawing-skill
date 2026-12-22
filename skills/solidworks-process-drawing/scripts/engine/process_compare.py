@@ -248,6 +248,13 @@ def opening_signature(wizards, holes):
         data = selected(w, parameters)
         if w.get('type') == 'HoleWzd' and w.get('Type') == 22:
             data.update(selected(w, ('Type', 'HoleDepth', 'point_angle_deg')))
+        if w.get('type') == 'HoleWzd' and w.get('Type') == 14:
+            data.update(selected(w, ('Type', 'ThruHoleDiameter', 'ThruHoleDepth',
+                                     'CounterBoreDiameter', 'CounterBoreDepth')))
+            patterns = w.get('counterbore_patterns', [])
+            require(isinstance(patterns, list) and all(isinstance(p, dict) for p in patterns),
+                    '沉孔阵列来源无效')
+            data['patterns'] = sorted(identity(selected(p, ('name', 'count'))) for p in patterns)
         return identity(data)
 
     records = []
@@ -256,6 +263,19 @@ def opening_signature(wizards, holes):
         require(isinstance(segments, list) and all(isinstance(s, dict) for s in segments),
                 '孔壁记录无效')
         data = selected(hole, facts)
+        step = data.get('counterbore')
+        if isinstance(step, dict) and 'face' in step:
+            # 先在本次读回中核实拓扑，跨次比较只用实际台阶和圆柱，不依赖重新编号的面。
+            walls = [s for s in segments if s.get('face') == step['face']]
+            require(len(walls) == 1 and walls[0].get('diameter') == step.get('diameter')
+                    and walls[0].get('length') == step.get('depth')
+                    and hole.get('mouth_face') == step['face']
+                    and hole.get('entry_face') == step.get('opening_face')
+                    and step.get('shoulder') not in (None, hole.get('face'), step['face'],
+                                                     hole.get('entry_face'), hole.get('exit_face')),
+                    '沉孔入口、孔肩或台阶与实测圆柱不一致')
+            data['counterbore'] = dict(selected(step, ('side', 'diameter', 'depth')),
+                                       source=walls[0].get('feature'))
         data['segments'] = sorted(identity(selected(s, ('diameter', 'endpoints', 'full', 'length')))
                                   for s in segments)
         records.append(identity(data))

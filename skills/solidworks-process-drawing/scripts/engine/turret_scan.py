@@ -184,8 +184,38 @@ class _Topology:
         return list(pair)
 
 
+def _counterbore_pattern(ft, name, lookup, call):
+    """只读单向等距特征阵列。种子选择在当前状态不可读时不回滚模型。"""
+    definition = _optional(ft, 'GetDefinition', call)
+    if definition is None:
+        return
+    def field(key):
+        return _optional(definition, key, call)
+    count = field('TotalInstances')
+    if (type(count) is not int or count < 3 or field('BodyPattern') is not False or
+            field('GetPatternFeatureCount') != 1 or field('EqualSpacing') is not True or
+            field('Direction2') is not False or field('VarySketch') is not False or
+            field('GetSkippedItemCount') != 0):
+        return
+    sources = field('PatternFeatureArray')
+    if not isinstance(sources, (tuple, list)) or len(sources) != 1:
+        return
+    source = sources[0]
+    if _optional(source, 'GetTypeName2', call) != 'HoleWzd':
+        return
+    seed = _optional(source, 'Name', call)
+    parents = _optional(ft, 'GetParents', call) or ()
+    if not seed or [seed] != [_optional(p, 'Name', call) for p in parents
+                              if _optional(p, 'GetTypeName2', call) in _HOLES]:
+        return
+    codes = [lookup.matchf(f) for f in _optional(ft, 'GetFaces', call) or ()]
+    if len(codes) != 3*(count-1) or len(set(codes)) != len(codes) or min(codes) < 0:
+        return
+    return seed, dict(name=name, count=count, codes=codes)
+
+
 def _wizards(part, lookup, call):
-    rows, features = [], []
+    rows, features, patterns = [], [], []
     ft = call(part.FirstFeature)
     while ft is not None:
         typ = call(ft.GetTypeName2)
@@ -213,7 +243,16 @@ def _wizards(part, lookup, call):
                     row['EndCondition']=row.pop('Type',None)
                     row['HoleDiameter']=row.get('Diameter')
                 rows.append(row)
+        elif typ == 'CirPattern' and any(row.get('Type') == 14 for row in rows):
+            item = _counterbore_pattern(ft, name, lookup, call)
+            if item:
+                patterns.append(item)
         ft = call(ft.GetNextFeature)
+    for seed, item in patterns:
+        matches = [row for row in rows if row['feature'] == seed]
+        if (len(matches) == 1 and matches[0].get('Type') == 14 and
+                all(sum(a == n for a, _ in features) == 1 for n in (seed, item['name']))):
+            matches[0].setdefault('counterbore_patterns', []).append(item)
     return rows, features
 
 

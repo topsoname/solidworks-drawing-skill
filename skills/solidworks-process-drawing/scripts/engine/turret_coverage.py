@@ -6,6 +6,8 @@ from pathlib import Path
 from statistics import median
 import json
 
+import turret_mount_holes as mount
+
 
 TOL = .003   # 模型扫描坐标保留 0.0001 mm，比较的是同一理论几何。
 
@@ -162,6 +164,28 @@ class _Model:
             if (f['j'] not in self.wizard_faces and f['code'][0] == 4002 and f['rev']
                     and self.features.get(f['ft']) == 'CirPattern'):
                 copies[f['ft']].append(f)
+        # 阶梯孔须整组核实，按实测孔肩把两个圆柱登记到同一入口。
+        stepped = mount._stepped_patterns(self.faces, self.features, self.wizards)
+        if stepped:
+            model = mount.analyze_model(self.faces, self.wizards, self.bores, features=self.features)
+            for name, (_, ids) in stepped.items():
+                copies.pop(name, None)
+                family = [h for h in model['holes'] if h.get('counterbore_pattern') == name]
+                original = [h for h in family if 'seed_face' not in h]
+                seeds = [s for s in self.holes if any(s['face'] == h['counterbore']['face']
+                                                      for h in original)]
+                if (len(original) != 1 or len(seeds) != 1 or len(family) < 3 or
+                        len(ids) != 3*(len(family)-1)):
+                    self.unresolved.append(dict(pattern=name, reason='unverified_counterbore_pattern',
+                                                faces=sorted(ids)))
+                    continue
+                seed = seeds[0]
+                for h in family:
+                    if 'seed_face' not in h:
+                        continue
+                    walls = [self.faces[i] for i in (h['face'], h['counterbore']['face'])]
+                    clone = self.add(seed['wizard'], walls, 'circular_pattern', seed['id'])
+                    clone['pattern'] = name
         seeds = list(self.holes)
         for name, rows in copies.items():
             # 只在轴向、入口面、底径、轴长和实际面积同时吻合时继承种子的向导参数。
@@ -186,6 +210,10 @@ class _Model:
                                                 candidates=[c['id'] for c in candidates]))
                     continue
                 seed = candidates[0]
+                if len(seed['cylinder_codes']) > 1:
+                    self.unresolved.append(dict(pattern=name, face=f['j'],
+                                                reason='compound_seed_requires_all_stages'))
+                    continue
                 clone = self.add(seed['wizard'], [f], 'circular_pattern', seed['id'])
                 clone['pattern'] = name
 
