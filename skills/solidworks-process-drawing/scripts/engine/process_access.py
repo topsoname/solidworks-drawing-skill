@@ -112,7 +112,10 @@ def undercut(spec):
 
 
 def access(spec):
-    require(isinstance(spec, dict), '需要刀具通过性参数')
+    require(isinstance(spec, dict), '需要刀具或测头通过性参数')
+    if spec.get('method') == 'groove_probe':
+        from process_groove_probe import groove_probe
+        return groove_probe(spec)
     if spec.get('method') == 'flange_exit':
         from process_flange_exit import flange_exit
         return flange_exit(spec)
