@@ -109,6 +109,24 @@ def zone(spec):
                 nominal=fmt(nominal), units='mm', scope='single_diameter', released=False)
 
 
+def _key_product_width(reference, nominal, code):
+    """Check the named product separately from the tolerance code supplied by the caller."""
+    result = dict(reference=identifier(reference), scope='ordinary_key_width_only',
+                  given_zone=code, nominal=fmt(nominal))
+    if not fullmatch(r'GB\s*/\s*T\s*1096\s*[-—–－]\s*2003(?:\s*表\s*1)?', reference):
+        return dict(result, check='unverified',
+                    reason='未核实该产品和版次的键宽，不能套用 GB/T 1096-2003')
+    # GB/T 1096-2003, table 1 including the continuation. No selection from shaft size.
+    widths = (2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22,
+              25, 28, 32, 36, 40, 45, 50, 56, 63, 70, 80, 90, 100)
+    if nominal not in widths:
+        return dict(result, check='conflict', reason='给定键宽不在 GB/T 1096-2003 表 1 的公称宽度系列')
+    if code != 'h8':
+        return dict(result, check='conflict', expected_zone='h8',
+                    reason=f'GB/T 1096-2003 表 1 的键宽为 h8，给定 {code}，需核对版次与原图')
+    return dict(result, check='matched', expected_zone='h8')
+
+
 def key_width(spec):
     """Widths between parallel faces. Both slots have internal size, even on a shaft."""
     names = ('key', 'shaft_slot', 'hub_slot')
@@ -121,10 +139,17 @@ def key_width(spec):
         if name not in spec:
             continue
         row = spec[name]
-        fields(row, ('table',), ('limits_mm', 'deviations_um'))
+        optional = ('limits_mm', 'deviations_um')
+        fields(row, ('table',), optional+('product_reference',) if name == 'key' else optional)
         role = 'shaft' if name == 'key' else 'hole'
         item = parts[name] = _check_linear_zone(row, role, nominal, size_name='宽度')
         item['size_type'] = 'external' if name == 'key' else 'internal'
+        if 'product_reference' in row:
+            product = _key_product_width(row['product_reference'], nominal, row['table']['zone'])
+            item['product'] = product
+            if product['check'] != 'matched':
+                why = [item['reason']] if item.get('reason') else []
+                item.update(feasible=False, status='hold', reason='，'.join(why+[product['reason']]))
         if item['feasible']:
             verified[name] = bounds(item['table']['expected_limits_mm'], True)
         else:

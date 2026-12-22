@@ -1484,7 +1484,8 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 ```json
 {
   "method":"key_width","nominal":12,
-  "key":{"table":{"reference":"GB/T 1800.2-2020 表 22","zone":"h9"}},
+  "key":{"product_reference":"GB/T 1096-2003 表 1",
+         "table":{"reference":"GB/T 1800.2-2020 表 22","zone":"h8"}},
   "shaft_slot":{"table":{"reference":"GB/T 1800.2-2020 表 9","zone":"N9"},
                 "limits_mm":[11.957,12]},
   "hub_slot":{"table":{"reference":"GB/T 1800.2-2020 表 7","zone":"JS9"},
@@ -1493,7 +1494,9 @@ process.cmd project after.json --front=+Y --up=+Z --bores
 ```
 
 - `nominal` 是共同的公称宽度，单位 mm。`key` 为键本体外尺寸。轴槽 `shaft_slot` 和轮毂槽 `hub_slot` 都是内尺寸。按已有资料给其中一项或多项，逐项给 `table`，可各自附 `limits_mm`、`deviations_um` 或两者。单查代号的状态为 `reference_only`，有原始尺寸时核对两端，保留原值。
-- 凡有键和相应槽且这两项均核表成功，`slot_minus_key` 分别给出槽宽减键宽的有符号差。例中轴槽为 −43～43 μm，轮毂槽为 −21.5～64.5 μm。两处都需核实。仅有代号时所得是查表推算范围。任一项版次、表号、尺寸段、代号或数值未核实，整体暂缓，只显示无冲突的配对结果。
+- 资料明确指定普通型平键产品标准时，保留原版次，在 `key.product_reference` 中填写。与线性尺寸的 `table.reference` 各自核实。现核对 [GB/T 1096—2003](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=AF989792A444C725A4F3FFB90F183772) 表 1 及续表的公称宽度和键宽代号 h8。[该版前言及表 1](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/451a970b2d5a145aadb239fdb8f1cc8c.pdf#page=2)说明了与前版的差异。旧图写 h9 即使与线性公差表相符，和这个产品版次并用仍须暂缓。不能把轴上槽宽当作键本体宽度。
+- `product.check` 只反映所列公称宽度与代号。未给产品标准时仅核线性尺寸，不能据此认定产品符合标准。给了其他产品或版次则单列未核实。导向型、半圆键及非标准规格另核，不能改用普通型键的要求。键高、长度、端部型式及轴和轮毂槽宽的选取均不在本项中。
+- 凡有键和相应槽且这两项均核表成功，`slot_minus_key` 分别给出槽宽减键宽的有符号差。例中轴槽为 −43～27 μm，轮毂槽为 −21.5～48.5 μm。两处都需核实。仅有代号时所得是查表推算范围。任一项版次、表号、尺寸段、代号或数值未核实，整体暂缓，只显示无冲突的配对结果。
 - 差值按全宽计算，单侧实际间隙还要看相对位置。同一根键的宽度在两处相同，两组极限差不能当作独立值再次相加减。此项不核键顶间隙、槽深、圆角、形位、实际装入状态及承载，不能据此判定配合可用。
 - 在原查表范围外，另核 [GB/T 1800.2—2020](https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno=8450464EA932756AE6C10593E68AA1AF) 表 3、6、7、9、10、22 中的 D10、H9、JS9、N9、P9、h9。仍限公称尺寸至 500 mm。按表 9 脚注 a，N9 只用于大于 1 mm，首段为 1 < 公称尺寸 ≤ 3 mm。此处查表范围不能替代平键、键槽标准的适用条件。单项直径与配合核对共用这些表值。
 

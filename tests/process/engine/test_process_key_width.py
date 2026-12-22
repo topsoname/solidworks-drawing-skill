@@ -33,6 +33,51 @@ class WidthTests(TestCase):
         self.assertEqual(r['slot_minus_key']['shaft_slot']['gap_um'], ['-43', '43'])
         self.assertEqual(r['slot_minus_key']['hub_slot']['gap_um'], ['-21.5', '64.5'])
 
+    def test_current_product_conflict_even_if_the_general_table_agrees(self):
+        for code, low, expected in [('h8', -27, 'review_only'), ('h9', -43, 'hold')]:
+            key = part(code, deviations_um=[low, 0], product_reference='GB/T 1096—2003 表 1')
+            data = dict(key=key, shaft_slot=part('N9'), hub_slot=part('JS9'))
+            original = deepcopy(data)
+            r = check(14, **data)
+            self.assertEqual(r['status'], expected)
+            self.assertEqual(data, original)
+            item = r['parts']['key']
+            self.assertEqual(item['table']['check'], 'matched')
+            self.assertEqual(item['product']['expected_zone'], 'h8')
+            if code == 'h9':
+                self.assertEqual(item['product']['given_zone'], 'h9')
+                self.assertEqual(item['product']['check'], 'conflict')
+                self.assertEqual(r['slot_minus_key'], {})
+            else:
+                self.assertEqual(r['slot_minus_key']['hub_slot']['gap_um'], ['-21.5', '48.5'])
+
+    def test_unknown_product_does_not_fall_back_to_ordinary_keys(self):
+        for name in ('GB/T 1096-1979', 'GB/T 1096', 'GB/T 1097-2003', 'GB/T 1096-2003 表 2'):
+            r = check(key=part('h8', product_reference=name), shaft_slot=part('N9'))
+            self.assertEqual(r['parts']['key']['product']['check'], 'unverified')
+            self.assertEqual(r['slot_minus_key'], {})
+            self.assertEqual(r['status'], 'hold')
+        with self.assertRaises(ValueError):
+            check(shaft_slot=part('N9', product_reference='GB/T 1096-2003'))
+        self.assertNotIn('product', check(key=part('h9'))['parts']['key'])
+
+    def test_nominal_width_is_a_discrete_series_not_a_continuous_band(self):
+        key = part('h8', product_reference='GB/T 1096-2003')
+        for d in [2, 4, 10, 22, 25, 45, 63, 100]:
+            self.assertEqual(check(d, key=key)['status'], 'review_only')
+        for d in [1, 7, 9, 22.1, 24, 55, 99, 110]:
+            r = check(d, key=key)
+            self.assertEqual(r['status'], 'hold')
+            self.assertIn('公称宽度', r['reason'])
+
+    def test_discrepancies_in_product_and_deviation_are_both_reported(self):
+        key = part('h9', deviations_um=[-27, 0], product_reference='GB/T 1096-2003')
+        r = check(14, key=key, shaft_slot=part('N9'))
+        self.assertEqual(r['status'], 'hold')
+        self.assertIn('h8', r['reason'])
+        self.assertIn('-43', r['reason'])
+        self.assertEqual(r['slot_minus_key'], {})
+
     def test_single_width_and_no_implicit_key(self):
         r = check(20, key=part('h9'))
         self.assertEqual(list(r['parts']), ['key'])

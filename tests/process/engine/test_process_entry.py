@@ -653,8 +653,9 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(blocked.returncode, 3)
                 self.assertFalse(json.loads(blocked.stdout)['within_height_budget'])
             elif result['method'] == 'key_width':
-                self.assertEqual(result['slot_minus_key']['shaft_slot']['gap_um'], ['-43', '43'])
-                self.assertEqual(result['slot_minus_key']['hub_slot']['gap_um'], ['-21.5', '64.5'])
+                self.assertEqual(result['parts']['key']['product']['check'], 'matched')
+                self.assertEqual(result['slot_minus_key']['shaft_slot']['gap_um'], ['-43', '27'])
+                self.assertEqual(result['slot_minus_key']['hub_slot']['gap_um'], ['-21.5', '48.5'])
                 self.assertFalse(result['released'])
                 data['hub_slot']['deviations_um'] = [-21, 21]
                 f.write_text(json.dumps(data), encoding='utf8')
