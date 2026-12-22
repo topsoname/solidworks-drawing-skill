@@ -113,6 +113,9 @@ def undercut(spec):
 
 def access(spec):
     require(isinstance(spec, dict), '需要刀具通过性参数')
+    if spec.get('method') == 'flange_exit':
+        from process_flange_exit import flange_exit
+        return flange_exit(spec)
     if spec.get('method') == 'drill_web':
         return drill_web(spec)
     return undercut(spec)
