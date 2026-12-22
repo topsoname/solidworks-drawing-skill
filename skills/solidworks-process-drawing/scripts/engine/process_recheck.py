@@ -14,8 +14,19 @@ def _window(name, coeffs, limits, target):
     return inverse(coeffs[name], spread(others, limits), target)
 
 
+def _finding(actual, target):
+    if target[0] <= actual[0] and actual[1] <= target[1]:
+        return 'within_target'
+    if actual[1] < target[0] or actual[0] > target[1]:
+        return 'outside_target'
+    return 'remeasure'
+
+
 def recheck(data):
     """All intervals are closed. Never widen a batch tolerance from one set of readings."""
+    if isinstance(data, dict) and data.get('method') == 'hole_spacing':
+        from process_hole_spacing import spacing
+        return spacing(data, _finding)
     fields(data, ('terms', 'ranges', 'target', 'indirect', 'readings'))
     coeffs, design = links(data)
     probe = identifier(data['indirect'])
@@ -33,12 +44,7 @@ def recheck(data):
                  if k != probe and not design[k][0] <= a <= b <= design[k][1]]
     current = {**design, **readings}
     actual = spread(coeffs, current)
-    if target[0] <= actual[0] and actual[1] <= target[1]:
-        finding = 'within_target'
-    elif actual[1] < target[0] or actual[0] > target[1]:
-        finding = 'outside_target'
-    else:
-        finding = 'remeasure'
+    finding = _finding(actual, target)
     checks = {}
     if finding == 'remeasure':
         for key, (low, high) in current.items():
