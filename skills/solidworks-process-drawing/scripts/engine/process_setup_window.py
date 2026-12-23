@@ -34,7 +34,8 @@ def _permitted(span, k, low, high, limits):
     return (left, right) if left <= right else None
 
 
-def _read_check(spec, name, ranges):
+def linear_check(spec, name, ranges):
+    """Return merged signed terms and the affine closure for one setting."""
     fields(spec, ('terms',), ('minimum', 'maximum'))
     low = number(spec['minimum']) if 'minimum' in spec else None
     high = number(spec['maximum']) if 'maximum' in spec else None
@@ -69,7 +70,7 @@ def setup_window(data):
     rows, specs, windows, used = {}, {}, {}, set()
     for key, spec in checks.items():
         identifier(key)
-        terms, values = _read_check(spec, name, ranges)
+        terms, values = linear_check(spec, name, ranges)
         used.update(terms)
         span, k, low, high = values
         specs[key] = values

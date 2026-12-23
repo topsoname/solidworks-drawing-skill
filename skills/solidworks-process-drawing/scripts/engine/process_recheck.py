@@ -24,6 +24,9 @@ def _finding(actual, target):
 
 def recheck(data):
     """All intervals are closed. Never widen a batch tolerance from one set of readings."""
+    if isinstance(data, dict) and data.get('method') == 'observed_setting':
+        from process_observed_setting import observed_setting
+        return observed_setting(data)
     if isinstance(data, dict) and data.get('method') == 'pin_land':
         from process_pin_land import pin_land
         return pin_land(data)
