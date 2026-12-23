@@ -135,11 +135,16 @@ def inverse(k, other, target):
 
 def chain(data, *, evaluate=spread):
     """Evaluate the closing link or solve one component to guarantee the whole target."""
-    fields(data, ('terms',), ('ranges', 'target', 'solve', 'increment', 'statistics', 'reported'))
+    fields(data, ('terms',), ('ranges', 'target', 'solve', 'increment', 'statistics', 'reported', 'definitions'))
     require('ranges' in data or 'statistics' in data, '缺少组成环上下限或独立的统计输入')
     coefficients, ranges = links({'ranges': {}, **data})
     unknown = identifier(data['solve']) if 'solve' in data else None
-    result = dict(coefficients={n: fmt(v) for n, v in coefficients.items()})
+    result = {}
+    if 'definitions' in data:
+        from process_chain_expand import expand
+        require(evaluate is spread, '已约束的关联尺寸须在原模型内处理')
+        coefficients, result['expansion'] = expand(coefficients, data['definitions'], ranges, unknown)
+    result['coefficients'] = {n: fmt(v) for n, v in coefficients.items()}
     if 'statistics' in data:
         from process_statistics import estimate
         require(unknown is None, '统计区间不能用于保证极限的反算')
