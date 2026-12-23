@@ -112,4 +112,6 @@
 
 [薄壁支架](https://www.sfsa.org/tutorials/proj_frame/proj_frame.pdf#page=18)的一个缺口铸后粗铣，另一个在铸造时形成。[踏板铸件](https://www.sfsa.org/tutorials/brakepedal/Corvette_Brake_Pedal.pdf#page=22)的两孔最终都铰，一处已有铸孔，另一处先钻。[驱动轮](https://www.sfsa.org/tutorials/drive_wheel/Drive%20Wheel.pdf#page=21)的中心砂芯影响后续方案选择，第 28 页还列出轮缘装夹台。来料与本序的差异要追查到具体位置。确认后续还要用的装夹台和接触面，不根据成品外形猜测何时加工或去除。以上为特定案例，材料、工序先后和数值不跨件套用。
 
+[OFPPT 支架工序卡第 1 至 7 页](https://www.fichier-pdf.fr/2018/03/06/examen-de-fin-de-formation-tsmfm-2012-v1-synthese-corrige/examen-de-fin-de-formation-tsmfm-2012-v1-synthese-corrige.pdf#page=5)先镗孔再以主孔定位加工槽。看装夹点、刀具、着重线及尺寸起点，不能仅凭设备缩写推断次序。通孔从题干预孔起算，若表中每行按一刀径向切深解释，所得孔径小于图定基本尺寸。后续沉孔的分刀合计与计划两层半径差吻合，仍不能据此消除上一步的矛盾。须回查刀次、切深口径及来料记录。本例不提供生产用量。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

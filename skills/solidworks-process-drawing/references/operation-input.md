@@ -1244,6 +1244,39 @@ process.cmd views route.json P stock.json finish.json finish.SLDPRT --same-frame
 - 可用 `pass_limits_mm` 核对本组每刀的实际单边切除范围，`after_limits_mm` 核对本组完成后的允许直径。与实测范围的区别须先核实。全程保留计算结果，不按允许值截断。即使末径合适，任何一刀不能保证有正去量都须复核。`unresolved` 给出异常组号，末径可能过切或留料过多分别列在 `issues`。
 - 仅适用于给定轴段全长、全周的理想圆柱。这里只核分刀记录和工步直径的几何关系，不证明实际走刀、装夹、机床能力、转速和进退刀路径合适，也不会据此修改工艺卡或粗加图。
 
+### 通孔与沉孔连续分刀
+
+当同一装夹内先后镗削通孔、加工入口沉孔，用 `recheck` 的 `bore_passes` 检查各道径向进刀。需有同侧、同一孔和各层完整加工范围的依据。路线照原工序列出，在 `schedule` 中逐步抄入另一份分刀记录。
+
+```json
+{
+  "method":"bore_passes","basis":"示例 B 通孔及沉孔分刀记录","operation":"B","feature":"H",
+  "route":{
+    "units":"mm","planes":{"F":"+Z","R":"-Z"},
+    "stock":{"F":{"kind":"plane"},"R":{"kind":"plane","from":"F","size":[25,25]},
+             "H":{"kind":"hole","entry":"F","end":"through","diameter":[20,20]}},
+    "operations":[{
+      "id":"B","locate":["R"],"clamp":["F"],"inspect_from":["F"],
+      "steps":[
+        {"method":"bore","feature":"H","entry":"F","diameter":[26,26],"max_offset":0},
+        {"method":"counterbore","feature":"H","entry":"F","diameter":[34,34],"depth":[6,6]}
+      ]
+    }]
+  },
+  "schedule":[
+    {"step":1,"groups":[{"count":2,"radial_mm":[1.4,1.4]},{"count":1,"radial_mm":[0.2,0.2]}]},
+    {"step":2,"max_offset_mm":0,"groups":[{"count":1,"radial_mm":[3.5,3.5]},
+                                           {"count":1,"radial_mm":[0.5,0.5]}]}
+  ]
+}
+```
+
+- 本例先把直径 20 的通孔镗到 26，再把入口深 6 的区段扩到直径 34。若第一组实为一刀，计算的两层直径分别只有 23.2 和 31.2。第二步若改为直接镗到 34，通孔未切足的记录仍然有效。
+- 采用通用平面和孔的路线。基孔可以来自本序来料或本序先钻的直通孔。工步号 `step` 从 1 起算，保留同工序其他孔和先钻孔所占的序号。按顺序列全该孔的 `bore` 和 `counterbore`，可只列其中一种。已形成的沉孔不得作为新通孔套算。
+- 每步 `groups` 与上节含义相同，各步刀序和组号独立。镗通孔从该工步取 `max_offset`，沉孔另给与当前基孔的最大轴线径向偏移 `max_offset_mm`。零偏移也须明示。每步偏移只计入首刀。首刀不能保证正切除量时，余下结果仅作条件复算。
+- `pilot_mm` 为镗后通孔直径，`counterbore_mm` 为入口层直径。顶层 `unresolved` 列有疑点的工步号，各步同名字段列分刀组号。读到 `pending_upstream` 要先复核前道。工步目标不截断分刀结果。若按绝对直径加工，去量仍取决于前道孔径。
+- 只核对工艺卡内各径向切除记录和计划直径。已给的深度来自路线，本项不检验实际切入长度。需另查沉孔轴线及公差、台肩、刀具可达性和夹具。跨装夹、反向同轴孔、断续切削、锥孔、盲孔及带槽孔应分开复核。卡中刀次、省略工步或切深口径不清时保留疑点，不能自行补刀。
+
 ### 本序轴向尺寸与参考尺寸
 
 用 `process.cmd recheck FILE.json` 核对直肩轴或轴套。按指定工序的图面意图独立摘录端面与轴肩之间的轴向尺寸。方向按工艺规定的起算面到目标面填写，不按图上左右或箭头朝向填写。以下限值只演示核对方法。

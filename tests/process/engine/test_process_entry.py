@@ -310,7 +310,7 @@ class EntryPointTests(unittest.TestCase):
                 name = 'parting'
             if data.get('method') in ('undercut', 'drill_web', 'flange_exit', 'radial_blind', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit'):
                 name = 'access'
-            if 'indirect' in data or data.get('method') in ('hole_spacing', 'cylinder', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'tolerance_center', 'pin_land', 'observed_setting', 'taper_transition', 'pitch_coordinates', 'stage_features'):
+            if 'indirect' in data or data.get('method') in ('hole_spacing', 'cylinder', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'bore_passes', 'screw_seat', 'tolerance_center', 'pin_land', 'observed_setting', 'taper_transition', 'pitch_coordinates', 'stage_features'):
                 name = 'recheck'
             covered.append(data.get('method', name))
             f = self.work/'工序 01.json'
@@ -884,6 +884,17 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(report['issues'], ['overcut'])
                 self.assertEqual(report['unresolved'], [2])
                 self.assertEqual(report['after_mm'], ['24.6', '24.6'])
+            elif name == 'recheck' and data.get('method') == 'bore_passes':
+                self.assertEqual(result['pilot_mm'], ['26', '26'])
+                self.assertEqual(result['counterbore_mm'], ['34', '34'])
+                data['schedule'][0]['groups'][0]['count'] = 1
+                f.write_text(json.dumps(data), encoding='utf8')
+                held = self.run_cli(name, str(f))
+                self.assertEqual(held.returncode, 3, held.stderr)
+                report = json.loads(held.stdout)
+                self.assertEqual(report['unresolved'], [1, 2])
+                self.assertEqual(report['pilot_mm'], ['23.2', '23.2'])
+                self.assertEqual(report['counterbore_mm'], ['31.2', '31.2'])
             elif name == 'recheck' and data.get('method') == 'bar_dimensions':
                 self.assertEqual(result['missing'], [])
                 self.assertEqual(result['items'][2]['derived_mm'], ['18.92', '19.08'])
@@ -1150,7 +1161,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*24 + ['review']*17 + ['chain']*3 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'step_repair', 'shims', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'tolerance_center', 'pin_land', 'observed_setting', 'taper_transition', 'pitch_coordinates', 'stage_features', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*24 + ['review']*17 + ['chain']*3 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'step_repair', 'shims', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'bore_passes', 'screw_seat', 'tolerance_center', 'pin_land', 'observed_setting', 'taper_transition', 'pitch_coordinates', 'stage_features', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):

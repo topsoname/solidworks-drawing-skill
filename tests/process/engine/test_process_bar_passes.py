@@ -160,3 +160,159 @@ class BarPassTests(TestCase):
                                ('step', 3), ('feature', 'body'), ('operation', 'F')):
             with self.assertRaises(ValueError):
                 recheck(dict(check(cut(1, 3)), **{field: invalid}))
+
+
+def bores():
+    route = dict(
+        units='mm', planes={'F': '+Z', 'R': '-Z'},
+        stock={'F': dict(kind='plane'), 'R': {'kind': 'plane', 'from': 'F', 'size': [30, 30]},
+               'h': dict(kind='hole', entry='F', end='through', diameter=[24, 24])},
+        operations=[dict(id='B', locate=['R'], clamp=['F'], inspect_from=['R'], steps=[
+            dict(method='bore', feature='h', entry='F', diameter=[30, 30], max_offset=0),
+            dict(method='counterbore', feature='h', entry='F', diameter=[40, 40], depth=[8, 8])])])
+    return dict(method='bore_passes', basis='setup B', operation='B', feature='h', route=route,
+                schedule=[dict(step=1, groups=[cut(1, 2), cut(1, .7), cut(1, .3)]),
+                          dict(step=2, max_offset_mm=0, groups=[cut(1, 4), cut(1, 1)])])
+
+
+class BorePassTests(TestCase):
+    def test_two_layers_from_the_same_hole(self):
+        data = bores()
+        original = deepcopy(data)
+        report = recheck(data)
+        self.assertEqual(report['status'], 'review_only')
+        self.assertEqual(report['pilot_mm'], ['30', '30'])
+        self.assertEqual(report['counterbore_mm'], ['40', '40'])
+        self.assertEqual(report['steps'][1]['before_mm'], ['30', '30'])
+        self.assertEqual(report['steps'][1]['depth_mm'], ['8', '8'])
+        self.assertEqual(report, recheck(data))
+        self.assertEqual(original, data)
+        self.assertFalse(any(report[k] for k in ('released', 'applied', 'approved')))
+
+    def test_missing_stock_removal_propagates(self):
+        data = bores()
+        data['schedule'][0]['groups'][0] = cut(1, 1)
+        report = recheck(data)
+        self.assertEqual(report['status'], 'hold')
+        self.assertEqual(report['unresolved'], [1, 2])
+        self.assertEqual(report['pilot_mm'], ['28', '28'])
+        self.assertEqual(report['counterbore_mm'], ['38', '38'])
+        self.assertEqual(report['steps'][1]['before_mm'], ['28', '28'])
+        self.assertEqual(report['steps'][1]['pending_upstream'], [1])
+        for step in report['steps']:
+            self.assertEqual(step['issues'], ['excess_stock'])
+
+    def test_absolute_reset_cannot_repair_a_small_pilot(self):
+        data = bores()
+        data['schedule'][0]['groups'][0] = cut(1, 1)
+        data['schedule'][1]['groups'] = [dict(count=1, to_diameter_mm=[40, 40])]
+        report = recheck(data)
+        self.assertEqual(report['status'], 'hold')
+        self.assertEqual(report['unresolved'], [1])
+        self.assertEqual(report['counterbore_mm'], ['40', '40'])
+        step = report['steps'][1]
+        self.assertEqual(step['pending_upstream'], [1])
+        self.assertEqual(step['radial_removed_mm'], ['6', '6'])
+
+    def test_interleaving_other_holes_keeps_original_numbers(self):
+        data = bores()
+        operation = data['route']['operations'][0]
+        operation['steps'].insert(1, dict(method='drill', feature='k', entry='F',
+                                          diameter=[7, 7], end='through'))
+        with self.assertRaises(ValueError):
+            recheck(data)
+        data['schedule'][1]['step'] = 3
+        report = recheck(data)
+        self.assertEqual([r['step'] for r in report['steps']], [1, 3])
+        self.assertEqual(report['status'], 'review_only')
+
+    def test_drilled_input_and_per_step_axis_error(self):
+        data = bores()
+        route = data['route']
+        hole = route['stock'].pop('h')
+        del hole['kind']
+        steps = route['operations'][0]['steps']
+        steps.insert(0, dict(hole, method='drill', feature='h'))
+        steps[1]['max_offset'] = .3
+        first, last = data['schedule']
+        first['step'], last['step'] = 2, 3
+        last['max_offset_mm'] = .6
+        report = recheck(data)
+        self.assertEqual(report['status'], 'review_only')
+        a, b = report['steps']
+        self.assertEqual(a['groups'][0]['first_radial_mm'], ['1.7', '2.3'])
+        self.assertEqual(b['groups'][0]['first_radial_mm'], ['3.4', '4.6'])
+        self.assertEqual(b['groups'][1]['first_radial_mm'], ['1', '1'])
+        last['max_offset_mm'] = 4
+        report = recheck(data)
+        self.assertEqual(report['unresolved'], [3])
+        self.assertEqual(report['steps'][1]['groups'][0]['issues'], ['no_positive_cut'])
+
+    def test_previous_operation_supplies_actual_input(self):
+        data = bores()
+        operation = data['route']['operations'][0]
+        data['route']['operations'].insert(0, dict(operation, id='A', steps=[
+            dict(operation['steps'][0], diameter=[25.95, 26.05])]))
+        operation['steps'][0]['diameter'] = [29.95, 30.05]
+        operation['steps'][1]['diameter'] = [39.95, 40.05]
+        data['schedule'][0]['groups'][0] = cut(1, 1)
+        report = recheck(data)
+        self.assertEqual(report['status'], 'review_only')
+        self.assertEqual(report['counterbore_mm'], ['39.95', '40.05'])
+        self.assertEqual(report['steps'][1]['radial_removed_mm'], ['5', '5'])
+
+    def test_standalone_counterbore_and_back_height(self):
+        data = bores()
+        steps = data['route']['operations'][0]['steps']
+        steps.pop(0)
+        steps[0].update({'from': 'R', 'back_height': [22, 22]})
+        data['schedule'] = [dict(step=1, max_offset_mm=0, groups=[cut(2, 4)])]
+        report = recheck(data)
+        self.assertEqual(report['status'], 'review_only')
+        self.assertEqual(report['pilot_mm'], ['24', '24'])
+        self.assertEqual(report['steps'][0]['depth_mm'], ['8', '8'])
+
+    def test_multiple_bores_then_no_counterbore(self):
+        data = bores()
+        steps = data['route']['operations'][0]['steps']
+        steps[1] = dict(steps[0], diameter=[40, 40])
+        del data['schedule'][1]['max_offset_mm']
+        report = recheck(data)
+        self.assertNotIn('counterbore_mm', report)
+        self.assertEqual(report['pilot_mm'], ['40', '40'])
+
+    def test_schedule_order_is_not_guessed(self):
+        for bad in (None, [], [{}], bores()['schedule'][::-1]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                recheck(dict(bores(), schedule=bad))
+        for idx, field, value in ((0, 'step', True), (1, 'step', 3), (1, 'groups', []),
+                                  (0, 'max_offset_mm', .1), (1, 'max_offset_mm', -1)):
+            data = bores()
+            data['schedule'][idx][field] = value
+            with self.assertRaises(ValueError):
+                recheck(data)
+        data = bores()
+        del data['schedule'][1]['max_offset_mm']
+        with self.assertRaises(ValueError):
+            recheck(data)
+
+    def test_route_must_be_identified_and_valid(self):
+        for key, value in (('basis', ''), ('operation', 'A'), ('feature', 'f'),
+                           ('route', bar()), ('feature', 'F')):
+            with self.assertRaises(ValueError):
+                recheck(dict(bores(), **{key: value}))
+        data = bores()
+        data['route']['operations'][0]['steps'][1]['entry'] = 'R'
+        report = recheck(data)
+        self.assertEqual((report['status'], report['failed']), ('hold', 'B'))
+        self.assertNotIn('steps', report)
+
+    def test_reject_blind_or_reamed_bore(self):
+        data = bores()
+        data['route']['stock']['h'].update(end='blind', depth=[20, 20])
+        with self.assertRaises(ValueError):
+            recheck(data)
+        data = bores()
+        data['route']['operations'][0]['steps'][0]['method'] = 'ream'
+        with self.assertRaises(ValueError):
+            recheck(data)

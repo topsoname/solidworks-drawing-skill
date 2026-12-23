@@ -1,4 +1,4 @@
-"""Compare a separately recorded pass schedule with one reviewed turning or boring step."""
+"""Cross-check recorded radial passes against turning, boring and counterboring steps."""
 from process_chain import (bounds, fields, fmt, identifier, interval_add, interval_sub, number,
                            pair, require)
 from process_radial_chart import radial_stock
@@ -79,9 +79,14 @@ def bar_passes(data):
     require(change['feature'] == feature, '分刀记录与工步要素不符')
     require(change['method'] in ('turn', 'turn_step', 'bore'), '仅核对车外圆、车阶梯或镗已有通孔')
     inside = change['method'] == 'bore'
-    start = current = bounds(change['input_diameter'], True)
+    start = bounds(change['input_diameter'], True)
     target = bounds(change['result']['diameter'], True)
     offset = number(change['max_offset'])
+    return _passes(result, groups, start, target, offset, inside)[0]
+
+
+def _passes(result, groups, start, target, offset, inside):
+    current = start
     cuts, issues, ordinal = [], [], 1
     total = (number(0), number(0))
     for index, group in enumerate(groups, 1):
@@ -111,4 +116,71 @@ def bar_passes(data):
     return dict(result, surface='inner' if inside else 'outer', before_mm=pair(start),
                 max_offset_mm=fmt(offset), target_mm=pair(target), after_mm=pair(current),
                 radial_removed_mm=pair(removed), pass_count=ordinal-1, groups=cuts,
-                unresolved=unresolved, issues=issues)
+                unresolved=unresolved, issues=issues), current
+
+
+def _through_hole(row, name):
+    """Use the incoming hole or an explicitly drilled through hole in this setup."""
+    relevant = [(i, c) for i, c in enumerate(row['changes'], 1) if c['feature'] == name]
+    hole = row['incoming'].get(name)
+    if relevant and relevant[0][1]['method'] == 'drill':
+        hole = relevant.pop(0)[1]['result']
+    require(hole and hole.get('kind') == 'hole' and hole.get('end') == 'through'
+            and not {'thread', 'counterbore', 'coating', 'intersects'}.intersection(hole),
+            '需先有单层直通孔')
+    require(not any(obj.get('bore') == name for obj in row['outgoing'].values()),
+            '有键槽的基孔需另核断续切削')
+    require(relevant and all(c['method'] in ('bore', 'counterbore') for _, c in relevant),
+            '仅支持同一工序内镗通孔及其入口沉孔')
+    return bounds(hole['diameter'], True), relevant
+
+
+def bore_passes(data):
+    fields(data, ('method', 'basis', 'operation', 'feature', 'route', 'schedule'))
+    require(data['method'] == 'bore_passes', '镗孔分刀核对方式不符')
+    operation, feature = identifier(data['operation']), identifier(data['feature'])
+    result = dict(method='bore_passes', scope='one_setup_through_hole', units='mm',
+                  basis=identifier(data['basis']), operation=operation, feature=feature,
+                  status='hold', released=False, applied=False, approved=False)
+    report = review(data['route'])
+    if report['status'] != 'review_only':
+        return dict(result, reason=report['reason'], failed=report.get('failed'))
+    rows = {r['id']: r for r in report['operations']}
+    require(operation in rows, '未找到指定的工序')
+    row = rows[operation]
+    require('profile' not in row and 'incoming' in row, '需用平面和孔定义本序')
+    current, relevant = _through_hole(row, feature)
+    schedule = data['schedule']
+    require(isinstance(schedule, list) and len(schedule) == len(relevant),
+            '须逐步给出本序该孔的完整镗孔和沉孔分刀记录')
+    steps, unresolved = [], []
+    pilot = current
+    for item, (step, change) in zip(schedule, relevant):
+        counter = change['method'] == 'counterbore'
+        keys = ('step', 'groups')
+        fields(item, (*keys, 'max_offset_mm') if counter else keys)
+        require(type(item['step']) is int and item['step'] == step,
+                f'需按原卡顺序核对工步 {step}')
+        groups = item['groups']
+        require(isinstance(groups, list) and groups, '须按顺序提供分刀记录')
+        offset = number(item['max_offset_mm'] if counter else change['max_offset'])
+        require(offset >= 0, '最大径向偏移应非负')
+        body = change['result']
+        layer = body['counterbore'] if counter else body
+        target = bounds(layer['diameter'], True)
+        meta = dict(step=step, method=change['method'], status='hold',
+                    pending_upstream=unresolved[:])
+        # Keep exact computed limits even when the previous step missed its
+        # target. Never substitute the planned diameter or clip to tolerance.
+        info, current = _passes(meta, groups, current, target, offset, True)
+        if counter:
+            info['depth_mm'] = layer['depth']
+            result['counterbore_mm'] = pair(current)
+        else:
+            pilot = current
+        if info['status'] != 'review_only':
+            unresolved.append(step)
+        steps.append(info)
+    if not unresolved:
+        result['status'] = 'review_only'
+    return dict(result, pilot_mm=pair(pilot), steps=steps, unresolved=unresolved)

@@ -45,6 +45,9 @@ def recheck(data):
     if isinstance(data, dict) and data.get('method') == 'screw_seat':
         from process_screw_seat import screw_seat
         return screw_seat(data)
+    if isinstance(data, dict) and data.get('method') == 'bore_passes':
+        from process_bar_passes import bore_passes
+        return bore_passes(data)
     if isinstance(data, dict) and data.get('method') == 'bar_passes':
         from process_bar_passes import bar_passes
         return bar_passes(data)
