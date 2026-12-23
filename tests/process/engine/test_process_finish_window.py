@@ -146,3 +146,112 @@ class FinishWindowTest(unittest.TestCase):
             plan['sections'][1][key] = value
             with self.subTest(key=key), self.assertRaises(ValueError):
                 allowance(plan)
+
+
+def segmented(**changes):
+    profile = dict(basis='同条件各段直径差记录', diameter_delta_mm={'R': [-.001, 0], 'L': [0, .002]})
+    plan = sample(diameter_error_profile=profile)
+    del plan['diameter_error_mm']
+    plan.update(changes)
+    return plan
+
+
+class FinishProfileTest(unittest.TestCase):
+    def test_common_setting_preserves_section_bounds(self):
+        plan = segmented(chosen_diameter_mm=14.012)
+        before = deepcopy(plan)
+        row = allowance(plan)
+        self.assertEqual(plan, before)
+        self.assertTrue(row['chosen_fits'])
+        self.assertEqual(row['status'], 'review_only')
+        for key in ('approved', 'applied', 'released'):
+            self.assertFalse(row[key])
+        self.assertEqual(row['settings_mm'], ['14.006', '14.012'])
+        self.assertEqual(row['diameter_error_mm'], ['-0.001', '0.002'])
+        self.assertEqual(row['actual_diameter_mm'], ['14.005', '14.014'])
+        self.assertEqual(row['chosen_actual_mm'], ['14.011', '14.014'])
+        self.assertEqual(row['lower_governing'][0]['name'], 'L')
+        self.assertEqual(row['upper_governing'], [dict(source='section', name=n) for n in 'LR'])
+        left, right = row['sections']
+        self.assertEqual(left['chosen_actual_mm'], ['14.012', '14.014'])
+        self.assertEqual(right['chosen_actual_mm'], ['14.011', '14.012'])
+        self.assertEqual(left['stock_mm'], ['0.01', '0.02'])
+        self.assertEqual(right['chosen_stock_mm'], ['0.01', '0.0165'])
+        ref = row['uniform_envelope']
+        self.assertEqual(ref['settings_mm'], ['14.008', '14.01'])
+        self.assertFalse(ref['chosen_fits'])
+        self.assertEqual(ref['status'], 'hold')
+        self.assertFalse(row['independent_fits'])
+
+    def test_signed_radius_and_diameter_are_not_interchangeable(self):
+        plan = segmented()
+        table = plan['diameter_error_profile']
+        expected = allowance(plan)
+        del table['diameter_delta_mm']
+        table['radius_delta_mm'] = {'L': [0, .001], 'R': [-.0005, 0]}
+        expected['input_quantity'] = 'radius_delta_mm'
+        self.assertEqual(allowance(plan), expected)
+        table['radius_delta_mm']['L'][1] = .002
+        self.assertEqual(allowance(plan)['settings_mm'], ['14.006', '14.01'])
+
+    def test_inner_cut_keeps_actual_minus_setting_sign(self):
+        plan = segmented(surface='inner', final_diameter_mm=[14.02, 14.04],
+                         chosen_diameter_mm=14.028)
+        plan['sections'][0]['radius_bounds_mm'] = [6.999, 7.003]
+        plan['sections'][1]['radius_bounds_mm'] = [6.998, 7.002]
+        row = allowance(plan)
+        self.assertTrue(row['chosen_fits'])
+        self.assertEqual(row['settings_mm'], ['14.028', '14.034'])
+        self.assertEqual(row['sections'][0]['chosen_stock_mm'], ['0.01', '0.017'])
+        self.assertEqual(row['sections'][1]['chosen_stock_mm'], ['0.0105', '0.017'])
+
+    def test_identical_envelopes_match_uniform_solution(self):
+        row = allowance(segmented(diameter_error_profile=dict(
+            basis='共同极限', diameter_delta_mm={k: [-.001, .002] for k in 'LR'})))
+        normal = allowance(sample())
+        for key in ('settings_mm', 'actual_diameter_mm', 'lower_governing', 'upper_governing',
+                    'status', 'issues', 'setting_interval_mm', 'feasible'):
+            self.assertEqual(row[key], normal[key])
+            self.assertEqual(row['uniform_envelope'][key], normal[key])
+        for i in range(2):
+            self.assertEqual(row['sections'][i]['stock_mm'], normal['sections'][i]['stock_mm'])
+
+    def test_final_size_governs_each_local_diameter(self):
+        row = allowance(segmented(final_diameter_mm=[14.007, 14.01]))
+        self.assertEqual(row['settings_mm'], ['14.008']*2)
+        self.assertEqual(row['lower_governing'], [dict(source='final')])
+        self.assertEqual(row['upper_governing'], [dict(source='final')])
+        row = allowance(segmented(final_diameter_mm=[14.007, '14.009999999999999999']))
+        self.assertFalse(row['feasible'])
+        self.assertEqual(row['issues'], [dict(kind='no_common_setting',
+                                              shortfall_mm='0.000000000000000001')])
+
+    def test_off_grid_and_incompatible_selection_remain_on_hold(self):
+        row = allowance(segmented(chosen_diameter_mm=14.005))
+        self.assertFalse(row['chosen_fits'])
+        self.assertEqual(row['status'], 'hold')
+        self.assertEqual([x['kind'] for x in row['issues']], ['off_grid', 'chosen_outside'])
+        self.assertEqual(row['sections'][0]['chosen_stock_mm'][1], '0.0205')
+        row = allowance(segmented(diameter_step_mm=.1))
+        self.assertFalse(row['feasible'])
+        self.assertEqual(row['issues'][0]['kind'], 'grid_miss')
+
+    def test_missing_or_conflicting_error_evidence(self):
+        plan = segmented()
+        ref = plan.pop('diameter_error_profile')
+        for bad in (plan, segmented(diameter_error_mm=[0, 0]),
+                    segmented(diameter_error_profile=dict(ref, basis='')),
+                    segmented(diameter_error_profile=dict(ref, radius_delta_mm={})),
+                    segmented(diameter_error_profile=dict(basis='x')),
+                    segmented(diameter_error_profile=None)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                allowance(bad)
+
+    def test_matching_sections_and_continuity(self):
+        for values in (None, {}, {'R': [0, 0]}, {'A': [0, 0], 'L': [0, 0]},
+                       {'L': [0, 0], 'R': [0, 0], 'extra': [0, 0]},
+                       {'L': [0, 0], 'R': [.001, .002]},
+                       {'L': [-.002, -.001], 'R': [-.003, -.0021]},
+                       {'L': [0, 0], 'R': [True, 1]}, {'L': [0, 0], 'R': [1, 0]}):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                allowance(segmented(diameter_error_profile=dict(basis='A', diameter_delta_mm=values)))
