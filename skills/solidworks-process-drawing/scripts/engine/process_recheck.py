@@ -24,6 +24,9 @@ def _finding(actual, target):
 
 def recheck(data):
     """All intervals are closed. Never widen a batch tolerance from one set of readings."""
+    if isinstance(data, dict) and data.get('method') == 'pitch_coordinates':
+        from process_pitch_coordinates import pitch_coordinates
+        return pitch_coordinates(data)
     if isinstance(data, dict) and data.get('method') == 'taper_transition':
         from process_taper_transition import taper_transition
         return taper_transition(data)
