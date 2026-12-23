@@ -98,4 +98,6 @@
 
 [机械制造工艺学，装配7-13](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=244234457&knowledgeId=868238432&enc=&mooc2=1)与[导轨示意图](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=244234457&knowledgeId=868238609&enc=&mooc2=1)提示压板的两面高差能跨过零，修磨的影响要从封闭环逐面求出。题干的等级与原解所用公差宽度不一致。[GB/T 1800.1-2020 表1](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/435fb34d98fadc44bf710adcf901b695.pdf#page=20)中公称尺寸 30 mm 仍属大于 18 至 30 mm 这一段。给出的等级、偏差方向、高差公差与允许去料各须分别核实。两个面所需的最大去料量也可能分别出现在不同的装配件上。
 
+[JCGM 106:2012 第 8.3 和 9.1 节](https://www.bipm.org/documents/20126/2071204/JCGM_106_2012_E.pdf/fe9537d2-e7d7-e146-5abb-2649c3450b25#page=33)讨论接近极限时的判定风险和保护带。[NIST TN 1297 第 6 节](https://www.nist.gov/pml/nist-technical-note-1297/nist-tn-1297-6-expanded-uncertainty)说明扩展不确定度与覆盖水平的关系。垫片选组采用另一项明确的工程假设，即在给定条件下读数减实际空位有可靠的上下界。以此求出每个读数可能对应的全部空位，不把置信区间当作误差绝对界限。[装配例 7-10](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=244234457&knowledgeId=868238432&enc=&mooc2=1)可用来检查相邻档刚好衔接的情况。练习中的附加误差条件只作敏感性分析。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

@@ -1,6 +1,4 @@
 """One measured assembly at a time. These checks do not imply interchangeability."""
-from math import ceil
-
 from process_chain import bounds, fields, fmt, identifier, links, number, pair, require, spread
 
 
@@ -54,64 +52,6 @@ def _repair(data, sign, rest, goal, report):
     report['after'] = pair(adjusted)
 
 
-def _shims(data, rest, goal, report):
-    """An added spacer reduces the gap. Verify every thickness in each grade."""
-    require(('width' in data) != ('groups' in data), '请给定厚度公差宽度，或提供实际分组')
-    lo, hi = rest
-    low, high = goal
-    if 'width' in data:
-        width = number(data['width'])
-        require(width >= 0, '垫片厚度公差不能为负')
-        step = high-low-width
-        if step < 0 or (not step and hi != lo):
-            report.update(feasible=False, reason='单组可覆盖范围不足')
-            return
-        count = max(1, ceil((hi-lo)/step)) if step else 1
-        # Prefer the thickest grade aligned with the largest space. If that
-        # yields a nonpositive first part, align the first grade with the low end.
-        start = hi-high-(count-1)*step
-        if start <= 0:
-            start = lo-low-width
-        if start <= 0:
-            report.update(feasible=False, reason='最小空位无法容纳正厚度的该级垫片')
-            return
-        report.update(count=count, first=pair((start, start+width)), step=fmt(step))
-        if count > 1000:
-            # Uniform adjacent intervals touch exactly, regardless of series length.
-            last = start+(count-1)*step
-            report.update(last=pair((last, last+width)), series_only=True,
-                          feasible=low+start+width <= lo and hi <= high+last)
-            return
-        groups = [(start+n*step, start+n*step+width) for n in range(count)]
-    else:
-        require(isinstance(data['groups'], list) and data['groups'], '实际分组为空')
-        groups = [bounds(item, True) for item in data['groups']]
-        report['count'] = len(groups)
-    rows = []
-    intervals = []
-    for a, b in groups:
-        # Space - b >= low and space - a <= high must hold together.
-        begin, end = low+b, high+a
-        region = None
-        if begin <= end:
-            region = pair((begin, end))
-            intervals.append((begin, end))
-        rows.append(dict(thickness=pair((a, b)), accepts=region))
-    report['groups'] = rows
-    covered = []
-    for a, b in sorted(intervals):
-        if b < lo or a > hi:
-            continue
-        a, b = max(a, lo), min(b, hi)
-        if covered and a <= covered[-1][1]:
-            covered[-1] = (covered[-1][0], max(covered[-1][1], b))
-        else:
-            covered.append((a, b))
-    report.update(covered=[pair(r) for r in covered], feasible=covered == [(lo, hi)])
-    if not report['feasible']:
-        report['reason'] = '现有分组不能连续覆盖全部装配空位'
-
-
 def fit(data):
     base = ('method', 'terms', 'ranges', 'target', 'link')
     require(isinstance(data, dict), '需要修配或垫片分组参数')
@@ -141,7 +81,7 @@ def fit(data):
         fields(data, (*base, 'min_removal'), ('width', 'stock', 'max_removal'))
     else:
         require(mode == 'shims', '只支持正弦规、尺寸抽样、单个公差带、平键与槽宽、孔轴配合、冲裁刃口、单环或压板修配、逐件选择垫片')
-        fields(data, base, ('width', 'groups'))
+        fields(data, base, ('width', 'groups', 'measurement'))
     coefficients, ranges = links(data)
     chosen = identifier(data['link'])
     sign = coefficients.pop(chosen, None)
@@ -157,6 +97,7 @@ def fit(data):
     elif mode == 'repair':
         _repair(data, sign, rest, goal, result)
     else:
-        _shims(data, rest, goal, result)
+        from process_shim_selection import shims
+        shims(data, rest, goal, result)
     result['status'] = 'review_only' if result['feasible'] else 'hold'
     return result

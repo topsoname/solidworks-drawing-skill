@@ -1061,6 +1061,16 @@ class EntryPointTests(unittest.TestCase):
                 self.assertEqual(result['gap_um'], ['19', '60'])
                 self.assertEqual(result['permitted_lower_deviations_um']['shaft'], ['-40', '-31'])
                 self.assertFalse(result['hole']['table']['table_values_verified'])
+            elif result['method'] == 'shims' and 'measurement' in result:
+                self.assertEqual(result['measurement']['eligible_indices'], [1, 2])
+                self.assertEqual(result['measurement']['covered'], [['4.998', '5.158']])
+                data['groups'][1] = [5.04, 5.06]
+                f.write_text(json.dumps(data), encoding='utf8')
+                blocked = self.run_cli(name, str(f))
+                self.assertEqual(blocked.returncode, 3)
+                r = json.loads(blocked.stdout)
+                self.assertTrue(r['nominal_feasible'])
+                self.assertFalse(r['measurement']['continuous'])
             elif result['method'] == 'step_repair':
                 self.assertEqual(result['max_required_removal'], {'A': '0.03', 'B': '0.03'})
                 self.assertEqual(result['after'], ['0.02', '0.06'])
@@ -1074,7 +1084,7 @@ class EntryPointTests(unittest.TestCase):
             else:
                 self.assertEqual(result['covered'], [['7', '7.24']])
                 self.assertEqual(result['count'], 4)
-        self.assertCountEqual(covered, ['allowance']*24 + ['review']*17 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'step_repair', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'tolerance_center', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
+        self.assertCountEqual(covered, ['allowance']*24 + ['review']*17 + ['chain']*2 + ['sine_bar', 'zone', 'key_width', 'limits', 'limits', 'limits', 'samples', 'samples', 'repair', 'step_repair', 'shims', 'shims', 'recheck', 'cylinder', 'hole_spacing', 'dovetail', 'offset_section', 'card_stage', 'setup_window', 'wall_pass', 'bar_dimensions', 'bar_passes', 'screw_seat', 'tolerance_center', 'parting', 'parting', 'parting', 'undercut', 'flange_exit', 'radial_blind', 'drill_web', 'drill_web', 'step_depth', 'orbit_chamfer', 'blind_stops', 'center_seat', 'groove_probe', 'thread_relief', 'keyway_exit', 'die_span'])
         self.assertFalse(self.home.exists())
 
     def test_inner_steps_keep_their_operation_number(self):
