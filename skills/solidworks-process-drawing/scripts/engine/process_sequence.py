@@ -72,6 +72,10 @@ def sequence(route, reports, *, same_frame, intermediate=None):
     states, rows, origins, models = [], [], {}, {}
     axial_links = {}
     result = dict(units='mm', status='hold', released=False, states=states, operations=rows)
+    if 'workpiece' in plan:
+        result['workpiece'] = plan['workpiece']
+        if plan['workpiece']['status'] == 'hold':
+            return dict(result, reason=plan['reason'], pending=ids)
     if 'parting' in plan:
         result['parting'] = plan['parting']
         if plan['parting']['status'] == 'hold':

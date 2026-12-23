@@ -355,6 +355,19 @@ class EntryPointTests(unittest.TestCase):
                     self.assertEqual(row['outgoing']['F']['full_width_length'], ['4', '4'])
                     self.assertEqual(row['fixture']['grip']['offset_window'], ['1', '1'])
                 elif row['id'] == 'OP30':
+                    job = result['workpiece']
+                    self.assertEqual(job['compared'], ['part', 'part_revision', 'material'])
+                    self.assertEqual(job['holes'][0]['plan'], {'state': 'solid'})
+                    wrong = json.loads(json.dumps(data))
+                    record = wrong['workpiece_records']['试验工艺卡15版']
+                    record.update(material='试料乙', initial_holes={'p': 'present'})
+                    f.write_text(json.dumps(wrong), 'utf8')
+                    blocked = self.run_cli(name, str(f))
+                    self.assertEqual(blocked.returncode, 3)
+                    conflict = json.loads(blocked.stdout)
+                    self.assertEqual(conflict['operations'], [])
+                    self.assertEqual(conflict['workpiece']['conflicts'], ['material'])
+                    self.assertEqual(conflict['workpiece']['unresolved_holes'], [1])
                     hold = result['operations'][0]['fixture']['restraint']
                     self.assertEqual(hold['rank'], 6)
                     self.assertEqual(hold['contact_count'], 7)

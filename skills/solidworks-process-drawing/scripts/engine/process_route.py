@@ -577,7 +577,7 @@ def _operation(before, op, planes):
 
 def review(route):
     """Commit a stage only after all its checks succeed. Never release a drawing."""
-    fields(route, ('units', 'stock', 'operations'), ('planes', 'ring_indexing', 'rough_datums'))
+    fields(route, ('units', 'stock', 'operations'), ('planes', 'ring_indexing', 'rough_datums', 'workpiece_records'))
     require(route['units'] == 'mm', '当前工序分析只接受 mm')
     stock = route['stock']
     bar = None
@@ -623,6 +623,12 @@ def review(route):
     ids = [identifier(op.get('id') if isinstance(op, dict) else None) for op in ops]
     require(len(ids) == len(set(ids)), '工序编号重复')
     report = dict(units='mm', status='review_only', released=False, operations=[])
+    if 'workpiece_records' in route:
+        from process_workpiece import compare
+        check = compare(route['workpiece_records'], current, ops)
+        report['workpiece'] = check
+        if check['status'] == 'hold':
+            return dict(report, status='hold', reason=check['reason'], pending=ids)
     if bar and bar.parting is not None:
         report['parting'] = bar.parting
         if bar.parting['status'] == 'hold':

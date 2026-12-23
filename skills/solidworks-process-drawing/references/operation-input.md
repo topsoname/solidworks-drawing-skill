@@ -615,6 +615,11 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 ```json
 {
   "units": "mm",
+  "workpiece_records": {
+    "试验零件图甲":{"part":"样件A","part_revision":"B","material":"试料甲"},
+    "试验工艺卡15版":{"part":"样件A","part_revision":"B","material":"试料甲",
+                   "blank_form":"板料","initial_holes":{"p":"solid"}}
+  },
   "planes": {"base":"-Z", "top":"+Z", "side":"-X", "stop":"-Y", "pad":"+X"},
   "stock": {
     "base":{"kind":"plane"}, "side":{"kind":"plane"}, "stop":{"kind":"plane"},
@@ -657,6 +662,15 @@ process.cmd rough current.SLDPRT --finished current.SLDDRW
 ```
 
 工序按数组顺序执行，每次重新装夹单列一项。编号唯一。定位与夹紧在进入本序前核实，检验起点在本序加工后核实。要素名由助手从本件建立，跨阶段指同一物理对象。失败工步不会提交部分结果。返回 `changes` 逐步保留加工结果，`control` 列出本序的加工对象与方法，`context_only` 列出其余对象。前序尺寸不会因本次工序而自动成为受控项。
+
+### 同一零件的资料与来料状态
+
+`workpiece_records` 可选。由助手按本件各份有效资料独立摘录，键名写明来源。只录能明确对应的内容，缺项省略。参考件和已失效的资料不作为本件输入。不同工序的材料状态、工艺卡自身的版本和零件图版次分别核实。
+
+- `part` 指零件图号，`part_revision` 是该图版次，`material` 为明确的材料牌号，`blank_form` 为毛坯形式，`initial_condition` 为整条所列路线开始前的材料状态。保留前导零及牌号后缀。程序逐字比较这些字段，包含各攻丝工步 `tap_diameters.material` 的用料依据。相近写法、材料族和代用材料由现有依据另核。不能把刀具材质填作工件牌号。
+- `initial_holes` 限能在来料或后续新钻工步中逐个追踪的普通孔。每处用 `solid` 表示确认实料，用 `present` 表示只知已有孔。前者须与来料无此孔且首次对该要素新钻相符，后者须在 `stock` 有同名孔。没列出的孔不作推断。不能从成品图有孔推定来料有预孔，或把来料清单漏项直接当实料。
+- 有工艺卡明确的来料孔要求时，也可把值写为 `{"end":"blind","diameter":[8,8.1],"depth":[10,10.2],"entry":"top"}`，通孔填 `through` 且不填深度。此处按同一要求的转录件逐项核对，不能把单件实测值当成公差上下限。
+- 结果 `workpiece.fields` 按字段保留出处。`single_source` 只有一个来源，`compared` 只说明多处记录相同。`conflicts` 列出不同的字段，`unresolved_holes` 按 `holes` 中从 1 起的序号定位差异，`untracked` 表示无法从来料或工步辨认。任一差异先暂停整条路线，不按多数自动改写。无论结果如何，文字一致性不证明实物与来料记录相符。
 
 ### 对照分卡核实加工后的状态
 

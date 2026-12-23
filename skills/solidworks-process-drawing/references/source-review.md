@@ -100,4 +100,6 @@
 
 [JCGM 106:2012 第 8.3 和 9.1 节](https://www.bipm.org/documents/20126/2071204/JCGM_106_2012_E.pdf/fe9537d2-e7d7-e146-5abb-2649c3450b25#page=33)讨论接近极限时的判定风险和保护带。[NIST TN 1297 第 6 节](https://www.nist.gov/pml/nist-technical-note-1297/nist-tn-1297-6-expanded-uncertainty)说明扩展不确定度与覆盖水平的关系。垫片选组采用另一项明确的工程假设，即在给定条件下读数减实际空位有可靠的上下界。以此求出每个读数可能对应的全部空位，不把置信区间当作误差绝对界限。[装配例 7-10](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=244234457&knowledgeId=868238432&enc=&mooc2=1)可用来检查相邻档刚好衔接的情况。练习中的附加误差条件只作敏感性分析。
 
+[机械制造工艺学，数控习题的图 3.2、3.3 与原解第 9 至 17 页](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=244234457&knowledgeId=868238472&enc=&mooc2=1)中，凸轮和方盖的题干用料与解答简图或工序卡均有差异。原解铣槽前已有基准孔，粗镗方盖前已有毛坯孔。这些条件改变定位和切入方式。逐一核对本件资料的对象、来料状态、先后顺序及孔的实际入口。允许借鉴加工方法，不能凭类似的外形移用材料、预孔、余量及切削用量。图 3.1 中还应分清基本尺寸、刀补后的设定和图样极限。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

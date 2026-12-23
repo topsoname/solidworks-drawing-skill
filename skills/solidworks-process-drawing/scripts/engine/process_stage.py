@@ -312,7 +312,7 @@ def stage(route, stage_id, before, after, *, same_frame, intermediate=(), for_ta
     """An evidence check only. Never turn a review result into manufacturing approval."""
     name = identifier(stage_id)
     plan = review(route)
-    supply = {'parting': plan['parting']} if 'parting' in plan else {}
+    supply = {key: plan[key] for key in ('parting', 'workpiece') if key in plan}
     row = next((item for item in plan['operations'] if item['id'] == name), None)
     if row is None:
         return dict(stage=name, units='mm', status='hold', released=False,
