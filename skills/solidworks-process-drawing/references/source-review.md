@@ -96,4 +96,6 @@
 
 [机械制造工艺学，加工精度5-13](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=244234457&knowledgeId=868238444&enc=&mooc2=1)在同一车削位置合成机床与工件让刀量。原计算代入的是单侧位移，末式下标与图中峰值位置也有出入。按[丁鹏飞等，细长轴车削加工误差可靠性灵敏度分析，式9、10](https://xuebao.neu.edu.cn/natural/CN/article/downloadArticleFile.do?attachType=PDF&id=11487#page=3)核对直径、半径和位移的几何关系。只考虑纯径向相对位移时，直径变化为有符号半径变化的两倍。不能把不同位置的最大值相加当作某一点的实际偏差。模型的装夹、受力和温度条件随零件而异，分段计算要另有本工序完整的偏差依据。
 
+[机械制造工艺学，装配7-13](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=244234457&knowledgeId=868238432&enc=&mooc2=1)与[导轨示意图](https://mooc1.chaoxing.com/mooc-ans/nodedetailcontroller/visitnodedetail?courseId=244234457&knowledgeId=868238609&enc=&mooc2=1)提示压板的两面高差能跨过零，修磨的影响要从封闭环逐面求出。题干的等级与原解所用公差宽度不一致。[GB/T 1800.1-2020 表1](https://hnjdviewfile.36ve.com/files/59/course/7a577079-e820-3cef-a5ff-7087a5f4901d/resource/435fb34d98fadc44bf710adcf901b695.pdf#page=20)中公称尺寸 30 mm 仍属大于 18 至 30 mm 这一段。给出的等级、偏差方向、高差公差与允许去料各须分别核实。两个面所需的最大去料量也可能分别出现在不同的装配件上。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

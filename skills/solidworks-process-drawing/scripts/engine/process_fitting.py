@@ -134,21 +134,27 @@ def fit(data):
     if mode == 'die_span':
         from process_die_span import die_span
         return die_span(data)
-    if mode == 'repair':
+    if mode == 'step_repair':
+        fields(data, (*base, 'basis', 'positive_face', 'negative_face', 'removals_mm'),
+               ('stock', 'width'))
+    elif mode == 'repair':
         fields(data, (*base, 'min_removal'), ('width', 'stock', 'max_removal'))
     else:
-        require(mode == 'shims', '只支持正弦规、尺寸抽样、单个公差带、平键与槽宽、孔轴配合、冲裁刃口、单环修配或逐件选择垫片')
+        require(mode == 'shims', '只支持正弦规、尺寸抽样、单个公差带、平键与槽宽、孔轴配合、冲裁刃口、单环或压板修配、逐件选择垫片')
         fields(data, base, ('width', 'groups'))
     coefficients, ranges = links(data)
     chosen = identifier(data['link'])
     sign = coefficients.pop(chosen, None)
-    require(sign in (-1, 1) and (sign < 0 or mode == 'repair'), '须为单一可修配长度或减环垫片')
+    require(sign in (-1, 1) and (sign < 0 or mode != 'shims'), '须为单一可修配长度或减环垫片')
     require(set(ranges) == set(coefficients), '调整件以外的组成环须逐一给定')
     goal = bounds(data['target'])
     rest = spread(coefficients, ranges)
     result = dict(method=mode, link=chosen, coefficient=int(sign), units='mm', other_links=pair(rest),
                   target=pair(goal), individual_fit=True, released=False)
-    if mode == 'repair':
+    if mode == 'step_repair':
+        from process_step_repair import step_repair
+        step_repair(data, sign, rest, goal, result)
+    elif mode == 'repair':
         _repair(data, sign, rest, goal, result)
     else:
         _shims(data, rest, goal, result)
