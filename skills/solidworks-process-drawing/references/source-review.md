@@ -110,4 +110,6 @@
 
 [极值法，例 3-4 的箱体孔距](https://mooc1.chaoxing.com/mooc-ans/ztnodedetailcontroller/visitnodedetail?courseId=216136468&knowledgeId=388902636)用投影分配两坐标公差。基本坐标在排版或录入时缩减小数位会移动整段公差带。用实际写出的两向极限及勾股关系复算，特别检查最小孔距、角向及坐标跨零的情况。原设计仍按已批准的尺寸、方向和公差要求检验。
 
+[薄壁支架](https://www.sfsa.org/tutorials/proj_frame/proj_frame.pdf#page=18)的一个缺口铸后粗铣，另一个在铸造时形成。[踏板铸件](https://www.sfsa.org/tutorials/brakepedal/Corvette_Brake_Pedal.pdf#page=22)的两孔最终都铰，一处已有铸孔，另一处先钻。[驱动轮](https://www.sfsa.org/tutorials/drive_wheel/Drive%20Wheel.pdf#page=21)的中心砂芯影响后续方案选择，第 28 页还列出轮缘装夹台。来料与本序的差异要追查到具体位置。确认后续还要用的装夹台和接触面，不根据成品外形猜测何时加工或去除。以上为特定案例，材料、工序先后和数值不跨件套用。
+
 复核时在本机记录出处和页码、原始条件、初答、原解、分歧原因及复验结果。已见解析的示例可用于理解和验证，和独立首答分开计。将能在不同零件上复现的结论和反例补到[程序验证依据](evidence.md)，不把例题答案作为制图默认值。

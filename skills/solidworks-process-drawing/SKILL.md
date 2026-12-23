@@ -9,7 +9,7 @@ description: 根据来料、工序路线和对应阶段的 SLDPRT，核对装夹
 
 ## 从来料确定本序状态
 
-先读 [工序规则](AGENTS.md)、[本机规则](references/local-rules.md) 和 `start.cmd rules`。分清来料、本序装夹与加工、检验和后续工序。缺少路线时从本次资料中形成待确认方案。由成品准备粗加图时先用 `rough` 只读核对模型。用户同时提供本次成品设计图时加 `--finished`。
+先读 [工序规则](AGENTS.md)、[本机规则](references/local-rules.md) 和 `start.cmd rules`。分清来料、本序装夹与加工、检验和后续工序。缺少路线时从本次资料中形成待确认方案。若图卡对孔、缺口、工艺台或基准面形成时点有要求，先按实际装夹顺序用 `recheck` 的 [`stage_features`](references/operation-input.md#按工序核对开口工艺台和面) 对照来料、本序结果和后序用途。由成品准备粗加图时先用 `rough` 只读核对模型。用户同时提供本次成品设计图时加 `--finished`。
 
 助手按[工序输入约定](references/operation-input.md)在仓库外整理资料并运行 `review`。先比对[图号、材料和预孔](references/operation-input.md#同一零件的资料与来料状态)。明确支承、定位、夹紧、工序尺寸起点和检验起点，核对每次换基准、改径和切除的影响。按[毛坯面定位与翻面](references/operation-input.md#毛坯面定位与翻面)追查同一方向的粗定位次数。结合实面、飞边及浇冒口等范围，核实支承覆盖区。按 `reference_trace` 追到定位、夹紧、对刀及检验时该面最近一次直接加工。工艺卡指定引用状态时用 `reference_stages` 逐项核实。总卡和分卡分别核对图号、版次、工步范围与顺序。工序简图可能沿用成品轮廓。用 `recheck` 的 [`card_stage`](references/operation-input.md#对照分卡核实加工后的状态) 追查本刀、本序及前后序在给定路线上的尺寸来源，区分当前加工层与保留层。核实整条路线时，按独立成品依据用 `finish` 检查末道后仍未落实的层和尺寸范围。仅有终检字样不能证明已完成相应加工。遇到配作孔，核实配对件、合装时点及此前留实料还是预加工。仅凭“配铰”不能判定本序已有底孔。
 
