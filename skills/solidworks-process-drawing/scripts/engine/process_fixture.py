@@ -2,6 +2,7 @@
 from fractions import Fraction
 
 from process_chain import bounds, fields, fmt, identifier, number, pair, require, sqrt_interval
+from process_pin_land import land_contact
 
 MOTIONS = ('Tx', 'Ty', 'Tz', 'Rx', 'Ry', 'Rz')
 
@@ -226,11 +227,8 @@ def _pin_fit(spec, holes, nominal_squared):
     gaps = [(lo-high, hi-low) for (lo, hi), (low, high) in zip(sizes, ds)]
     require(all(g[0] >= 0 for g in gaps), '孔与销的极限直径可能产生过盈')
     mismatch = max(abs(hp[1]-pp[0]), abs(pp[1]-hp[0]))
-    residual = max(0, mismatch - gaps[0][0]/2)
-    # At a land endpoint, x = land/2. With offset u, squared distance from the
-    # hole axis increases by u*land + u**2. Use the largest pin and smallest hole.
-    limit2 = sizes[1][0]**2 - 4*residual*(residual+land)
-    if ds[1][1]**2 > limit2:
+    residual, limit2, fits = land_contact(sizes[1][0], ds[1][1], land, mismatch, gaps[0][0]/2)
+    if not fits:
         why = (f'孔距偏差可能导致削边销圆弧带干涉，需让位 {fmt(residual)} mm，'
                f'有效带宽 {fmt(land)} mm')
         if limit2 > land**2:
