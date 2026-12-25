@@ -55,3 +55,4 @@ workstation/.local/
 !docs/web-confirm.png
 !tools/check_demo.cjs
 !tools/check_web.cjs
+!docs/offline-demo.zip

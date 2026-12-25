@@ -1,6 +1,6 @@
 # SOLIDWORKS Drawing Workstation
 
-[简体中文](README.md)　|　**English**　　[Download ZIP](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip) · [Offline demo](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/index.html) · [Web workflow](#web) · [Generate a drawing](#native) · [Author on Bilibili](https://space.bilibili.com/1786140213)
+[简体中文](README.md)　|　**English**　　[Download ZIP](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip) · [Offline demo ZIP](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip) · [Web workflow](#web) · [Generate a drawing](#native) · [Author on Bilibili](https://space.bilibili.com/1786140213)
 
 [![Windows install and regression tests](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml/badge.svg?branch=main)](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml)　[SOLIDWORKS 2021 x64](docs/usage.md) · [MIT](LICENSE)
 
@@ -10,18 +10,18 @@
 - **Keep annotations linked to the model.** Hole diameters, pitch circles, centerlines and dimensions reference geometry. A back-side counterbore stays in the native hole table's size cell with its Hole Wizard variables.
 - **Correct what can be verified.** The engine checks hole coverage, through versus blind pilot holes, broken dimension chains and crowded arrowheads. It adjusts the layout, reads it back and flags unresolved manufacturing decisions for review.
 
-[![Select a flange face on the left and check the radial allowance and rough diameter on the right](docs/workstation-preview.png)](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/index.html)
+[![Select a flange face on the left and check the radial allowance and rough diameter on the right](docs/workstation-preview.png)](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip)
 
 ## Choose a starting point
 
 | Goal | Requirements | Result |
 |---|---|---|
-| [Try the interface](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/index.html) | Download the HTML file and open it in a modern browser | Rotate three synthetic parts, pick faces, change settings and download sample orders |
+| [Try the interface](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip) | Extract the demo ZIP and open `index.html` in a modern browser | Rotate three synthetic parts, pick faces, change settings and download sample orders |
 | [Make a native drawing](#native) | Complete ZIP, Windows x64 and a licensed SOLIDWORKS installation | A locally generated practice part and associated `.SLDDRW` |
 | [Review your own parts locally](#web) | Also install Python 3.12 and Node.js 24 | Read CAD files, review machining decisions and download a confirmed order |
 | [Dispatch a drawing job](#workers) | Your templates, material database, sign-off metadata and a signed-in Codex installation | Download the verified part, drawing and preview from the job list |
 
-**Try the offline demo.** Open `docs/index.html`, choose 粗车 (rough turning), expand 外圆 (outside diameter) and change the allowance per side from 1.5 to 2 mm. The finished diameter stays at Ø148 while the rough diameter changes from Ø151 to Ø152. Switch to 夹具 (fixture) and pick a mounting face. The demo starts at face review and uses [synthetic geometry](docs/demo.mjs).
+**Try the offline demo.** Open `index.html` from the demo ZIP or `docs/index.html` in the full project, choose 粗车 (rough turning), expand 外圆 (outside diameter) and change the allowance per side from 1.5 to 2 mm. The finished diameter stays at Ø148 while the rough diameter changes from Ø151 to Ø152. Switch to 夹具 (fixture) and pick a mounting face. The demo starts at face review and uses [synthetic geometry](docs/demo.mjs).
 
 <a id="web"></a>
 ## Web workflow

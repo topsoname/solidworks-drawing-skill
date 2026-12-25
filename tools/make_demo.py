@@ -1,6 +1,8 @@
 """Rebuild the self-contained offline example from the shipped browser code."""
 from base64 import b64encode
 from pathlib import Path
+from io import BytesIO
+from zipfile import ZipFile, ZipInfo
 import json
 import re
 import sys
@@ -71,11 +73,25 @@ export function toast(message){
 """
 
 
+def bundle(html):
+    # GitHub serves raw HTML as text/plain. A single-file ZIP downloads in browsers.
+    # A fixed timestamp and stored entry keep the bytes reproducible across OSes.
+    b=BytesIO()
+    info=ZipInfo('index.html',date_time=(1980,1,1,0,0,0))
+    info.create_system=0
+    info.external_attr=0x20
+    with ZipFile(b,'w') as archive:
+        archive.writestr(info,html)
+    return b.getvalue()
+
+
 if __name__=='__main__':
-    result=build()
-    output=docs/'index.html'
-    if '--check' in sys.argv:
-        if not output.is_file() or text(output)!=result:raise SystemExit('Run python tools/make_demo.py')
-    else:
-        output.write_text(result,encoding='utf8',newline='\n')
-    print('Offline demo:',len(result.encode('utf8')),'bytes')
+    result=build().encode('utf8')
+    for name,content in [('index.html',result),('offline-demo.zip',bundle(result))]:
+        output=docs/name
+        if '--check' in sys.argv:
+            if not output.is_file() or output.read_bytes()!=content:
+                raise SystemExit('Run python tools/make_demo.py to refresh '+name)
+        else:
+            output.write_bytes(content)
+    print('Offline demo:',len(result),'bytes')

@@ -44,7 +44,7 @@ set "ROUGH_TEST_PYTHON=%CD%\.venv\Scripts\python.exe"
 node --test "workstation/test/*.test.mjs"
 ```
 
-用新版浏览器双击 [index.html](index.html) 体验。演示程序复用网页的工艺解析、三维选面、表单校核和确认窗口。几何、资料读回和下载工单使用虚构样例。修改网页代码后，运行 `python tools/make_demo.py` 更新独立 HTML。在线检查见 [GitHub Actions](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml)。
+用新版浏览器双击 [index.html](index.html) 体验。演示程序复用网页的工艺解析、三维选面、表单校核和确认窗口。几何、资料读回和下载工单使用虚构样例。修改网页代码后，运行 `python tools/make_demo.py` 更新独立 HTML 和只含该页面的离线演示包。在线检查见 [GitHub Actions](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml)。
 
 ## 复现网页和原生读回
 

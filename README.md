@@ -1,6 +1,6 @@
 # SOLIDWORKS 自动出图工作站
 
-**简体中文**　|　[English](README.en.md)　　[下载完整项目](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip) · [下载离线演示](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/index.html) · [网页操作](#web) · [原生出图](#native) · [作者 B 站](https://space.bilibili.com/1786140213)
+**简体中文**　|　[English](README.en.md)　　[下载完整项目](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip) · [离线演示 ZIP](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip) · [网页操作](#web) · [原生出图](#native) · [作者 B 站](https://space.bilibili.com/1786140213)
 
 [![Windows 安装与回归检查](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml/badge.svg?branch=main)](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml)　[SOLIDWORKS 2021 x64](docs/usage.md) · [MIT](LICENSE)
 
@@ -10,18 +10,18 @@
 - **让标注跟着模型走。** 孔径、分布圆、中心线和尺寸关联真实几何。背面沉孔在原生孔表的大小格内表达，保留孔向导变量。
 - **能修的自动修。** 检查孔系是否漏标、底孔是否贯穿、尺寸链是否错层，以及窄段箭头和数字是否拥挤。可判定的项目自动调整并读回，缺少工艺依据的项目留给工程师确认。
 
-[![粗车样例。左侧点选法兰外圆，右侧核对单边余量和粗车直径](docs/workstation-preview.png)](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/index.html)
+[![粗车样例。左侧点选法兰外圆，右侧核对单边余量和粗车直径](docs/workstation-preview.png)](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip)
 
 ## 先选一种试法
 
 | 想做什么 | 需要准备 | 可以看到什么 |
 |---|---|---|
-| [直接体验网页](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/index.html) | 下载 HTML，用新版浏览器打开 | 三种虚构件，可旋转、选面、改要求、下载示例工单 |
+| [直接体验网页](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip) | 解压演示包，用新版浏览器打开 `index.html` | 三种虚构件，可旋转、选面、改要求、下载示例工单 |
 | [生成第一张工程图](#native) | 完整项目、Windows x64、已授权的 SOLIDWORKS | 自动建练习件，得到原生 `.SLDPRT` 和 `.SLDDRW` |
 | [用自己的文件做预检](#web) | 再装 Python 3.12、Node.js 24 | 登录工作站，读模型、核对工艺、下载确认单 |
 | [网页派单出图](#workers) | 配置自己的工艺模板、材料库、签署信息和已登录的 Codex | 分配工位，验收后从任务管理下载模型、工程图和预览 |
 
-**离线试一遍**　打开 `docs/index.html`，选择「粗车」，展开外圆，把单边余量从 1.5 改成 2 mm。成品外径 Φ148，粗车直径随之从 Φ151 变成 Φ152。切换到「夹具」试着改选安装面。离线版从选面开始，使用[代码生成的样件](docs/demo.mjs)。
+**离线试一遍**　打开演示包里的 `index.html` 或完整项目里的 `docs/index.html`，选择「粗车」，展开外圆，把单边余量从 1.5 改成 2 mm。成品外径 Φ148，粗车直径随之从 Φ151 变成 Φ152。切换到「夹具」试着改选安装面。离线版从选面开始，使用[代码生成的样件](docs/demo.mjs)。
 
 <a id="web"></a>
 ## 网页操作流程

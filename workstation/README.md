@@ -1,6 +1,6 @@
 # 工艺出图工作站
 
-[返回项目](../README.md) · [浏览器离线示例](../docs/index.html) · [本地资源清单](resources/forms.example.json)
+[返回项目](../README.md) · [离线演示 ZIP](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip) · [本地资源清单](resources/forms.example.json)
 
 | 想做什么 | 所需环境 |
 |---|---|

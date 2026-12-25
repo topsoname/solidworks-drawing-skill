@@ -42,6 +42,11 @@ class Page(HTMLParser):
 def inspect(f):
     data=f.read_bytes()
     name=f.relative_to(ROOT).as_posix()
+    if name=='docs/offline-demo.zip':
+        with ZipFile(io.BytesIO(data)) as demo:
+            require(demo.namelist()==['index.html'] and not demo.comment and
+                    demo.read('index.html')==(ROOT/'docs/index.html').read_bytes(),name)
+        return
     if f.suffix=='.png':
         require(name in ('docs/workstation-preview.png','docs/web-face.png',
                          'docs/web-upload.png','docs/web-confirm.png') and
