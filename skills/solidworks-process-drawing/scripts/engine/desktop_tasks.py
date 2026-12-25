@@ -44,7 +44,7 @@ def _await_job(status, owner):
             result = invoke('job', '--lease', LEASE, '--job-id', job, '--wait', 90)
         except (DeliveryError, PermissionError, TimeoutError) as exc:
             if retries >= 3 or (isinstance(exc, DeliveryError) and not any(
-                    msg in str(exc) for msg in ('Broker response timeout', 'Permission denied',
+                    msg in str(exc) for msg in ('Broker response timeout', 'Broker did not become healthy', 'Permission denied',
                                                 'WinError 32', 'WinError 5', 'Errno 13'))):
                 raise
             retries += 1

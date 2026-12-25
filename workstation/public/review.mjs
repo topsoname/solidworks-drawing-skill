@@ -317,11 +317,11 @@ export class Review{
     const d=this.intake,q=this.quota(),count=this.checked.filter(Boolean).length;
     const problems=d.parts.map((p,i)=>this.edits.has(i)?'有修改待应用':p.invalid?'原件未通过预检':Object.values(pendingErrors(this.plans[i],p))[0]);
     const bad=this.checked.findIndex((yes,i)=>yes&&problems[i]);
-    const msg=!count?'请至少选择一件':bad!==-1?'第 '+(bad+1)+' 件 · '+problems[bad]:!q.open?'当前不在提交时段':q.left<count?'本时段额度不足':q.free<count?'繁忙中，暂时没有足够空位':'本时段还可交 '+q.left+' 张';
+    const msg=!count?'请至少选择一件':bad!==-1?'第 '+(bad+1)+' 件 · '+problems[bad]:!q.open?'当前不在提交时段':q.left<count?'本时段额度不足':q.free<count?'繁忙中，暂时没有足够空位':q.prepareOnly?'本机预检，确认后下载工单':'本时段还可交 '+q.left+' 张';
     const include=d.parts.length>1&&!this.part.invalid?'<button id="include" aria-pressed="'+this.checked[this.i]+'">'+(this.checked[this.i]?'本件暂不提交':'纳入本次提交')+'</button>':'';
     const bar=$('#submitbar'),html='<div>'+include+'<span class="'+(bad>=0?'hasissue':'')+'">'+esc(msg)+'</span></div><div class="rowline">'+
       (this.i+1<d.parts.length?'<button id="next">下一件 '+icon('right',15)+'</button>':'')+
-      '<button class="primary" id="place" '+(!q.open||q.left<count||q.free<count||!count||bad!==-1||this.busy?'disabled':'')+'>'+(this.busy?'正在核对…':'提交出图 · '+count+' 张')+'</button></div>';
+      '<button class="primary" id="place" '+(!q.open||q.left<count||q.free<count||!count||bad!==-1||this.busy?'disabled':'')+'>'+(this.busy?'正在核对…':q.prepareOnly?'确认工单 · '+count+' 件':'提交出图 · '+count+' 张')+'</button></div>';
     // Keep focus and an in-flight click when a field blurs or the quota refreshes.
     if(this.lastBar!==html||!$('#place',bar)){bar.innerHTML=html;this.lastBar=html;}
     if($('#include'))$('#include').onclick=()=>{this.checked[this.i]=!this.checked[this.i];this.remember(0);this.bar();};
@@ -357,6 +357,9 @@ export class Review{
       '<div class="finalbottom"><div id="finalError" class="error" role="alert"></div><div class="rowhead"><span id="tally" aria-live="polite"></span>'+
       '<div class="rowline"><button id="returnEdit" autofocus>返回修改</button><button id="finalPlace" class="primary" disabled>确认提交 · '+n+' 张</button></div></div></div>';
     const boxes=$$('input.ack',dialog),submit=$('#finalPlace',dialog);
+    const action=proof.prepareOnly?'下载确认工单 · '+n+' 件':submit.textContent;
+    submit.textContent=action;
+    if(proof.prepareOnly)$('#finalTitle',dialog).textContent='本机预检 · 下载工单，不派单';
     let posting=false,returnTo=null;
     const check=()=>{
       const done=boxes.filter(b=>b.checked).length;
@@ -391,9 +394,15 @@ export class Review{
         posting=false;
         $$('button,input',dialog).forEach(el=>el.disabled=false);
         $('#finalError',dialog).textContent=e.message;
-        submit.textContent='确认提交 · '+n+' 张';
+        submit.textContent=action;
         boxes.forEach(b=>b.checked=false);
         check();return;
+      }
+      if(res.orders){
+        const file=new Blob([JSON.stringify(res.orders,null,2)],{type:'application/json'});
+        const a=document.createElement('a');a.href=URL.createObjectURL(file);
+        a.download='工艺确认单.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+        dialog.close();toast('已导出本机工单，尚未派单出图');return;
       }
       dialog.close();this.unsaved=false;this.close();
       try{await this.done(res);}catch{toast('已提交，请刷新任务管理查看进度');}

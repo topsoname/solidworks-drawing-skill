@@ -4,3 +4,4 @@ Pillow>=10
 shapely>=2.0,<3
 opencv-python-headless>=4.9,<6
 cadquery-ocp-novtk>=7.8,<9
+cryptography>=44

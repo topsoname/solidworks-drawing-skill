@@ -1,0 +1,11 @@
+{
+  "root": "C:/CAD/forms",
+  "menu": "",
+  "pattern": "A{size}ME",
+  "standard": "drawing.sldstd",
+  "part_template": "C:/CAD/forms/文件模板/零件.prtdot",
+  "part_standard": "",
+  "part_tab": "",
+  "material": "C:/CAD/forms/materials.sldmat",
+  "people": {"设计人员":"","工艺人员":"","标准化人员":"","批准人员":""}
+}

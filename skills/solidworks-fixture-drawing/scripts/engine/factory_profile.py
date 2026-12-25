@@ -3,6 +3,7 @@ import importlib.util,os,sys
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 SHARED=HERE.parents[2]/'solidworks-drawing'/'scripts'/'engine'
+if (HERE/'common'/'shop_rules.py').is_file():SHARED=HERE/'common'
 if str(HERE) not in sys.path:sys.path.insert(0,str(HERE))
 if str(SHARED) not in sys.path:sys.path.append(str(SHARED))
 HOME=Path(os.environ.get('SW_FIXTURE_HOME')or Path(os.environ.get('LOCALAPPDATA') or Path.home())/'SolidworksFixtureDrawing').expanduser().resolve()

@@ -17,7 +17,13 @@ def atomic(path,data):
         except PermissionError:
             if attempt==19:raise
             time.sleep(.025)
-def read(path):return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+def read(path):
+    # The heartbeat and lease files are atomically replaced on Windows. Retry reads only.
+    for n in range(10):
+        try:return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+        except PermissionError:
+            if n==9:raise
+            time.sleep(.035)
 def bounded(path,root):
     p=Path(path).resolve();r=Path(root).resolve()
     if not p.is_relative_to(r):raise ValueError('Path outside configured workspace')

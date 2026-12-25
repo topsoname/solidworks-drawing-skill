@@ -40,3 +40,13 @@ history/
 !workstation/server.mjs
 !workstation/package.json
 !skills/solidworks-fixture-drawing/references/*.example.json
+!workstation/*.mjs
+!workstation/resources/*.example.json
+!docs/workstation-preview.png
+!docs/index.html
+!docs/*.mjs
+workstation-data/
+workstation/jobs/
+workstation/frozen/
+workstation/references/
+workstation/.local/

@@ -18,6 +18,7 @@ const section=(title,html)=>'<section class="section"><h3>'+title+'</h3>'+html+'
 const pad=x=>String(x).padStart(2,'0');
 function quota(){
   const q=state.quota;
+  if(q.prepareOnly)return '<section class="card quota"><h3>'+icon('clock')+'本机预检</h3><div class="periods"><div class="now"><span>下载确认工单</span><b>全天</b></div></div><small>当前未启用 AI 派单，不会发送模型或预览。</small></section>';
   return '<section class="card quota"><h3>'+icon('clock')+'今日提交额度</h3><div class="periods">'+q.periods.map(w=>'<div class="'+(w.open?'now':'')+'"><span>'+w.name+' '+pad(w.start)+':00–'+pad(w.end)+':00</span><b>'+w.remaining+' / '+w.max+'</b></div>').join('')+'</div><small>按图计数，各时段独立计算</small></section>';
 }
 function draw(){

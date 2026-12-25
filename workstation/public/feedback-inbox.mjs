@@ -17,7 +17,7 @@ export class FeedbackInbox{
       badge.textContent=summary.unread>99?'99+':String(summary.unread);
       badge.setAttribute('aria-label',summary.unread+' 条未读评价');
     }
-    document.title=(summary.unread?'('+summary.unread+' 条未读评价) ':'')+'粗加图工作站';
+    document.title=(summary.unread?'('+summary.unread+' 条未读评价) ':'')+'工艺出图工作站';
     if(this.last&&summary.changes>this.last.changes&&summary.unread)toast('收到新的出图评价，可在“用户评价”查看');
     this.last=summary;
     const key=summary.changes+'-'+summary.unread;
