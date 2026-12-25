@@ -50,3 +50,6 @@ workstation/jobs/
 workstation/frozen/
 workstation/references/
 workstation/.local/
+!docs/web-upload.png
+!docs/web-face.png
+!docs/web-confirm.png
