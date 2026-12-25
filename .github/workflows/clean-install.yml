@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/clean-install.yml'
       - 'requirements.txt'
+      - '*.py'
       - 'skills/**'
       - 'tests/**'
       - 'workstation/**'
@@ -22,16 +23,17 @@ jobs:
       - name: Isolate test profiles
         shell: pwsh
         run: |
+          "SW_DRAWING_HOME=$env:RUNNER_TEMP\drawing" >> $env:GITHUB_ENV
           "SW_FIXTURE_HOME=$env:RUNNER_TEMP\fixture" >> $env:GITHUB_ENV
           "SW_PROCESS_HOME=$env:RUNNER_TEMP\process" >> $env:GITHUB_ENV
           "DRAWING_TEST_ROOT=$env:RUNNER_TEMP\test-home" >> $env:GITHUB_ENV
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
       - name: Install public Python packages

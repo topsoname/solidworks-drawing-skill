@@ -11,7 +11,7 @@ class SourceIndex(unittest.TestCase):
     def setUp(self):
         d=TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        self.home=Path(d.name)
+        self.home=Path(d.name).resolve(strict=True)  # Expand Windows 8.3 temp directories just as the CAD reader does.
         start=patch.multiple(src,ROOT=self.home,BASE=self.home,CONFIG=self.home/'settings.json',
                              HOST=self.home/'SLDWORKS.exe',INTEROP=self.home/'interop.dll')
         start.start();self.addCleanup(start.stop)
