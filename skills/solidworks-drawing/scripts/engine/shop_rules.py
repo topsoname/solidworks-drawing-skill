@@ -30,12 +30,12 @@ def missing(block):
     return todo+[k for k in keys if not isinstance(block.get(k),str) or not block[k].strip()]
 
 
-def status(scope=None,model=None,config=None):
+def status(scope=None,model=None,config=None,*,model_stamp=None):
     """Only explicit scopes are eligible for reuse. Do not borrow a different shop's defaults."""
     book=load()
     profile=book['scopes'].get(scope,{}) if scope else {}
     token=identity(profile)
-    saved=book['parts'].get(digest(model),{}) if model else {}
+    saved=book['parts'].get(model_stamp or digest(model),{}) if model else {}
     if ((scope and saved.get('scope')!=scope) or (config and saved.get('config')!=config)
             or saved.get('rule_key')!=identity(book['scopes'].get(saved.get('scope'),{}))):
         saved={}
@@ -60,8 +60,11 @@ def status(scope=None,model=None,config=None):
 def _merge(base,patch):
     result=dict(base)
     for key,value in patch.items():
-        ensure(key in FIELDS+MACHINING+('machining_link','scope_note','exceptions'),'不支持的规则字段 '+key)
+        ensure(key in FIELDS+MACHINING+('machining_link','scope_note','exceptions','angle_standard'),'不支持的规则字段 '+key)
         if value is None:result.pop(key,None)
+        elif key=='angle_standard':
+            from angular_text import select_standard
+            result[key]=select_standard(value)
         elif key=='machining_link':
             ensure(type(value) is bool,'请明确标注是否随加工内容变化')
             result[key]=value
@@ -119,10 +122,21 @@ def save(scope,model,packet,*,approved=False,derived=False):
         rules=_merge(profile.get('rules',{}),packet['rules'])
         profile=dict(rules=rules,usable=not missing(rules))
         book['scopes'][scope]=profile
+    if 'angle_standard' in profile.get('rules',{}):
+        preferred=profile['rules']['angle_standard']
+        ensure(not derived or answer.get('angle_standard',preferred)==preferred,
+               '推导结果不能覆盖已确认的角度标注制式')
+        answer.setdefault('angle_standard',preferred)
     targets=packet.get('targets',{})
-    ensure(isinstance(targets,dict) and set(targets)<=(set(FACE_SETS)|{'order','faces','ra','actions','machining_uses'}),
+    ensure(isinstance(targets,dict) and set(targets)<=(set(FACE_SETS)|{'order','faces','ra','actions','machining_uses','surface_standard','half_section'}),
            '只允许本件实体、加工分类、顺序、粗糙度和原生标注操作')
     _face_sets(targets,answer)
+    if 'half_section' in targets:
+        from half_sections import choice
+        choice(targets['half_section'])
+    if 'surface_standard' in targets:
+        from surface_process import GB131
+        ensure(targets['surface_standard']==GB131,'未知表面结构标准，需先确认版本和实施范围')
     book['parts'][digest(model)]=dict(scope=scope,config=packet['config'],answer=answer,
         targets=targets,rule_key=identity(profile),source='confirmed' if approved else 'derived')
     ROOT.mkdir(parents=True,exist_ok=True)
@@ -162,6 +176,8 @@ def attach(profile,scan,case):
         face['shop_machined']=j in ids['machined']
         face['shop_important']=j in ids['important']
         face['shop_stock']=j in ids['stock']
+    if 'surface_standard' in targets:profile['surface_standard']=targets['surface_standard']
+    if 'angle_standard' in case['answer']:profile['angle_standard']=case['answer']['angle_standard']
     if 'ra' in targets:
         profile['ra']={resolve(k):str(v) for k,v in targets['ra'].items()}
     # A user's fixture replaces the example even when its labels differ.
@@ -177,21 +193,90 @@ def attach(profile,scan,case):
     profile['actions']=targets.get('actions',[])
 
 
+def brief_geometry(scan,part,before,*,analysis=None):
+    """The assembly already contains the target's active configuration and face table."""
+    from turret_scene import raw
+    from turret_production import feature_work
+    from turret_fixture import from_geometry
+    from drawing_triage import build
+    snap=raw(scan)
+    inventory=feature_work(snap)
+    ph,ledger,issues=inventory
+    fixture=(analysis or {}).get('fixture')
+    if fixture is None:fixture=from_geometry(snap,filename=part.name)
+    cfg=snap['config']
+    state=status(model=part,config=cfg,model_stamp=before)
+    review=[['装配',v] for v in (analysis or {}).get('review',())]
+    if not fixture.get('complete') and not state['case'].get('targets',{}).get('order'):
+        review.append(fixture.get('reason') or '核实本件检具基准')
+    walls={f['j']:f for f in snap['faces']}
+    keys={i:face_key(f) for i,f in walls.items()}
+    from keyways import suggestions as keyways
+    seats=keyways(snap['faces'],snap.get('bores',{}),keys)
+    from fit_standard import review_items
+    from geometric_frames import review_items as inspect_frames
+    actions=state['case'].get('targets',{}).get('actions',())
+    review.extend(review_items(actions,walls,keys,seats))
+    from keyway_standard import review_items as inspect_seats
+    review.extend(inspect_seats(actions,seats))
+    review.extend(inspect_frames(actions))
+    from standard_editions import review as editions, alerts
+    standards=editions(dict(case=state['case'],rules=state['rules']))
+    review.extend(alerts(standards))
+    queue=build(inventory,dict(issues=issues,fixture=fixture),model=before,config=cfg,
+                stage='inspect',extra=review)
+    from turning import list_lands
+    common=dict(model_digest=before,config=cfg,holes=ph['holes'],
+        outer_lands=list_lands(snap['faces'],face_key),
+        solid_profiles=ph.get('solid_profiles',[]),inventory=ledger['summary'],issues=issues,
+        rings=ledger['rings'],example_fixture_candidate=fixture,ai_review=queue)
+    from bore_recesses import suggestions as recesses
+    common['internal_recesses']=list(recesses(ph.get('internal_recesses',()),keys))
+    from round_pockets import suggestions as pockets
+    common['round_pockets']=pockets(ph.get('round_pockets',()),keys)
+    from solid_series import suggestions
+    common['solid_series']=suggestions(common['solid_profiles'],walls,keys)
+    from bore_pitch import suggestions as circles
+    common['solid_circles']=circles(common['solid_profiles'],walls,keys)
+    from half_sections import candidates
+    common['symmetry_candidates']=candidates(snap['faces'])
+    from taper_geometry import suggestions as tapers
+    common['tapers']=tapers(snap['faces'],face_key)
+    if standards:common['standards']=standards
+    common['keyways']=seats
+    from shaft_flats import suggestions as flats
+    common['shaft_flats']=flats(scan,keys)
+    from shaft_eccentric import suggestions as eccentric
+    common['shaft_offsets']=list(eccentric(scan.faces,keys))
+    from round_sections import suggestions as split_lands
+    common['interrupted_lands']=list(split_lands(walls,keys))
+    from slot_features import find, suggestions as slot_hints
+    from opening_sections import suggestions as openings
+    slots=find(walls,snap.get('bores',{}))
+    common['rounded_slots']=slot_hints(slots,keys)
+    from radius_surfaces import suggestions as radii
+    skip={j for s in slots if len(s['ends'])>1 for j in s['ends']}
+    skip.update(j for h in common['solid_profiles'] for j in h['faces'])
+    common['radius_candidates']=radii(walls,keys,skip)
+    common.update(openings(walls,slots,keys,native=True,symmetry=common['symmetry_candidates']))
+    if analysis is not None:
+        # No second face table and no mutable rule state in assembly evidence.
+        common['face_keys']={str(f['j']):face_key(f) for f in snap['faces']}
+        common['shaft_interfaces']=[dict(q,key=common['face_keys'][str(q['face'])])
+                                    for q in analysis.get('shaft_interfaces',())]
+    else:
+        common.update(faces=[dict(f,key=face_key(f)) for f in snap['faces']],
+                      wizards=snap['wizards'],rule_state=state)
+    return common
+
+
 def brief(api,part):
     """Read the source in isolation. No drawing, dimension, note or save operation."""
     from turret_scan import scan_model
-    from turret_production import feature_work
-    from turret_fixture import from_geometry
     before=digest(part)
     doc=api.work_open(part,True)
     try:
-        scan=scan_model(doc,api.call,api.vector)
-        ph,ledger,issues=feature_work(scan)
-        hint=from_geometry(vars(scan),filename=part.name)
-        faces=[dict(f,key=face_key(f)) for f in scan.faces]
-        return dict(model_digest=before,config=scan.config,faces=faces,wizards=scan.wizards,
-                    holes=ph['holes'],inventory=ledger['summary'],issues=issues,
-                    example_fixture_candidate=hint,rule_state=status(model=part,config=scan.config))
+        return brief_geometry(scan_model(doc,api.call,api.vector),part,before)
     finally:
         api.sw.CloseDoc(doc.GetTitle)
         ensure(before==digest(part),'分析期间源文件发生变化')

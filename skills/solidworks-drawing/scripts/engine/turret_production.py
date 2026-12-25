@@ -10,7 +10,7 @@ from turret_hole_intent import families, profile, entrance, hole_text, ring_inte
 from turret_drill_text import Z,D,number,pipe
 from turret_sections import section
 from turret_reproject import Projection,dot
-from turret_engine import circle_place,arrange,CANVAS
+from turret_engine import circle_place,CANVAS
 from association_guard import require,AssociationError
 
 def feature_work(scan):
@@ -30,6 +30,7 @@ def feature_work(scan):
     a=ph['coverage']
     stages=ledger['summary']
     issues=[]
+    issues.extend(('螺纹制式',[h['face']],h['thread_problem']) for h in ph['holes'] if h.get('thread_problem'))
     if stages['stations']!=len(ph['holes']):
         issues.append(('孔口数量与同轴分层统计不一致',stages['stations'],len(ph['holes'])))
     for name in ('wizard_cylinders_unassigned',):
@@ -145,6 +146,17 @@ def _projected_circle(r,locations,qs,limits):
     planes=[{k:i for k,i in locations[f]} for f in r['members']]
     common=set.intersection(*(set(p)for p in planes))
     if not common:raise ValueError('没有能同时看清全部分布孔口的正投影')
+    anchors={}
+    if len(planes)==2:
+        # Only edges incident to the bore proved in 3D may locate the sketch.
+        for view in common:
+            g=qs[view]
+            xy=g.paper(g.project(r['center'])[:2])
+            found=[i for i in g.ids(r.get('support',())) if g.edges[i][1]=='c' and
+                   g.edges[i][5]>=359.98 and dist(g.edges[i][2:4],xy)<.002]
+            if found:anchors[view]=found
+        common.intersection_update(anchors)
+        require(common,'两孔分布圆缺少可见的同轴内孔边')
     k=max(sorted(common),key=lambda k:qs[k].scale);q=qs[k]
     center=q.project(r['center'])[:2];radius=r['diameter']/2
     members=[p[k] for p in planes]
@@ -156,7 +168,8 @@ def _projected_circle(r,locations,qs,limits):
         angles.append(degrees(atan2(c[1]-center[1],c[0]-center[0]))%360)
     row=dict(view=k,center=q.paper(center),diameter=r['diameter'],angles=angles,
              members=members,even=r['even'],ring=r)
-    row['xy']=circle_place(row,q.scale,limits)
+    if anchors:row['bore_edges']=anchors[k]
+    if len(members)==2:row['xy']=circle_place(row,q.scale,limits)
     return row
 
 def _stages(h):
@@ -195,7 +208,7 @@ def _fields(rows,even,reverse):
 
 def _rows(schema,h):
     cb=h.get('counterbore') or h.get('recess') or {}
-    fields={'threaddesc':h['spec'],'tapdrldia':h['diameter'],'diam':h['diameter'],
+    fields={'threaddesc':h['spec'],'fstsze':h.get('wizard_size'),'tapdrldia':h['diameter'],'diam':h['diameter'],
             'tapdrldepth':h.get('bore_depth'),'depth':h.get('bore_depth')or h.get('nominal_bore_depth'),'threaddepth':h.get('nominal_thread_depth'),
             'cbdia':cb.get('diameter'),'cbdepth':cb.get('depth')}
     def field(match):
@@ -248,10 +261,13 @@ def _normalize_clusters(ph,hs,groups,extra_rings=()):
     return [g+[pairs[g[0]]] if len(g)==1 and g[0]in pairs else g for g in clusters.values()
             if len(g)!=1 or g[0]not in pairs or g[0]<pairs[g[0]]]
 
-def generate(scan,data,work,*,inventory=None,limits=CANVAS):
+def generate(scan,data,work,*,inventory=None,limits=CANVAS,blocked=()):
     t=perf_counter()
     ph,ledger,issues=inventory or feature_work(scan)
     issues=list(issues)
+    # Retain location failures from the geometry pass when rebuilding the physical inventory.
+    for issue in work.get('review',()):
+        if issue not in issues:issues.append(issue)
     hs={h['face']:h for h in ph['holes']}
     qs={k:Projection(v,data.G[k],data.A[k])for k,v in data.views.items()}
     faces={f['j']:f for f in raw(scan)['faces']}
@@ -265,6 +281,8 @@ def generate(scan,data,work,*,inventory=None,limits=CANVAS):
             projected.append(r)
         except Exception as e:issues.append(('分布圆',r['members'],str(e)))
     def row(members,locations,schema,role):
+        from thread_specs import field_schema
+        schema=field_schema(schema,hs[members[0]])
         # 先挑正视、整周且有外部留白的代表孔，选择时保留三维面身份。
         opts=[]
         for f in members:
@@ -289,14 +307,22 @@ def generate(scan,data,work,*,inventory=None,limits=CANVAS):
                         signature=label,expected=h)
         rep=candidate(opts[0])
         # 只允许同一组、同一视图且三维已识别的另一个孔作为替代附着。
-        backup=next((candidate(z) for z in opts[1:] if z[3]==rep['view'] and
-                     z[5]!=rep['source'] and not z[0]),None)
+        usable=[]
+        taken={rep['source']}
+        for z in opts[1:]:
+            if z[3]!=rep['view'] or z[5] in taken or z[0] or abs(z[8]-rep['value'])>.0001:
+                continue
+            other=candidate(z)
+            if _rows(schema,other['expected'])!=_rows(schema,rep['expected']):continue
+            usable.append(other)
+            taken.add(z[5])
         return dict(rep,members=members,schema=schema,rows=_rows(schema,rep['expected']),
-                    role=role,alternate=backup)
+                    role=role,alternate=usable[0] if usable else None,_origins=usable[1:])
     sections=[]
     ports=defaultdict(list)
     for members in _normalize_clusters(ph,hs,families(ph),ring_intent(ledger)):
         rows=[hs[i] for i in members];h=rows[0]
+        if any(r.get('thread_problem') for r in rows):continue
         try:
             if h['kind']=='stepped':
                 sections.extend(section(qs,r,limits) for r in rows)
@@ -368,13 +394,17 @@ def generate(scan,data,work,*,inventory=None,limits=CANVAS):
         except Exception as e:issues.append(('管螺纹断面',members,str(e)))
     from turret_sections import space_sections
     space_sections(sections,data,limits)
-    arrange(groups,data.views,data.G,work['chains']+[t for s in sections for t in s['tasks']],limits)
+    from turret_compact import projected_members, process_links
+    from pitch_space import arrange_wizard
+    constraints=work['chains']+[t for s in sections for t in s['tasks']]
+    openings=projected_members(ph,groups,qs) if patterns else {}
+    arrange_wizard(patterns,groups,data,openings,constraints,limits,issues,blocked)
     for m in groups:
-        if not m['xy']:issues.append(('缺少空白',m['members']))
+        if not m['xy']:issues.append(('缺少空白',m['members'],m['layout_review']))
     work.update(holes=[m for m in groups if m['xy']],circles=patterns,sections=sections,review=issues)
     # 入口面和工序都来自本次三维识别结果。不同深度的投影重合孔不能视为同一排。
-    from turret_compact import projected_members, process_links
-    work['openings']=projected_members(ph, work['holes'], qs)
+    work['openings']=(openings if patterns and len(work['holes'])==len(groups)
+                      else projected_members(ph, work['holes'], qs))
     centers=work.setdefault('centers',[])
     count=0
     for k,members in work['openings'].items():
@@ -399,7 +429,9 @@ def verify_text(t,h,count,role='hole'):
     if role=='reverse':
         equals(D+number(h['diameter']));return
     if h['kind']=='thread':
-        spec=h['spec']
+        from thread_specs import normalized,readback
+        s=readback(s)
+        spec=normalized(h['spec'])
         if h['tap_through']is not True:spec+=Z+number(h['nominal_thread_depth'])
         if h['bore_through']is not True:
             spec+=D+number(h['diameter'])+Z+number(h.get('bore_depth') or h['nominal_bore_depth'])
@@ -416,9 +448,15 @@ def verify_text(t,h,count,role='hole'):
         if h['bore_through'] is True:equals(head+(_countersink(h) or ''))
         else:equals(head+Z+number(h.get('bore_depth')or h['nominal_bore_depth']))
     elif h['kind']=='pipe':
+        # Keep the distinction between e.g. 1 1/4 NPT and 11/4 NPT.
+        spec=h['spec']
+        if ' ' in spec and '/' in spec:
+            from thread_specs import callout
+            require(callout(t.strip())[1]==spec,'管螺纹制式或尺寸代号不符')
+        spec=spec.replace(' ','')
         if h.get('opposing_bore') is not None:
-            equals(h['spec']);return
-        head=h['spec']+D+number(h['diameter'])+Z+number(h['bore_depth'])
+            equals(spec);return
+        head=spec+D+number(h['diameter'])+Z+number(h['bore_depth'])
         if not s.startswith(head):raise ValueError('管螺纹规格、孔径或实际钻深不符')
         stages=_stages(h)
         recess=stages.get('recess')
@@ -473,19 +511,43 @@ def emit(batch,job):
         return ann
     raise ValueError('没有同组可挂接孔口')
 
+def _precise_variables(ann,schema,h):
+    """Allow an inch-derived metric pilot to show the verified fourth decimal.
+    Only increase the precision of the driving variable, never its value.
+    """
+    fields=''.join(schema)
+    precision={}
+    for name,key in [('hw-tapdrldia','diameter'),('hw-tapdrldepth','bore_depth'),
+                     ('hw-threaddepth','nominal_thread_depth')]:
+        if '<'+name+'>' not in fields or not h.get(key):continue
+        digits=len(number(h[key]).partition('.')[2])
+        if digits>3:precision[name]=(digits,h[key])
+    if precision:
+        for v in ann.GetSpecificAnnotation.GetHoleCalloutVariables or ():
+            name=v.VariableName.lower()
+            if name not in precision:continue
+            digits,target=precision[name]
+            require(abs(v.Length*1000-target)<.00005,'向导变量与实际尺寸不符')
+            if v.Precision<digits:v.Precision=digits
+
 def verify_emitted(batch,ann,job,candidate):
     """SW 2021 may resolve the standard thread length instead of a custom wizard length.
     Accept a fallback only when the wizard and the driving cosmetic depth agree.
     Keep the parent callout, model reference and all unaffected live fields.
     """
     h=candidate['expected'];n=len(job['members']);role=job['role']
+    _precise_variables(ann,job['schema'],h)
     read=lambda:''.join(batch.api['ddtext'](ann))
     try:
-        verify_text(read(),h,n,role)
+        text=read()
+        verify_text(text,h,n,role)
         return
     except (ValueError,AssociationError):
         if (role!='hole' or h.get('kind')!='thread' or h.get('thread_end')!=0
             or h.get('tap_through') or '<hw-threaddepth>' not in job['schema'][0]):raise
+        from thread_specs import depth_only
+        revised=depth_only(''.join(text.split()),n,number(h['nominal_thread_depth']))
+        verify_text(revised,h,n,role)
         model=batch.b.V[candidate['view']].ReferencedDocument
         feat=model.FeatureByName(h['feature'])
         require(feat and feat.GetTypeName2=='HoleWzd','非直接孔向导特征')

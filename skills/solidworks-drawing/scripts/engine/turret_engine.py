@@ -6,7 +6,6 @@ import re
 from turret_patterns import analyze
 from turret_chains import plan as plan_chains
 from smart_dimensions import DIA, DEPTH, normalize
-from sheet_layout import overlap, bounds
 
 THREAD='<hw-threaddesc>'
 PILOT=DIA+'<hw-tapdrldia>'
@@ -24,14 +23,13 @@ def num(x):
 
 
 def choose_scale(span, width=1110., height=672.):
-    """第一角画法，横向为右视、前视、左视、后视，下排为俯视和仰视。尺寸为纸面毫米。"""
+    """第一角画法，横向为右视、前视、左视、后视，主视正上方为仰视、正下方为俯视。尺寸为纸面毫米。"""
     dx,dy,dz=map(float,span)
     if min(dx,dy,dz)<=0 or not all(map(isfinite,span)):raise ValueError('零件范围无效')
-    max_scale=min((width-270)/(2*(dx+dz)),(height-186)/(dy+dz))
-    ratio=next((z for z in (1.,1.25,1.5,2.,2.5,3.,4.,5.,6.,8.,10.,15.,20.,25.,40.,50.,100.)
-                if 1./z<=max_scale+1e-8),None)
-    if ratio is None:raise ValueError('几何超出可用图幅')
-    return ratio
+    max_scale=min((width-270)/(2*(dx+dz)),(height-186)/(dy+2*dz))
+    from drawing_scale import reduction
+    if max_scale<=0:raise ValueError('图幅不能满足视图及标注的最低留白')
+    return reduction(1./max_scale)
 
 
 def view_plan(span,limits=CANVAS):
@@ -40,23 +38,20 @@ def view_plan(span,limits=CANVAS):
     den=choose_scale(span,x1-x0,y1-y0)
     sx,sy,sz=dx/den,dy/den,dz/den
     gapx=(x1-x0-2*(sx+sz))/4.
-    gapy=(y1-y0-sy-sz)/2.
+    from turret_projection import centered
+    gapy=(y1-y0-sy-2*sz)/3.
     x=x0
     centers={}
     for k,size in zip('RFLB',(sz,sx,sz,sx)):
-        centers[k]=[x+(size+gapx)/2.,y1-(sy+gapy)/2.]
+        centers[k]=[x+(size+gapx)/2.,(y0+y1)/2.]
         x+=size+gapx
-    for k,base in [('U','F'),('D','B')]:
-        centers[k]=[centers[base][0],y0+(gapy+sz)/2.]
+    centers=centered(centers,y0+(gapy+sz)/2.,y1-(gapy+sz)/2.)
     return dict(denominator=den,centers=centers,limits=list(limits))
 
 
 def _thread(w):
-    size=(w.get('FastenerSize')or'').strip()
-    if re.fullmatch(r'\d+/\d+',size) and w.get('Type')==37:size='Rc'+size
-    if not re.fullmatch(r'(M\d+(?:\.\d+)?(?:[×x]\d+(?:\.\d+)?)?|(?:G|Rc)\d+/\d+)',size):
-        raise ValueError('未确认螺纹制式')
-    return size
+    from thread_specs import wizard_thread
+    return wizard_thread(w)
 
 
 def _precision(value):
@@ -221,46 +216,58 @@ def circle_place(p,scale,rect):
     return max(possible)[1]
 
 
-def arrange(items,views,geo,chains,limits=CANVAS):
-    """同视图共用外部文字列。候选沿轮廓分配，避让已占尺寸层与相邻视图。"""
-    blocked=[]
+def arrange(items,views,geo,chains,limits=CANVAS,*,blocked_boxes=(),alternatives=None):
+    """Plan only at eligible origins. Failed placements stay in review."""
+    if not items:return
+    from leader_space import options,place,occluded
+    blocked=list(blocked_boxes)
     for c in chains:
         x,y=c['xy']
         w,h=(6,2.7)if c['axis']=='h'else (2.7,6)
         blocked.append((x-w,y-h,x+w,y+h))
-    outlines={k:v['outline']for k,v in views.items()if k in geo and 'outline'in v}
-    for t in sorted(items,key=lambda t:(-len(''.join(t['rows'])),str(t['view']),t['center'][1])):
-        k=t['view'];x,y=t['center']
-        s=views[k]['scale']
-        radius=t['value']*s/2
-        l,b,r,u=outlines[k]
-        margin=min(17.,max(0.,min((r-l),(u-b))*.065))
-        l+=margin;b+=margin;r-=margin;u-=margin
-        w=4+max(sum(2.05 if ord(c)<128 else 3.55 for c in re.sub(r'<[^>]*>','〇',row)) for row in t['rows'])
-        top=5.;bottom=6.0 if len(t['rows'])>1 else 3.
-        choices=[]
-        for side in (-1,1):
-            base=(r if side>0 else l)+side*(w/2+5.)
-            for xx in [base,base+side*12,x+side*(radius+w/2+10),x+side*(radius+w/2+26)]:
-                elbow=xx-side*(w/2+1)
-                if (elbow-x)*side<.4:continue
-                for shift in (7,-7,16,-16,27,-27,38,-38,52,-52,67,-67,82,-82):
-                    yy=y+shift
-                    box=(xx-w/2,yy-bottom,xx+w/2,yy+top)
-                    if box[0]<limits[0]or box[2]>limits[2]or box[1]<limits[1]or box[3]>limits[3]:continue
-                    if any(overlap(box,r0)for key,r0 in outlines.items()if key!=k and overlap(r0,(l,b,r,u))is False):continue
-                    cost=hypot(yy-y,elbow-x)+sum(220 for f in blocked if overlap(f,box))
-                    if overlap((l,b,r,u),box):cost+=44.
-                    choices.append((cost,xx,yy,box))
-        if choices:
-            _,xx,yy,box=min(choices)
-            t['xy']=[round(xx,3),round(yy,3)]
-            blocked.append(box)
-        else:t['xy']=None
+    families=[]
+    for t in items:
+        extra=t.pop('_origins',())
+        row=[t]
+        # All substitutes come from the physical group's full 3D mouths.
+        # Do not borrow a similarly sized circle in a different operation.
+        for other in (t.get('alternate'),*extra):
+            if (other and t.get('alternate') and other['view']==t['view']
+                    and other['source'] in t['members'] and not t.get('seat_edges')
+                    and abs(other['value']-t['value'])<.0001):
+                row.append(dict(other,rows=t['rows']))
+        if alternatives:
+            row.extend(dict(r,rows=t['rows']) for r in alternatives.get(id(t),()))
+        families.append(row)
+    assignments=place(options(families,views,geo,limits,blocked))
+    for i,t in enumerate(items):
+        t.pop('layout_review',None)
+        pick=assignments.get(i)
+        if pick is None:
+            x,y=t['center']
+            radius=t['value']*views[t['view']]['scale']*.5
+            conflicts=[list(b) for b in blocked if hypot(max(b[0]-x,0.,x-b[2]),
+                                                        max(b[1]-y,0.,y-b[3]))<=radius+.3]
+            t['layout_review']=dict(view=t['view'],center=[x,y],obstructions=conflicts,
+                fully_covered=occluded(t['center'],radius,conflicts),
+                eligible_origins=[list(v['center']) for v in families[i]],
+                next_step='核实占位属性，先调整允许移动的尺寸和文字，保留固定禁区' if conflicts else
+                          '核对相邻孔和两向定位，比较局部放大或另一常规视图')
+            t['xy']=None
+            continue
+        ref=int(pick[11])
+        if ref:
+            if t.get('alternate'):
+                old={key:t[key] for key in t['alternate']}
+                t.update(families[i][ref])
+                t['alternate']=old
+            else:
+                t.update(families[i][ref])
+        t['xy']=[round(float(v),3) for v in pick[:2]]
 
 
 def plan(geo,adj,faces,wizards,views,*,bores=None,approved_depths=None,annotations=None,
-         supports=None,groups=None,requirements=None,datums=None,limits=CANVAS,sections=None,physical_inventory=False):
+         supports=None,groups=None,requirements=None,datums=None,limits=CANVAS,sections=None,physical_inventory=False,blocked=()):
     start=perf_counter()
     scales={k:views[k]['scale']for k in geo}
     if sections is None:sections=[k for k in geo if views[k].get('type')==2]
@@ -286,7 +293,7 @@ def plan(geo,adj,faces,wizards,views,*,bores=None,approved_depths=None,annotatio
                     raise ValueError('实际孔口发生变化')
             dispatch.extend(result)
         except (ValueError,KeyError,TypeError)as e:errors.append([fam['view'],fam['target'],str(e)])
-    chains=plan_chains(geo,adj,faces,views,reco,datums=datums,bounds=limits)
+    chains=plan_chains(geo,adj,faces,views,reco,datums=datums,bounds=limits,review=errors,blocked=blocked)
     arrange(dispatch,views,geo,chains,limits)
     for t in dispatch:
         if not t['xy']:errors.append([t['view'],t['edge'],'孔尺寸未找到留白'])
@@ -295,5 +302,6 @@ def plan(geo,adj,faces,wizards,views,*,bores=None,approved_depths=None,annotatio
                         groups=groups,requirements=requirements,wizards=wizards)
     return dict(holes=[t for t in dispatch if t['xy']],circles=pcs,chains=chains,centers=reco['centerlines'],
                 finishes=sf['finishes'],rebindings=sf.get('rebindings',[]),machined=sf['machined'],
+                finish_additions=sf['additions'],finish_coverage=sf['coverage'],finish_review=sf['review'],
                 review=errors,statistics=dict(mouths=len(mouths),groups=len(reco['families']),
                 patterns=len(pcs),dimensions=len(chains),seconds=round(perf_counter()-start,4)))

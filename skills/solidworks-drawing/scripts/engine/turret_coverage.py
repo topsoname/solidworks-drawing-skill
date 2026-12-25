@@ -272,17 +272,17 @@ def _fit(points):
 
 
 def _rings(model):
-    planes = []
+    stations = []
     for hole in model.holes:
         a, center = hole['axis'], hole['center']
         z = dot(a, center)
-        match = next((p for p in planes if dist(p[0],a)<1.e-6 and abs(p[1]-z)<=TOL), None)
+        match = next((p for p in stations if dist(p[0],a)<1.e-6 and abs(p[1]-z)<=TOL), None)
         if match is None:
             match = (a, z, [])
-            planes.append(match)
+            stations.append(match)
         match[2].append(hole)
     candidates = []
-    for a, z, holes in planes:
+    for a, z, holes in stations:
         if len(holes) < 2:
             continue
         u, v = basis(a)
@@ -361,6 +361,25 @@ def _rings(model):
                 elif (near and len(members)==2 and sum(map(len,full))==2 and
                       abs(members[0]['diameter'] - members[1]['diameter']) <= TOL and
                       members[0]['plane'] is not None and members[0]['plane']==members[1]['plane']):
+                    # Equal radii to a boss or an outer rim also occur in straight
+                    # rows. Two points need an actual internal cylindrical land.
+                    plane = members[0]['plane']
+                    verified = []
+                    for f in near:
+                        if not f.get('rev') or 2*f['props'][6]+max(h['diameter']for h in members)>=dia-TOL:
+                            continue
+                        ends = list(planes(f,a,model))
+                        if any(i==plane and abs(height-z)<=TOL for height,i in ends):
+                            verified.append(f)
+                        elif f['j'] not in model.bores:
+                            # Older scans omit edges on non-wizard cylinders.
+                            lo,hi = limits(f,a)
+                            if (abs(hi-z)<=TOL and hi-lo>TOL and
+                                    abs(f['code'][1]-2*pi*f['props'][6]*(hi-lo))<=.05):
+                                verified.append(f)
+                    if not verified:
+                        continue
+                    near = verified
                     evidence = 'two_holes_common_plane_and_adjacent_axis'
                 elif (len(members)>=5 and any(len(g)==len(members) for g in full) and
                       (angle_data['even'] or 'grid_pitch' in angle_data)):
@@ -378,7 +397,22 @@ def _rings(model):
                            support=sorted(f['j'] for f in near), evidence=evidence, **angle_data)
                 candidates.append((len(native), len(members), len(near), row, by_wizard))
     used, rings = set(), []
+    alternatives = defaultdict(list)
+    for _,count,_,row,_ in candidates:
+        if count==2:
+            for member in row['members']:
+                alternatives[member].append(row)
+    ambiguous = set()
     for _, _, _, ring, subgroups in sorted(candidates, key=lambda c:c[:3], reverse=True):
+        if len(ring['members'])==2 and not used.intersection(ring['members']):
+            choices = [m for m in ring['members'] if sum(not used.intersection(q['members'])
+                       for q in alternatives[m])>1]
+            if choices:
+                for m in set(choices)-ambiguous:
+                    model.unresolved.append(dict(member=m, reason='ambiguous_pair_axis',
+                        axes=[r['center'] for r in alternatives[m] if not used.intersection(r['members'])]))
+                    ambiguous.add(m)
+                continue
         if used.intersection(ring['members']):
             continue
         used.update(ring['members'])

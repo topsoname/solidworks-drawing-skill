@@ -198,6 +198,61 @@ class ProjectionTests(unittest.TestCase):
                       {'front':view,'detail':detail},recognized,bounds=(20,10,450,400))
         self.assertEqual([(x['view'],x['value'])for x in result],[('front',20.)])
 
+    def test_short_depth_shares_arrow_tail_outside_the_section(self):
+        for i in (0,1):
+            def pair(x,y):
+                return (x,y) if i==0 else (y,x)
+            edges={j:[j,'l',*pair(60,z),*pair(110,z)] for j,z in enumerate([64,104])}
+            data=Obj(G={'cut':edges},views={'cut':dict(scale=.5)})
+            tasks=[dict(axis='hv'[i],kind='depth',xy=pair(60+x,102),value=val,arrow=side,
+                        edges=[ix,ix+1])
+                   for ix,(x,val,side) in enumerate([(6.5,26,0),(15.5,10,1)])]
+            space_sections([dict(view='cut',origin=pair(60,84),tasks=tasks)],data,(20,10,160,160))
+            a,b=[t['xy'] for t in tasks]
+            self.assertEqual(a[1-i],b[1-i])
+            self.assertGreaterEqual(abs(a[1-i]-84),27.)
+            self.assertEqual((a[i],b[i]),(66.5,75.5))
+            self.assertEqual([t['edges'] for t in tasks],[[0,1],[1,2]])
+
+    def test_nested_depths_clear_a_wall_beside_the_outer_level(self):
+        for i in (0,1):
+            def pt(x,y):return (y,x) if i else (x,y)
+            edges={j:[j,'l',*pt(55,z),*pt(152,z)] for j,z in enumerate((70,130))}
+            data=Obj(G={'cut':edges},views={'cut':dict(scale=1.)})
+            tasks=[dict(axis='hv'[i],kind='depth',xy=pt(55+d/2,118),value=d,
+                        arrow=int(d<20),edges=[0,1]) for d in (64,8)]
+            row=dict(view='cut',origin=pt(55,100),tasks=tasks)
+            space_sections([row],data,(12,12,180,180))
+            long,short=[abs(t['xy'][1-i]-100) for t in tasks]
+            self.assertGreaterEqual(short,37.)
+            self.assertEqual(long-short,8.)
+            self.assertEqual([t['xy'][i] for t in tasks],[87.,59.])
+            # A tight sheet must still retain available inner space.
+            for t in tasks:t['xy']=pt(t['xy'][i],118)
+            space_sections([row],data,pt(10,64)+pt(170,136))
+            self.assertTrue(all(abs(t['xy'][1-i]-100)<30. for t in tasks))
+
+    def test_rendered_section_label_keeps_the_whole_depth_group_clear(self):
+        import turret_native as native
+        # Empty note text may still display a B-B label above the section.
+        show=Obj(GetType=6,Visible=1)
+        hide=Obj(GetType=6,Visible=0)
+        b=Obj(call=lambda x:x,ob={'cut':dict(visible=show,hidden=hide)})
+        row=dict(t=6,s='',text=[['B-B',99.,144.,0.,3.5,0.]])
+        with patch.object(native,'display',return_value=row) as display:
+            fixed=native.view_note_boxes(b)
+            display.assert_called_once_with(b,'cut',show)
+        self.assertEqual(len(fixed),1)
+        edges={j:[j,'l',55,z,152,z] for j,z in enumerate((70,130))}
+        data=Obj(G={'cut':edges},views={'cut':dict(scale=1.)})
+        tasks=[dict(axis='h',kind='depth',xy=(55+d/2,118),value=d,
+                    arrow=int(d<20),edges=[0,1]) for d in (64,8)]
+        section=dict(view='cut',origin=(55,100),tasks=tasks)
+        space_sections([section],data,(12,12,180,180),blocked=fixed)
+        long,short=[t['xy'][1] for t in tasks]
+        self.assertLessEqual(short,63.)
+        self.assertEqual(short-long,8.)
+
     def test_parallel_depths_placed_outward(self):
         edges={1:[1,'c',110,115,8,180,0,[0,0,0],[0,0,0]],
                2:[2,'c',110,126,8,180,0,[0,0,0],[0,0,0]]}

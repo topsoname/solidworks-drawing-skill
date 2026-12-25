@@ -171,7 +171,7 @@ def pack(ann,geometry,views,supports,*,guides=None,targets=None,
             if row['t']!=4 or row.get('type')not in (5,6) or row.get('tol'):continue
             ref=supports.get(k,{}).get(row['n'])
             if not ref:continue
-            g=_arrow(row,geometry[k],views[k]['scale'],ref,views[k].get('mat'))
+            g=_arrow(row,geometry[k],views[k]['scale'],ref,views[k].get('mat'),views[k].get('half_mids'))
             if not g:g=(extra or {}).get(key)
             if not g or _joined(row,seq):continue
             g['detail']=(details or {}).get(k)

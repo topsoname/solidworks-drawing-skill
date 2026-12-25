@@ -137,6 +137,10 @@ class Layout:
                     self.add((k,j),'e',g[2:6])
                 elif g[1]=='c' and g[5]>.001:
                     radius=scales[k]*g[4]/2
+                    if g[10:11]==['projected']:
+                        from projection_rims import segments
+                        for seg in segments(g[2:4],radius,g[11]):self.add((k,j),'e',seg)
+                        continue
                     if abs(hypot(g[7][0]-g[2],g[7][1]-g[3])-radius)>.02:continue
                     if abs(dist(g[8][:2],g[2:4])-radius)>.02: continue
                     theta=atan2(g[7][1]-g[3],g[7][0]-g[2])

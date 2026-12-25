@@ -8,7 +8,7 @@ import json
 from math import isfinite, tau, hypot
 from pathlib import Path
 import re
-from turret_scan import _Objects
+from turret_scan import _Objects, face_bounds
 
 
 class VerifyError(RuntimeError):
@@ -75,7 +75,7 @@ def _segment(seg, start):
 def _face(face, surface):
     kind = int(surface.Identity)
     # 同一孔的两侧端面、同位置但深度不同的台阶由实体参数和三维范围判别。
-    result = ['face', kind, _number(face.GetArea * 1e6, 3), _mm(face.GetBox, 6, 3)]
+    result = ['face', kind, _number(face.GetArea * 1e6, 3), _mm(face_bounds(face), 6, 3)]
     if kind == 4001:
         result.append([_number(x) for x in face.Normal])
     elif kind in (4002, 4003, 4004, 4005):
@@ -99,7 +99,8 @@ def _edge(edge, cp, call, objects):
     curve = call(edge.GetCurve)
     _require(curve is not None, '边缺少曲线')
     a, b = _mm(cp.StartPoint), _mm(cp.EndPoint)
-    if curve.Identity == 3001:
+    from turret_scan import straight_section
+    if curve.Identity == 3001 or (curve.Identity==3006 and straight_section(curve,cp,call)):
         _require(a != b, '实体直线边长度为零')
         geo = ['line', *sorted([a, b])]
     elif curve.Identity==3003 and call(curve.IsEllipse):
@@ -175,6 +176,21 @@ def _linear_axis(dd,span=None,anchor=None,lines=None):
         rank=max(p[:2] for p in choices)
         axes={p[2] for p in choices if p[:2]==rank}
         if len(axes)==1:return next(iter(axes))
+        if rank[0] and axes=={'h','v'}:
+            # A witness can be exactly as long as the dimension. Only the
+            # dimension touches a perpendicular witness at BOTH endpoints.
+            closed=set()
+            for a,b in lines:
+                if abs(hypot(a[0]-b[0],a[1]-b[1])-abs(span))>=.005:continue
+                axis=0 if abs(a[1]-b[1])<.0015 else 1
+                j=1-axis
+                if abs(a[j]-b[j])>.0015:continue
+                def meets(p):
+                    return any(abs(u[axis]-v[axis])<.0015 and abs(p[axis]-u[axis])<.003
+                               and abs(u[j]-v[j])>.01 and min(u[j],v[j])-.003<=p[j]<=max(u[j],v[j])+.003
+                               for u,v in lines)
+                if meets(a) and meets(b):closed.add('hv'[axis])
+            if len(closed)==1:return next(iter(closed))
     return 'unknown'
 
 
@@ -194,10 +210,15 @@ def _dimension(di, dd, *, scale=None, anchor=None, lines=None):
         result.update(type=2, axis={11: 'h', 12: 'v'}.get(typ) or _linear_axis(dd,span,anchor,lines))
     if typ in (2, 3, 6, 11, 12):
         result['side'] = di.ArrowSide
+    if typ == 5:
+        result['diametric'] = bool(di.Diametric)
     if typ == 6:
         result['solid'] = bool(di.SolidLeader)
     if tc >= 2:
         result['tolerance'].update(low=_number(tol.GetMinValue), high=_number(tol.GetMaxValue))
+        if tc in (7, 8, 9):
+            from size_limits import read_fit
+            result['tolerance']['fit'] = list(read_fit(tol))
         if tc in (2, 4, 8):
             result['tolerance']['follow'] = bool(tol.GetFontUseDimension)
     if hole:
@@ -250,7 +271,10 @@ def _annotation(a, name, view, sheet, call, links, objects, scale=None):
     if kind == 4:
         row['dimension'] = _dimension(obj, dd, scale=scale, anchor=row['position'])
     elif kind == 7:
-        row['symbol'] = obj.GetSymbolType
+        from surface_process import capture, verify_display
+        row['process'] = capture(obj)
+        verify_display(row['process'],[text for text,_ in row['text']])
+        row['symbol'] = row['process'].pop('symbol')
     return row
 
 

@@ -26,6 +26,9 @@ python ./scripts/review_plan.py --input ./plan.json --details
 | `ring` | 同一入口面内的分布圆标识，可省略。共用圆但工序不同的孔用各自的 `operation`。 |
 | `verified_axes` | 可选，结构为 `{"面标识":{"圆标识":[x,y]}}`。仅两孔或需独立校核定心轴线时，必须从真实轴线取得圆心。 |
 | `callouts` | 实际标注清单。每项给出所指物理孔的 `members`、标出的数量 `count`，并独立录入标注里的 `bore`、`thread`、`counterbore`。 |
+| `thread_checks` | 可选。按 `size`、`member`（`hole`、`shaft` 或 `pair`）及 `standard` 检查普通或梯形螺纹。普通螺纹按 [GB/T 193-2003](https://std.samr.gov.cn/gb/search/gbDetailed?id=71F772D79C26D3A7E05397BE0A0AB82A) 的部分常用直径与螺距组合初筛，按 [GB/T 197-2018](https://std.samr.gov.cn/gb/search/gbDetailedCNF?id=71F772D826B6D3A7E05397BE0A0AB82A) 识别旋合长度组和旋向。未收录的组合留待核实。梯形螺纹已选 [GB/T 5796.4-2022](https://std.samr.gov.cn/gb/search/gbDetailedCNF?id=DAB8B40046B4896BE05397BE0A0A0B32) 时复核中径等级与公差带位置、导程和螺距的关系。共用标准可填 `thread_standard`。不同版本或未确认标准的标记交由 AI 复核。 |
+| `evidence_checks` 中的 `thread_sources` | 当配对件、明细和答案的螺纹标记需要对照时，用 `{"id":"plug","kind":"thread_sources","hole":"M10×1.25","shaft":"M10×1.25","sources":{"parts_list":"M10×1.25","draft":"M10×1","reference":"M10×1"},"standard":"GB/T 193-2003"}`。只取螺纹段，螺栓长度另外核实。先比内外螺纹的直径、螺距、线数和旋向，再分别对照原明细、练习稿和参考解。练习稿与一致的三项原始依据冲突时，可取 `proposal` 复核名义规格。保留公差带及旋合长度要求。未指定标准时仍可对照明写的螺距，不能代入粗牙默认值。只有查证版次与对应条文后才能把差异归因于标准变更。 |
+| `thread_pairs` | 可单独核对实际旋合的普通螺纹，如 `{"thread_standard":"GB/T 193-2003","thread_pairs":[{"id":"a","hole":"M8-6H-LH","shaft":"M8×1.25-6g-LH"}]}`。两端分别配对，不能用一个端头的旋向替代另一端。仅有螺纹核对时可不填孔清单和几何阈值，不能据此确认孔覆盖或配合可用。 |
 | `dimensions` | 可选。每项用 `span` 表示模型跨距，`scale` 表示图长除以实长，`text_width`、`arrow_length`、`gap` 均为图纸上的实际毫米数。 |
 
 当前输入约定所有层的起算面相同。不同起算面、异形锪口及特殊螺纹需要独立核对。孔的名义尺寸和深度按已核实数值比较。空间匹配阈值不会放宽工艺值核对。

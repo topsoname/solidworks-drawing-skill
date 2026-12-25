@@ -94,7 +94,11 @@ def _select(doc, view, line, tip):
 
 def place(api, doc, view, old, frames, frame_xy, tip, alternate=None):
     """先建新公差，确认文字、落点和实际引用。调用者须在整批验证后再移除旧公差。"""
+    from geometric_frames import normalize,capture,expected
     call = api['call']
+    prepared = normalize(frames,'edge')
+    require(capture(call(old.GetSpecificAnnotation),call)==expected(prepared),
+            '旧公差与移位计划内容不同，不能仅靠显示文字替换')
     require(any(a == old for a in view.GetAnnotations or ()), '公差不在目标视图')
     attached, = old.GetAttachedEntities3
     if not shape(view, attached):
@@ -107,26 +111,35 @@ def place(api, doc, view, old, frames, frame_xy, tip, alternate=None):
         source(view, old, call)
         return old
     edge = _edge(view, old, alternate)
+    return insert(api, doc, view, edge, frames, frame_xy, tip, previous=old)
+
+
+def insert(api, doc, view, edge, frames, frame_xy, tip, *, previous=None):
+    """Build directly on an approved model edge, without a temporary tolerance."""
+    from geometric_frames import normalize, write, capture, expected
+    call = api['call']
+    prepared = normalize(frames, 'edge')
+    vecd = api.get('vecd')
+    if vecd is None:
+        from runner import vecd
     doc.ClearSelection2(True)
     require(doc.ActivateView(view.GetName2), '无法激活面公差所属视图')
     locked = view.FocusLocked
     try:
         view.FocusLocked = True
-        line = _segment(doc, view, edge, tip, api['vecd'], call)
+        line = _segment(doc, view, edge, tip, vecd, call)
         _select(doc, view, line, tip)
         gt = call(doc.InsertGtol)
         doc.ClearSelection2(True)
         require(gt is not None, '形位公差创建失败')
-        for i, (symbol, number, datums) in enumerate(frames, 1):
-            gt.SetFrameSymbols2(i, '<IGTOL-'+symbol+'>', number.startswith('D'), '',
-                                False, '', '', '', '')
-            require(gt.SetFrameValues2(i, number.lstrip('D'), '', *(list(datums)+['']*3)[:3]),
-                    '形位公差数值写入失败')
+        write(gt,prepared,call)
         new = gt.GetAnnotation
         new.SetLeader3(1, 0, True, False, False, False)
         api['move'](new, *frame_xy)
-        require(not new.IsDangling and api['ddtext'](new) == api['ddtext'](old)
-                and any(a == new for a in view.GetAnnotations or ()), '新旧公差内容或所属视图不符')
+        require(not new.IsDangling and capture(gt,call) == expected(prepared)
+                and any(a == new for a in view.GetAnnotations or ()), '面公差内容或所属视图不符')
+        if previous is not None:
+            require(api['ddtext'](new) == api['ddtext'](previous), '面公差内容改变')
         actual, = new.GetAttachedEntities3
         require(_same_line(actual, line) and new.GetLeaderCount == 1, '面公差关联对象不正确')
         coords = new.GetLeaderPointsAtIndex(0)

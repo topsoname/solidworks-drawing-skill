@@ -315,7 +315,7 @@ def _match_heads(a,job):
     """按纸面实际端点对应 SW 的两只箭头。API 返回顺序可以与尺寸增量方向相反。"""
     dim = a.GetSpecificAnnotation
     require(a.GetType==4 and not a.IsDangling and dim.Type2 in (2,11,12)
-            and not dim.GetOverride and not dim.IsHoleCallout and dim.ArrowSide==1
+            and not dim.GetOverride and not dim.IsHoleCallout and dim.ArrowSide==job.get('arrow',1)
             and abs(dim.GetDimension2(0).SystemValue*1000-job['value'])<.0001,
             '箭头没有对应原始线性尺寸')
     data = a.GetDisplayData

@@ -23,6 +23,42 @@ def make_case(cx, cy, dia, scale, side):
 
 
 class VaryingGeometry(unittest.TestCase):
+
+    def test_native_semicircle_trim_controls_the_permitted_side(self):
+        from types import SimpleNamespace as NS
+        from math import pi
+        from turret_clearance import bind_half_arcs, _arrow, _pose
+        for sign,scale in ((1,1.),(-1,.5)):
+            g,views,ann,refs=make_case(150,300,34.,scale,1)
+            row=ann['demo'][0]
+            row.update(type=5,value=17.)
+            edge=g['demo'][381]
+            edge[5]=180.
+            edge[7]=[150.,300+17.*scale,2.]
+            edge[8]=[150.,300-17.*scale,2.]
+            m=[1.,0.,0.,0.,1.,0.,0.,0.,1.,.15,.30,.002,scale]
+            views['demo']['mat']=m
+            xyz=[0.,0.,0.,0.,0.,1.,.017]
+            cp=NS(UMaxValue=pi,UMinValue=0.,StartPoint=(0.,.017,0.),EndPoint=(0.,-.017,0.))
+            part=NS(GetCurve=NS(CircleParams=xyz),GetCurveParams3=cp,
+                    GetClosestPointOn=lambda x,y,z:(sign*abs(x),y,z))
+            scene=NS(E={'demo':{381:part}},G=g,views=views)
+            def info():
+                return _arrow(row,g['demo'],scale,[381],m,views['demo'].get('half_mids'))
+            self.assertIsNone(info())
+            bind_half_arcs(scene,refs,lambda u:u)
+            if sign==1:
+                self.assertIsNotNone(info())
+                self.assertIsNotNone(_pose(row,info(),*row['p'][:2]))
+                self.assertTrue(plan_dimensions(g,views,ann,refs)['moves'])
+            else:self.assertIsNone(info())
+            views['demo']['half_mids'][381][2]+=.006
+            self.assertIsNone(info())
+            part.GetClosestPointOn=lambda *pt:pt
+            bind_half_arcs(scene,refs,lambda u:u)
+            self.assertNotIn('half_mids',views['demo'])
+            self.assertIsNone(info())
+
     def test_relocated_mirrored_rescaled(self):
         for cx, cy, dia, scale, side in [(150, 300, 34., 1., 1), (350, 440, 70., .5, -1),
                                            (570, 280, 15., 2., -1)]:

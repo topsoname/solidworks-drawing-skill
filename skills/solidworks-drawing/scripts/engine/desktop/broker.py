@@ -17,7 +17,14 @@ def atomic(path,data):
         except PermissionError:
             if attempt==19:raise
             time.sleep(.025)
-def read(path):return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+def read(path):
+    # Windows may deny a concurrent open while the service replaces the heartbeat.
+    # Only retry the file read. Never create a second acquisition or job.
+    for i in range(10):
+        try:return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+        except PermissionError:
+            if i==9:raise
+            time.sleep(.025)
 def bounded(path,root):
     p=Path(path).resolve();r=Path(root).resolve()
     if not p.is_relative_to(r):raise ValueError('Path outside configured workspace')

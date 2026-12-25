@@ -48,6 +48,16 @@ def locate(analysis, *, primary_face=None):
             if item['role']!='motor_register' or not ids.intersection(item.get('direct_mates',())):continue
         elif primary_face not in ids:
             continue
+        if 'engagements' in item:
+            physical = [q for q in item['engagements'] if q['face'] in ids and
+                        (q['direct_mate'] and q.get('end_faces') if primary_face is None
+                         else q['face']==primary_face)]
+            if not physical or (primary_face is None and len({q['instance'] for q in physical})!=1):
+                continue
+            ids={q['face'] for q in physical}
+            spans=dict(zip(item['faces'],item['intervals']))
+            item=dict(item, faces=sorted(ids), intervals=[spans[i] for i in sorted(ids)],
+                      engagements=physical)
         for axis in analysis.get('axes',()):
             if not ids.issubset(axis['bores']) or not axis.get('bearing_seats'):continue
             if abs(_dot(stop['normal'],axis['direction']))<.99999:continue
@@ -57,6 +67,8 @@ def locate(analysis, *, primary_face=None):
         return result
     seat,axis=centers[0]
     faces['C']=sorted(seat['faces'])
+    if 'engagements' in seat:
+        result['engagements']=seat['engagements']
     result['order'].append('C')
     result.update(complete=True,axis={k:axis[k] for k in ('center','direction')},
                   diameter=seat['diameter'],intervals=seat['intervals'],fit=seat.get('fit'))
@@ -227,5 +239,12 @@ def verify(fixture,proof,adjacent,*,fit=None,position_groups=None,position_targe
                 '位置度未关联实际安装孔组')
     pos=[text(r) for r in controls]
     if position_groups is not None:require(len(pos)==position_groups,'关键安装孔位置度数量不符')
-    require(all(s.endswith(''.join(fixture['order'])) for s in pos),'位置度引用次序不符')
+    for row,s in zip(controls,pos):
+        if 'frames' not in row:
+            require(s.endswith(''.join(fixture['order'])),'位置度引用次序不符')
+            continue
+        frames=[r for r in row['frames'] if r['symbol']=='<IGTOL-POSI>']
+        order=list(fixture['order'])
+        require(frames and all(r['datums']==order+['']*(3-len(order)) for r in frames),
+                '位置度共同基准分格或引用顺序不符')
     return dict(labels=sorted(labels),mount_controls=len(pos),diameter=d)

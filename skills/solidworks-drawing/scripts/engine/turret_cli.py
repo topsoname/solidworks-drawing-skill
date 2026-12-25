@@ -148,6 +148,30 @@ def _close(lease, timing, *, startup_failed=False):
     return done
 
 
+def _request_lease(owner, timing):
+    """A client read can fail after a successful acquisition. Do not enqueue again."""
+    from drawing_delivery import DeliveryError
+    try:
+        return invoke('acquire', '--owner', owner, '--workroot', POOL, '--wait', 150)
+    except (DeliveryError,PermissionError) as exc:
+        if 'heartbeat.json' not in str(exc).casefold() or not LEASE.is_file():raise
+        lease=_read(LEASE)
+        if (lease.get('owner')!=owner or not lease.get('lease_id') or
+                Path(lease.get('workroot','')).resolve()!=POOL.resolve()):
+            raise
+        for attempt in range(4):
+            time.sleep(.05*(attempt+1))
+            try:
+                check=invoke('lease','--lease',LEASE,'--wait',60)
+            except (DeliveryError,PermissionError) as retry:
+                if 'heartbeat.json' not in str(retry).casefold() or attempt==3:raise
+                continue
+            ensure(check.get('lease_id')==lease['lease_id'] and _read(LEASE)==lease,
+                   '恢复连接时独立桌面租约发生变化')
+            timing['reconnected']=True
+            return check
+
+
 def _acquire(timing):
     """若另一个实例同时启动，先重连本次租约。未提交任何出图任务前才允许换新租约。"""
     if _release_closed():timing["closed_lease_recovered"]=True
@@ -156,7 +180,7 @@ def _acquire(timing):
         from contextlib import nullcontext
         from turret_delivery import OPTIONS
         with (startup(BROKER/'runtime') if OPTIONS.get('optimize_startup') else nullcontext(False)) as paused:
-            check = invoke('acquire', '--owner', owner, '--workroot', POOL, '--wait', 150)
+            check = _request_lease(owner, timing)
         timing['temporary_startup'] = paused
         while check.get('state') in ('starting', 'checking'):
             check = invoke('lease', '--lease', LEASE, '--wait', 60)
@@ -267,6 +291,7 @@ def run(model, *, drawing=None, out=None, cache_only=False, session=None, assemb
     if job is None:
         if cache_only:
             return None
+        if callable(session):session=session()
         job = _launch(cache, request, timing) if session is None else _launch(cache, request, timing, session)
     if not job['cached']:
         timing.update(draw_seconds=job['draw_seconds'], verify_seconds=job['verify_seconds'])

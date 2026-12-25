@@ -15,7 +15,8 @@ def qty(n,live=True):
 def layers(data):
     return '\r\n'.join(data)
 def thread(rows,*,combined=False,uniform=False):
-    keys={(t['kind'],t['spec'],t['diameter'],t.get('tap_through'),t.get('bore_through'),
+    from thread_specs import identity
+    keys={(t['kind'],identity(t),t['diameter'],t.get('tap_through'),t.get('bore_through'),
            t.get('nominal_thread_depth'),t.get('nominal_bore_depth'))for t in rows}
     if len(keys)!=1 or rows[0]['kind']!='thread':raise ValueError('不同要求的孔不能共用攻丝参数')
     r=rows[0]
@@ -44,7 +45,8 @@ def depth_at_entry(actual):
     if depth<=0:raise ValueError('孔深小于孔口改变量')
     return depth
 def pipe(spec,n=1,*,recess=None,steps=(),each_group=False,changed_pilot=None,dynamic_spot=False):
-    if not spec.startswith('Rc'):raise ValueError('缺少管螺纹规格')
+    from thread_specs import pipe_field
+    pipe_field(spec)
     head=qty(n,not each_group)+spec
     body=[TAP if changed_pilot is None else D+number(changed_pilot[0])+Z+number(changed_pilot[1])]
     if recess:

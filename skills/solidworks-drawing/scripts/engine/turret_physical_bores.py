@@ -115,7 +115,8 @@ def _record(h, ff, planes):
         if host is not None:
             form,diameter = 'intersection',None
     bore = h.get('tap_drill_diameter') or h['diameter']
-    row = {k:h.get(k)for k in ('face','feature','spec','kind','origin','nominal_bore_depth',
+    row = {k:h.get(k)for k in ('face','feature','spec','thread_class','standard','fastener_type',
+                             'thread_problem','wizard_size','kind','origin','nominal_bore_depth',
              'nominal_thread_depth','bore_through','tap_through','thread_depth','bore_depth',
              'thread_depth_if_original','counterbore','exit_face','wall','thread_end','bore_end')}
     row.update(entry_face=host,center=p,entry=p,normal=n,axis=[-v for v in n],diameter=bore,
@@ -344,12 +345,33 @@ def build_holes(scan):
         segments.append(seg)
         if h:
             h['segments'].append(seg)
-        elif seg['role']=='independent_cylinder':
-            a = m._find_plane(ff,t['start'],t['normal'],planes)
-            b = m._find_plane(ff,t['stop'],t['normal'],planes,-1)
-            structures.append(dict(face=i,diameter=t['diameter'],length=t['length'],ends=[a,b],
-                                   centers=[t['start'],t['stop']],feature=ff[i]['ft'],
-                                   through=a is not None and b is not None,process=None))
+        elif seg['role'] in ('independent_cylinder','structural_profile') and t['full']:
+            structures.append(dict(face=i,diameter=t['diameter'],length=t['length'],
+                                   centers=[t['start'],t['stop']],feature=ff[i]['ft']))
+    from solid_bores import reconstruct
+    from cross_bores import recover
+    excluded=set(direct)|set(owner)|{row['face'] for row in structures}
+    crossings=recover(ff,inner,raw.get('bores',{}),excluded)
+    profiles=reconstruct(ff,inner,raw.get('bores',{}),structures,crossings)
+    from radial_seats import connect as recover_seats
+    profiles=recover_seats(ff,inner,raw.get('bores',{}),profiles,excluded)
+    from shaft_ports import recover as cross_drills
+    profiles.extend(cross_drills(ff,inner,raw.get('bores',{}),
+                                 excluded|{j for p in profiles for j in p['faces']}))
+    from round_pockets import separate
+    partial=[s['face'] for s in segments if s['role']=='partial_profile'
+             and s['face'] not in excluded]
+    profiles,pockets=separate(ff,profiles,partial)
+    from channel_sections import link
+    link(profiles)
+    pockets_at={p['wall']:p for p in pockets}
+    for seg in segments:
+        p=pockets_at.get(seg['face'])
+        if p:
+            seg.update(role='recess_wall',full=True,length=p['wall_length'])
+    for s in structures:
+        s['end_evidence']=s.pop('ends')
+        s['ends']=[e['plane'] for e in s['end_evidence']]
     for j,h in holes.items():
         h['physical_faces'] = sorted(assigned[j])
         h['features'] = sorted(set([h['feature']]+[ff[i]['ft']for i in assigned[j]]))
@@ -380,12 +402,17 @@ def build_holes(scan):
         families.append(dict(f,members=group,count=len(group),kind=src['kind'],stages=common,
                              bore_depth=src['bore_depth'],thread_depth=src['thread_depth'],
                              issues=sorted({q for h in rows for q in h['issues']})))
+    from bore_recesses import recognize
+    recesses=recognize(ff,raw.get('bores',{}))
     review = [dict(face=j,issues=h['issues'])for j,h in holes.items()if h['issues']]
     coverage = dict(faces=len(ff),cylinders=len(segments),internal_cylinders=len(inner),
+                    solid_profiles=dict(Counter(p['kind'] for p in profiles)),
                     roles=dict(Counter(s['role']for s in segments)),openings=len(holes),
                     located=sum(h['entry_face'] is not None and h['entry'] is not None for h in holes.values()),
                     wizard_cylinders_unassigned=sorted(i for i in inner if i in owner and i not in direct),
                     wizards=len(wout),wizard_status=dict(Counter(w['status']for w in wout)))
     return dict(config=raw.get('config'),holes=list(holes.values()),families=families,
                 patterns=base['patterns'],mounts=base['mounts'],segments=segments,
-                structures=structures,wizards=wout,review=review,coverage=coverage)
+                structures=structures,solid_profiles=profiles,round_pockets=pockets,
+                internal_recesses=recesses,
+                wizards=wout,review=review,coverage=coverage)

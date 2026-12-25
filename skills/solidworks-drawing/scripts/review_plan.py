@@ -108,10 +108,22 @@ def dimension_fit(item):
                 arrows="outside" if span < 2*arrow+margin else "inside_if_clear")
 
 
-def review(data):
-    tol = number(data["resolution"], True)
+def review(data, *, assembly_evidence=None):
+    checks = data.get("thread_checks", [])
+    pairs = data.get("thread_pairs", [])
+    standalone = any(data.get(k) for k in (
+        "thread_checks","thread_pairs","taper_checks","standard_checks","profile_checks",
+        "evidence_checks","dimensions","bearing_conditions"
+    )) and not any(data.get(k) for k in ("holes","callouts","verified_axes"))
+    for item in checks:
+        size = key(item, "size")
+        need(size.lower().startswith(("m", "tr")), "Unknown thread family")
+    for pair in pairs:
+        key(pair, "hole")
+        key(pair, "shaft")
+    tol = None if standalone else number(data["resolution"], True)
     inventory, series, rings = {}, defaultdict(list), defaultdict(list)
-    for h in data["holes"]:
+    for h in data.get("holes", []):
         name = key(h, "id")
         need(name not in inventory, "Duplicate physical hole ID")
         surface, op = key(h, "entry"), key(h, "operation")
@@ -122,7 +134,7 @@ def review(data):
         series[item].append(name)
         if ring is not None:
             rings[(surface, ring)].append((item, xy))
-    need(inventory, "Provide a physical hole inventory")
+    need(inventory or standalone, "Provide a physical hole inventory")
     inferred = []
     for (surface, ring), rows in sorted(rings.items()):
         origins = data.get("verified_axes", {}).get(surface, {})
@@ -160,9 +172,46 @@ def review(data):
             issues.append(["mixed_operations_or_faces", i])
     issues += [["missing", n] for n in inventory if not seen[n]]
     issues += [["repeated", n] for n in inventory if seen[n] > 1]
-    return dict(holes=len(inventory), series=list(series.values()), circles=inferred,
+    engine = str(Path(__file__).resolve().parent / "engine")
+    if engine not in sys.path:
+        sys.path.insert(0, engine)
+    from trapezoid import review as check_threads
+    from metric_pitch import review as check_metric
+    issues.extend(check_threads(data))
+    issues.extend(check_metric(data))
+    from standard_editions import review as check_standards, alerts
+    standards = check_standards(data)
+    issues.extend(alerts(standards))
+    from thread_profile import review as check_profiles
+    profiles = check_profiles(data.get("profile_checks", []))
+    issues.extend(["thread_profile", x["id"], x["issues"]] for x in profiles if x["issues"])
+    from taper_geometry import review as check_tapers
+    tapers = check_tapers(data.get("taper_checks", []))
+    issues.extend(["taper", x["id"], x["issues"]] for x in tapers if x["issues"])
+    from dimension_evidence import review as compare_sources
+    evidence = compare_sources(data.get("evidence_checks", []))
+    if assembly_evidence is not None or "bearing_conditions" in data:
+        from assembly_review import analyze_assembly
+        conditions=data.get("bearing_conditions")
+        need(isinstance(conditions,dict) and bool(conditions) and isinstance(assembly_evidence,dict),
+             "Provide both the recorded assembly and its bearing conditions")
+        analysis=analyze_assembly(assembly_evidence,rules={"bearing_conditions":conditions})
+        evidence.extend(dict(row,kind="bearing_seat",id="bearing/"+row["instance"])
+                        for row in analysis["bearing_checks"])
+        need(len({x["id"] for x in evidence})==len(evidence),"Duplicate evidence identifier")
+    issues.extend(["evidence", x["id"], x["issues"]] for x in evidence if x["issues"])
+    result = dict(holes=len(inventory), series=list(series.values()), circles=inferred,
                 placement=[dimension_fit(d) for d in data.get("dimensions", [])],
-                issues=issues, manufacturing_approved=False)
+                issues=issues, manufacturing_approved=False,
+                **({"profiles":profiles} if profiles else {}),
+                **({"tapers":tapers} if tapers else {}),
+                **({"standards":standards} if standards else {}))
+    if evidence:
+        result["evidence"] = evidence
+    if issues:
+        from drawing_triage import build
+        result["ai_review"] = build(({},{}), result, stage="evidence")
+    return result
 
 
 def example():
@@ -186,6 +235,7 @@ def main():
     source.add_argument("--example", action="store_true", help="Print a synthetic input")
     source.add_argument("--demo", action="store_true", help="Run the synthetic input")
     source.add_argument("--input", type=Path, help="Read local UTF-8 JSON")
+    parser.add_argument("--assembly-evidence", type=Path, help="Read one local inspect snapshot for bearing conditions")
     parser.add_argument("--details", action="store_true", help="Show local geometry and IDs")
     args = parser.parse_args()
     if args.example:
@@ -193,7 +243,12 @@ def main():
         return 0
     try:
         data = example() if args.demo else json.loads(args.input.read_text("utf-8-sig"))
-        result = review(data)
+        snapshot = None
+        if args.assembly_evidence:
+            need(args.input is not None,"Provide a local plan")
+            saved=json.loads(args.assembly_evidence.read_text("utf-8-sig"))
+            snapshot=saved.get("evidence",saved)
+        result = review(data,assembly_evidence=snapshot)
     except (ValueError, KeyError, TypeError, AttributeError, OSError, OverflowError) as exc:
         # Do not print arbitrary private input or paths on malformed documents.
         print("Invalid inventory:", type(exc).__name__, file=sys.stderr)
@@ -210,6 +265,10 @@ def main():
         display = dict(holes=result["holes"], series=len(result["series"]),
                        circles=len(result["circles"]), issues=len(result["issues"]),
                        manufacturing_approved=False)
+        coverage = [r for r in result.get("evidence", ()) if r["kind"] == "coverage"]
+        if coverage:
+            display["proposed_dimensions"] = sum(len(r["proposed"]) for r in coverage)
+            display["missing_dimensions"] = sum(r["remaining"] for r in coverage)
     print(json.dumps(display, indent=2, allow_nan=False))
     return 1 if result["issues"] else 0
 

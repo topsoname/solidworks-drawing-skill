@@ -96,6 +96,16 @@ class CenterTests(unittest.TestCase):
                ring=dict(center=[0.,0.,4.],normal=[0.,0.,1.]))
         return g,p
 
+    def test_supported_pair_uses_bore_not_the_outer_disc(self):
+        g,p=self.pair()
+        g[3]=edge(3,0.,0.,d=82.)
+        p['ring']['support']=[18]
+        p['bore_edges']=[2]
+        self.assertEqual(center_plan('V',g,[],[p])[0]['anchor'],2)
+        del g[2]
+        with self.assertRaisesRegex(ValueError,'verified bore'):
+            center_plan('V',g,[],[p])
+
     def test_two_openings_need_verified_axis(self):
         g,p=self.pair()
         spec=center_plan('V',g,[],[p])

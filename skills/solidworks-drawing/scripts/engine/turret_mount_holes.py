@@ -5,7 +5,7 @@ normal 朝外，实际钻进方向取负。None 表示证据不足，不能按�
 没有定位公差数值、基准或攻通要求的设计证据时，本模块不会编造这些参数。
 """
 from collections import defaultdict
-from math import atan2, degrees, dist, hypot, pi, sqrt, tan
+from math import atan2, degrees, dist, hypot, pi, sin, sqrt, tan
 from statistics import median
 
 PLANE, CYL, CONE = 4001, 4002, 4003
@@ -101,19 +101,61 @@ def _coaxial(f, p, n):
     return hypot(*_shift(diff,n,-_dot(diff,n))) < EPS
 
 
-def _tip(f, pt, n, d):
+def _reference_ring(f, pt, n, d):
     return (_kind(f)==CONE and abs(f['props'][6]*2-d)<EPS and
             dist(f['props'][:3],pt)<EPS and _dot(_axis(f),n)<-.999999)
 
 
+def _complete_tip(f,pt,n,d):
+    """Demand a closed cone from the END OF THE CYLINDER, not the surface origin."""
+    p=f.get('props') or ()
+    if (_kind(f)!=CONE or not f.get('rev') or len(p)<8 or d<=0 or
+            f.get('cone_edges',1)!=1 or p[6]<0 or not hypot(*p[3:6])>0):return False
+    half=abs(p[7])*.001
+    if not .001<half<1.57:return False
+    a=_axis(f)
+    r=d/2
+    if not dist(a,[-u for u in n])<1.e-6:return False
+    # The reference radius may be at the apex, at the joint, or beyond
+    # the trimmed part of the cone. The axis points toward decreasing radius.
+    ring=_shift(p[:3],a,(p[6]-r)/tan(half))
+    if not dist(ring,pt)<EPS:return False
+    tip=_shift(ring,a,r/tan(half))
+    _,area,box=f['code']
+    ideal=pi*r*r/sin(half)
+    if not abs(area-ideal)<=max(.0015,ideal*.00001):return False
+    for j,u in enumerate(a):
+        dr=r*sqrt(max(0.,1-u*u))
+        if not (abs(box[j]-min(ring[j]-dr,tip[j]))<=.0015 and
+                abs(box[j+3]-max(ring[j]+dr,tip[j]))<=.0015):return False
+    return True
+
+
+def _tip(f,pt,n,d):
+    # An old wizard record can also identify its design tip by its own
+    # exact reference ring. Fresh scans must prove the surviving boundary.
+    if 'cone_edges' not in f and _reference_ring(f,pt,n,d):return True
+    return _complete_tip(f,pt,n,d)
+
+
+def _chamfer_ring(f,p,n,d):
+    if 'cone_edges' not in f:return _reference_ring(f,p,n,d)
+    if f['cone_edges']!=2:return False
+    from taper_geometry import profile
+    t=profile(f)
+    return bool(t and t['end']=='ring' and t['side']=='inside'
+                and dist(t['small_center'],p)<EPS and abs(t['diameters'][1]-d)<EPS
+                and _dot(t['axis_to_small'],n)<-.999999)
+
+
 def _hole(j, w, kind, diameter, origin, normal):
-    size = w.get('FastenerSize') or ''
-    if kind=='pipe' and size and not size.startswith('Rc'):
-        size = 'Rc'+size
+    from thread_specs import thread_fields
+    fields=thread_fields(w) if kind in ('thread','pipe') else {'spec':f'Ø{diameter:g}'}
     thread = w.get('ThreadDepth') or None
     depth = ((w.get('TapDrillDepth') if thread else w.get('HoleDepth')) or w.get('Depth') or None)
     return dict(face=j, feature=w['feature'], kind=kind,
-                spec=size if thread else f'Ø{diameter:g}', diameter=diameter,
+                **fields,diameter=diameter,
+                thread_class=w.get('ThreadClass') or '',
                 origin=list(origin), normal=[round(v,8) for v in normal],
                 entry=None, entry_face=None, exit_face=None, wall=None,
                 bore_through=None, tap_through=None, counterbore=None,
@@ -219,7 +261,7 @@ def _chamfer_ends(h, ff, tubes, planes, bores):
         return
     result = []
     for p,sign in ((tube['start'],1),(tube['stop'],-1)):
-        matches = [z for z in ends if _tip(ff[z],p,[sign*x for x in n],h['diameter'])]
+        matches = [z for z in ends if _chamfer_ring(ff[z],p,[sign*x for x in n],h['diameter'])]
         if len(matches)!=1:
             return
         z = matches[0]
@@ -247,7 +289,8 @@ def _station(h):
 
 def _process(h):
     step = h.get('counterbore') or {}
-    return (h['kind'],h['spec'],h['diameter'],h['thread_depth'],h['bore_depth'],
+    from thread_specs import identity
+    return (h['kind'],identity(h),h['diameter'],h['thread_depth'],h['bore_depth'],
             h['nominal_thread_depth'],h['bore_through'],h['tap_through'],
             step.get('diameter'),step.get('depth'))
 

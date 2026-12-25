@@ -55,7 +55,8 @@ def measured(proof):
         if d.get('type') not in (2, 11, 12) or not r.get('placement'):
             continue
         rows[r['view']].append(dict(n=r['name'], t=4, type=d['type'], p=r['position'],
-            hole=d.get('hole'), value=1000*d['value'], text=[[r['placement'][0][1]]],
+            hole=d.get('hole'), value=1000*d['value'],
+            text=[[t[0],r['placement'][0][1]] for t in r.get('text',())] or [[r['placement'][0][1]]],
             line=[(*p,*q) for p,q in r['lines']]))
     return joints(rows, views)
 

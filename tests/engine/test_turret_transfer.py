@@ -79,6 +79,13 @@ class ProductionTests(unittest.TestCase):
             return verify(spec,dict(records=marks),spec['faces'],fit='H7',position_groups=1,
                           position_targets=[['side','group']])
         self.assertEqual(check()['mount_controls'],1)
+        frame=dict(symbol='<IGTOL-POSI>',datums=['A1-A2','B','C'])
+        marks[-1]['frames']=[frame,dict(symbol='<IGTOL-PERP>',datums=['A','',''])]
+        self.assertEqual(check()['mount_controls'],1)
+        for cells in (['A1','A2','B'],['A1-A2','C','B'],['A','1-A2B','C']):
+            marks[-1]['frames'][0]=dict(frame,datums=cells)
+            with self.assertRaises(ValueError):check()
+        marks[-1]['frames']=[frame]
         marks[-1]['targets']=[['dimension','other']]
         with self.assertRaises(ValueError):check()
         marks[-1]['targets']=[['dimension','group']]

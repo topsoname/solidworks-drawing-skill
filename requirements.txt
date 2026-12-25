@@ -1,2 +1,6 @@
-numpy>=1.24
+numpy>=1.26,<3
 pywin32>=306; sys_platform == "win32"
+Pillow>=10
+shapely>=2.0,<3
+opencv-python-headless>=4.9,<6
+cadquery-ocp-novtk>=7.8,<9

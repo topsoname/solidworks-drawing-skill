@@ -38,35 +38,55 @@ def match(mates,faces,part,eps=.01):
             if other is entity:continue
             links.append(dict(face=ids[0],mate=row['kind'],link=other['name'],component=other['file']))
     return links
-def cylinders(faces,frame,pairs,tolerance=.15):
-    """同轴不等于接触。要求等径、轴向区间实际重合并且配对件是外圆。"""
+def cylinders(faces,frame,pairs,tolerance=.15,*,exterior=False):
+    """Opposite senses and a real common length, in the local component frame."""
+    from bisect import bisect_left,bisect_right
     bores=[]
     for i,f in enumerate(faces):
-        if f['code'][0]!=4002 or not f['rev']:continue
+        if f['code'][0]!=4002 or bool(f['rev'])==exterior:continue
         p=f['props'];d=unit(p[3:6])
         if max(map(abs,d))<.999999:continue
         lo,hi=_ends(f['code'][2],lambda x:x,d)
+        if d[max(range(3),key=lambda j:abs(d[j]))]<0:
+            d=scaled(d,-1.)
+            lo,hi=-hi,-lo
         bores.append((i,d,project(p[:3],d),2*p[6],lo,hi))
+    if not bores:return []
+    by_size=sorted(bores,key=lambda row:row[3])
+    diameters=[row[3] for row in by_size]
     links=[]
     for component in pairs['leaves']:
         part=pairs['parts'][component['key']]
         if component['key'].partition('@')[2]!=part['active']:continue
         trans,rotate=_move(component['xf'],frame)
         for j,face in enumerate(part['faces']):
-            if face['typ']!=4002 or face['inside']:continue
-            p=face['p'];u=unit(rotate(p[3:6]));center=trans(p[:3])
-            for i,d,c,diam,lo,hi in bores:
+            if face['typ']!=4002 or bool(face['inside'])!=exterior:continue
+            p=face['p']
+            first=bisect_left(diameters,2*p[6]-tolerance-1.e-9)
+            last=bisect_right(diameters,2*p[6]+tolerance+1.e-9)
+            if first>=last:continue
+            u=unit(rotate(p[3:6]));center=trans(p[:3])
+            for i,d,c,diam,lo,hi in by_size[first:last]:
                 if abs(dot(d,u))<.999999 or abs(2*p[6]-diam)>tolerance:continue
-                delta=dist(c,project(center,d))
-                if delta>.02:continue
                 # 局部轴与包围盒平行时，轴向两边界可由各自端面精确取得。
                 if max(map(abs,unit(p[3:6])))<.999999:continue
                 s,e=_ends(face['box'],trans,d)
-                length=min(e,hi)-max(s,lo)
+                left,right=max(s,lo),min(e,hi)
+                length=right-left
                 if length<.02:continue
+                # A short angular error can place the near end on the bore
+                # and the far end outside it. Check both in the same frame.
+                position=dot(center,d)
+                offsets=[dist(project(add(center,scaled(u,(z-position)/dot(u,d))),d),c)
+                         for z in (left,right)]
+                if max(offsets)>.02:continue
+                a,b,da,db=(s,e,p[6]*2,diam) if exterior else (lo,hi,diam,p[6]*2)
+                u0,u1=(lo,hi) if exterior else (s,e)
                 links.append(dict(face=i,name=component['name'],part=part['part'],entity=j,
-                      part_name=part['props'].get('名称'),diameter=diam,shaft=p[6]*2,
-                      delta=round(delta,5),length=round(length,4),axis=d,center=c,start=lo,stop=hi))
+                      part_name=part['props'].get('名称'),diameter=da,shaft=db,
+                      delta=round(max(offsets),5),length=round(length,4),axis=d,center=c,
+                      start=a,stop=b,shaft_span=[round(u0,5),round(u1,5)],
+                      engagement=[round(left,5),round(right,5)]))
     return links
 def stack(faces,frame,pairs,items,normal,eps=.015):
     """穿过中间垫片逐层找匹配的反向平面。保留零件路径用于消除包围盒近接误判。"""
@@ -152,9 +172,9 @@ def match_stack(faces,frame,pairs,pads,links):
     else:answer['candidates']=candidates
     return answer
 
-def fit_axes(faces,frame,pairs,contacts):
+def fit_axes(faces,frame,pairs,contacts,*,exterior=False):
     groups=defaultdict(list)
-    for row in cylinders(faces,frame,pairs):
+    for row in cylinders(faces,frame,pairs,exterior=exterior):
         d=row['axis']
         if d[max(range(3),key=lambda i:abs(d[i]))]<0:d=scaled(d,-1.)
         k=tuple(round(t,3)for t in (*d,*row['center']))
@@ -166,4 +186,7 @@ def fit_axes(faces,frame,pairs,contacts):
         result.append(dict(direction=key[:3],center=key[3:],bores=ids,
                        mates=sorted(mates),components=len({row['name'] for row in rows}),
                        members=rows))
-    return sorted(result,key=lambda g:(len(g['mates']),g['components'],len(g['bores'])),reverse=True)
+    result.sort(key=lambda g:(len(g['mates']),g['components'],len(g['bores'])),reverse=True)
+    if exterior:
+        for block in result:block['journals']=block.pop('bores')
+    return result

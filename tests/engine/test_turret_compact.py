@@ -48,6 +48,32 @@ class CompactTests(unittest.TestCase):
             self.assertFalse(center_chains(after,**kwargs))
             self.assertEqual(b['value'],9)
 
+    def test_tail_equal_to_measured_span_uses_both_witnesses(self):
+        for direction in (0., math.pi/2, math.pi/4):
+            row=linear('环',30,36.35,34,33.175,direction)
+            ref=interval(row,1)
+            p=lambda x:list(station(ref,at=x))
+            row['line']=[p(30)+p(23.65),*row['line'],p(36.35)+p(42.70)]
+            for order in (row['line'],list(reversed(row['line']))):
+                found=interval(dict(row,line=order,value=12.7),.5)
+                self.assertAlmostEqual(found['lo'],30.)
+                self.assertAlmostEqual(found['hi'],36.35)
+            # If the middle segment has disappeared, the one matching tail
+            # must never impersonate the span, even at the expected scale.
+            self.assertIsNone(interval(dict(row,line=row['line'][:3]),1))
+            self.assertIsNone(interval(dict(row,line=row['line'][:-2]+row['line'][-1:]),1))
+
+    def test_rebuilt_diameter_cannot_join_axial_dimension(self):
+        row=linear('径',14,30,34,22)
+        for name in ('Ø16','<MOD-DIAM>','Φ16','⌀16'):
+            row['text'][0][0]=name
+            self.assertIsNone(interval(row,1.))
+
+    def test_ambiguous_witness_pairs_are_not_guessed(self):
+        row=linear('不确定',20,26,34,22)
+        row['line'] += [[26,34,32,34],[32,10,32,36]]
+        self.assertIsNone(interval(row,1.))
+
     def test_interleaved_ranges_do_not_collapse(self):
         rows={'x':linear('甲',30,46,34,35),'y':linear('乙',40,53,40,41)}
         self.assertFalse(list(shared_runs(rows,1)))

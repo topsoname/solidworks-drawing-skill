@@ -1,0 +1,302 @@
+"""采集已打开装配体的配合和接触几何，核对刀塔箱定位关系。
+
+capture_assembly 只访问调用者传入的文档，不切换配置、不解除压缩。
+analyze_assembly 接受同一份内存结果或其本地 JSON 副本，不需要启动 CAD。
+输出包含实体、实例和工艺信息，应始终留在获准的本地工作区。
+"""
+from itertools import product
+from math import isfinite
+from ntpath import basename, isabs, normcase, normpath, splitext
+
+import turret_datums
+import turret_functional_faces
+import turret_interfaces as contacts
+import turret_scan
+
+
+_IDENTITY = (1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.)
+
+
+def _call(x):
+    # pywin32 动态代理有时将无参数的方法暴露为属性。不能调用任意可调用的 COM 对象。
+    return x() if type(x).__name__ in ("method", "function", "builtin_function_or_method") else x
+
+
+def _vector(values, d=4):
+    return [round(float(v) * 1000, d) for v in values]
+
+
+def _snapshot(scan):
+    return {key: getattr(scan, key) for key in ("faces", "wizards", "features", "bores", "config", "span")}
+
+
+def _path(name):
+    if not name or not isabs(str(name)):
+        raise ValueError("请提供完整的零件路径")
+    return normcase(normpath(str(name)))
+
+
+def _configuration(doc):
+    return turret_scan._configuration(doc, _call)
+
+
+def _matrix(component):
+    a = list(_call(_call(component.Transform2).ArrayData))
+    if len(a) < 13 or not all(isfinite(x) for x in a[:13]) or abs(a[12]-1.) > 1e-7:
+        raise ValueError("不能将非单位比例的装配变换用于实物匹配")
+    basis = [a[j:j+3] for j in (0, 3, 6)]
+    if any(abs(contacts.dot(x, y) - (i == j)) > 1e-6
+           for i, x in enumerate(basis) for j, y in enumerate(basis)):
+        raise ValueError("装配变换的方向轴不正交")
+    return a
+
+
+def _box(box, transform):
+    if len(box) != 6 or not all(isfinite(x) for x in box) or any(
+            a > b for a, b in zip(box[:3], box[3:])):
+        raise ValueError("组件的空间范围无效")
+    corners = [transform(c) for c in product(*zip(box[:3], box[3:]))]
+    return [pick(p[j] for p in corners) for pick in (min, max) for j in range(3)]
+
+
+def _local_frame(matrix, target):
+    """将装配中的组件坐标系换算到目标零件，避免误用装配原点和轴向。"""
+    point, direction = contacts._move(matrix, target)
+    basis = [t for i in (0, 3, 6) for t in direction(_IDENTITY[i:i+3])]
+    return basis + [x/1000 for x in point((0., 0., 0.))] + [1., 0., 0., 0.]
+
+
+def _label(doc, config, key):
+    if not key:
+        return {}
+    for scope in (config, ""):
+        try:
+            value = doc.GetCustomInfoValue(scope, key)
+        except Exception:
+            continue
+        if isinstance(value, str) and value.strip():
+            return {"名称": value.strip()}
+    return {}
+
+
+def _surfaces(doc):
+    for body in doc.GetBodies2(0, False) or ():
+        for face in _call(body.GetFaces) or ():
+            surface = _call(face.GetSurface)
+            kind = int(_call(surface.Identity))
+            if kind not in (4001, 4002):
+                continue
+            params = list(_call(face.Normal)) if kind == 4001 else _vector(_call(surface.CylinderParams))
+            if len(params) != (3 if kind == 4001 else 7) or not all(map(isfinite, params)):
+                raise ValueError("组件配合面的参数不完整")
+            box = _box(_vector(_call(face.GetBox)), lambda p: p)
+            yield dict(typ=kind, box=box, p=params, inside=bool(_call(face.FaceInSurfaceSense)))
+
+
+def _mate_entity(entity):
+    component = _call(entity.ReferenceComponent)
+    face = _call(entity.Reference)
+    surface = _call(face.GetSurface)
+    kind = int(_call(surface.Identity))
+    if kind not in (4001, 4002):
+        raise ValueError("非平面或圆柱配合")
+    result = dict(file=basename(_call(component.GetPathName)), name=_call(component.Name2),
+                  ref=_box(_vector(_call(face.GetBox)), lambda p: p), kind=kind,
+                  area=float(_call(face.GetArea))*1e6)
+    if kind == 4002:
+        result["cyl"] = _vector(_call(surface.CylinderParams))
+    return result
+
+
+def _mates(target, file, accepted, issues):
+    name = _call(target.Name2)
+    result = []
+    for mate in _call(target.GetMates) or ():
+        try:
+            kind = int(_call(mate.Type))
+            if kind not in (0, 1, 5):
+                continue
+            count = int(_call(mate.GetMateEntityCount))
+            if count != 2:
+                raise ValueError("多实体配合需要独立复核")
+            entities = [_mate_entity(mate.MateEntity(i)) for i in range(count)]
+            own = [e for e in entities if normcase(e["file"]) == normcase(file) and e["name"] == name]
+            if len(own) != 1:
+                raise ValueError("配合不唯一属于所选实例")
+            other = next(e for e in entities if e is not own[0])
+            if normcase(other["file"]) == normcase(file) or (
+                    other["name"], normcase(other["file"])) not in accepted:
+                raise ValueError("配对件未解析或配合两端的零件重名")
+            own[0]["file"] = file
+            result.append(dict(kind=kind, entities=entities))
+        except Exception as exc:
+            issues.append(dict(reason="配合实体需要人工复核", cause=type(exc).__name__))
+    return dict(where=name, mates=result)
+
+
+def capture_assembly(assembly_doc, part_path, *, instance=None, config=None, name_property="名称"):
+    """按完整路径、实例 Name2 和引用配置锁定目标。重复实例必须显式消歧。
+
+    不使用文件名、尺寸阈值或枚举顺序筛去近邻。装配体应已解析为设计所需的配置。
+    返回结果的 interfaces 中面参数属于配对件局部坐标，xf 将其变换到目标零件。
+    """
+    path = _path(part_path)
+    if not path.endswith(".sldprt"):
+        raise ValueError("目标应为独立零件文件")
+    assembly_config = _configuration(assembly_doc)
+    components = list(assembly_doc.GetComponents(False) or ())
+    candidates = [c for c in components if _call(c.GetPathName)
+                  and _path(_call(c.GetPathName)) == path
+                  and (instance is None or _call(c.Name2) == instance)
+                  and (config is None or _call(c.ReferencedConfiguration) == config)]
+    if len(candidates) != 1:
+        raise ValueError("目标不存在或有多个实例，请指定唯一的 instance、config")
+    target = candidates[0]
+    doc = _call(target.GetModelDoc2)
+    if doc is None or _path(_call(doc.GetPathName)) != path:
+        raise ValueError("目标零件未解析或引用指向其它文件")
+    config = _call(target.ReferencedConfiguration)
+    if not config or _configuration(doc) != config:
+        raise ValueError("装配引用和目标活动配置不一致")
+    matrix = _matrix(target)
+    to_target, _ = contacts._move(_IDENTITY, matrix)
+    own = _box(_vector(target.GetBox(False, False)), lambda p: p)
+    part = _snapshot(turret_scan.scan_model(doc, _call, _vector))
+    name = _call(target.Name2)
+    file = basename(str(part_path))
+    parts, leaves, labels, ids, accepted, issues = {}, [], {}, {}, set(), []
+    seen = {name}
+    for component in components:
+        if component is target:
+            continue
+        try:
+            full = _call(component.GetPathName)
+            if not full or splitext(full)[1].casefold() != ".sldprt":
+                continue
+            component_path = _path(full)
+            conf = _call(component.ReferencedConfiguration)
+            member = _call(component.Name2)
+            if not conf or not member or member in seen:
+                raise ValueError("组件实例或配置不唯一")
+            seen.add(member)
+            bounds = _box(_vector(component.GetBox(False, False)), lambda p: p)
+            model = _call(component.GetModelDoc2)
+            if (model is None or _path(_call(model.GetPathName)) != component_path
+                    or _configuration(model) != conf):
+                raise ValueError("相邻件未解析或活动配置不符")
+            key = component_path, conf
+            if key not in ids:
+                props = _label(model, conf, name_property)
+                ids[key] = "component" + str(len(ids)) + "@" + conf
+                labels.setdefault(normcase(basename(full)), set()).add(props.get("名称", ""))
+            # 仅用装配全局包围盒排除明显不相交的组件。配合和接触另按局部实体核实。
+            if any(hi + 1 < lo or end + 1 < start
+                   for lo, hi, start, end in zip(own[:3], own[3:], bounds[:3], bounds[3:])):
+                continue
+            k = ids[key]
+            if k not in parts:
+                props = _label(model, conf, name_property)
+                faces = list(_surfaces(model))
+                if _configuration(model) != conf or not faces:
+                    raise ValueError("配对件缺少有效的平面或外圆")
+                parts[k] = dict(part=splitext(basename(full))[0], active=conf, props=props, faces=faces)
+            xf = _local_frame(_matrix(component), matrix)
+            leaves.append(dict(key=k, name=member, box=_box(bounds, to_target), xf=xf))
+            accepted.add((member, normcase(basename(full))))
+        except Exception as exc:
+            issues.append(dict(reason="组件缺少可信的配置、实体或变换", cause=type(exc).__name__))
+    mates = _mates(target, file, accepted, issues)
+    # 同名文件来自不同配置时，不能凭不唯一的名称猜测定心角色。
+    models = {key: {"名称": next(iter(values))} for key, values in labels.items() if len(values) == 1}
+    for mate in mates["mates"]:
+        for entity in mate["entities"]:
+            if entity["file"] != file:
+                entity["file"] = normcase(entity["file"])
+    if (_configuration(assembly_doc) != assembly_config or _configuration(doc) != config
+            or part["config"] != config or _call(target.ReferencedConfiguration) != config
+            or _matrix(target) != matrix):
+        raise ValueError("采集期间装配配置、目标实例或变换已改变")
+    return dict(file=file, instance=name, assembly_config=assembly_config, part=part,
+                components=dict(models=models), mates=mates, interfaces=dict(parts=parts, leaves=leaves),
+                issues=issues)
+
+
+def _verified_axes(axes, mates, file, faces, interfaces):
+    """同一孔壁可以配合不同实例，轴向重合不能把甲的配合转给乙。"""
+    labels = {leaf["name"]: leaf["key"] for leaf in interfaces["leaves"]}
+    if len(labels) != len(interfaces["leaves"]):
+        raise ValueError("不能区分同名配对件实例")
+    rows = {}
+    for group in axes:
+        for hit in group["members"]:
+            if abs(hit["diameter"]-hit["shaft"]) <= .005:
+                rows.setdefault(hit["face"], []).append(hit)
+        group["mates"] = []
+    direct, verified, rejected = set(), [], []
+    for mate in mates["mates"]:
+        if mate["kind"] != 1:
+            verified.append(mate)
+            continue
+        link = contacts.match([mate], faces, file)
+        peer = [x for x in mate["entities"] if x["file"] != file]
+        candidates = []
+        if len(peer) == len(link) == 1 and peer[0]["kind"] == 4002:
+            other = peer[0]
+            target = link[0]["face"]
+            hits = rows.get(target, ())
+            if {q["name"] for q in hits} == {other["name"]}:
+                part = interfaces["parts"][labels[other["name"]]]
+                for q in hits:
+                    face = part["faces"][q["entity"]]
+                    if (normcase(part["part"]) == normcase(splitext(other["file"])[0])
+                            and len(other["ref"]) == 6
+                            and all(abs(a-b) <= .01 for a, b in zip(other["ref"], face["box"]))):
+                        candidates.append(q)
+        if len(candidates) == 1:
+            verified.append(mate)
+            direct.add(candidates[0]["face"])
+        else:
+            rejected.append(dict(reason="同轴配合未唯一对应到实测配对实例和配合圆柱"))
+    for group in axes:
+        group["mates"] = sorted(direct.intersection(group["bores"]))
+    return dict(mates, mates=verified), rejected
+
+
+def analyze_assembly(evidence, *, rules=None):
+    """把配合、实体轴向交集、支承接触链、检具定位及关键孔位置度范围合并。
+
+    仅返回选面和要求候选。未核准的配合、精度和粗糙度不据此写成生产要求。
+    """
+    part, interfaces = evidence["part"], evidence["interfaces"]
+    faces, file = part["faces"], evidence["file"]
+    if [f["j"] for f in faces] != list(range(len(faces))):
+        raise ValueError("输入实体面序号和拓扑引用不一致")
+    mates = evidence["mates"]
+    if not evidence["instance"] or mates["where"] != evidence["instance"]:
+        raise ValueError("配合清单和目标实例不一致")
+    for mate in mates["mates"]:
+        own = [e["name"] for e in mate["entities"] if e.get("file") == file]
+        if own != [evidence["instance"]]:
+            raise ValueError("配合来自不同目标实例")
+    links = contacts.match(mates["mates"], faces, file)
+    prior = turret_datums.infer(faces, part["bores"], part["wizards"])
+    hardware = contacts.match_stack(faces, _IDENTITY, interfaces, prior["A"], links)
+    axes = contacts.fit_axes(faces, _IDENTITY, interfaces, links)
+    verified, rejected = _verified_axes(axes, mates, file, faces, interfaces)
+    pads = []
+    for pad in prior["pads"]:
+        pads.append(dict(face=pad["face"],
+                         holes=[h["face"] for h in pad["holes"] if h["kind"] in ("open", "counterbored")],
+                         threads=[h["face"] for h in pad["holes"] if h["kind"] == "tapped"]))
+    summary = dict(part=file, model=dict(n=len(faces), config=part["config"], extents=part["span"]),
+                   axes=axes, assembly=hardware, mounts={"pads": pads})
+    result = turret_functional_faces.infer(part, summary, verified, interfaces,
+                                            evidence["components"], rules=rules)
+    result["review"].extend(evidence.get("issues", ()))
+    result["review"].extend(rejected)
+    if hardware.get("uncertain") or hardware.get("candidates"):
+        result["review"].append(dict(reason="支承或挡肩存在多条可能的接触链，需确认实际装夹方式"))
+    if len(links) != len(mates["mates"]):
+        result["review"].append(dict(reason="部分配合未能唯一还原为目标零件上的匹配面"))
+    result["contacts"] = hardware
+    return result

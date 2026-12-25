@@ -96,7 +96,12 @@ def result(job):
         if trace:
             print(f"排版保留 {trace['accepted']} 轮调整，剩余读图问题 {len(trace['remaining'])} 项")
     print(job['drawing'])
-    if job['issues']:
+    queue=report.with_name('review.json')
+    if queue.is_file():
+        summary=json.loads(queue.read_text('utf8'))
+        if summary['count']:
+            print('AI 复核',summary['count'],'项',queue)
+    elif job['issues']:
         print('待核实',len(job['issues']),'项。详见',report.parent)
     return 3 if job['draft'] else 4 if tm['within_target'] is False else 0
 
@@ -152,9 +157,23 @@ def parse(argv):
         q.add_argument('model',type=Path)
         q.add_argument('document',type=Path)
         if name=='register':q.add_argument('--approved',action='store_true',required=True)
-        if name=='assembly':q.add_argument('--instance')
+        if name=='assembly':
+            q.add_argument('--instance')
+            q.add_argument('--fresh',action='store_true')
+    q=p.add_parser('step',help='可选 OCP 只读预判，支持一批单实体 STEP，无需启动 CAD')
+    q.add_argument('models',nargs='+',type=Path)
+    q.add_argument('--details',action='store_true',help='显示本地几何明细，含敏感尺寸')
+    projections=q.add_mutually_exclusive_group()
+    projections.add_argument('--views',help='用逗号分隔视图代号，自动抽查实体分层，如 U,F,R')
+    projections.add_argument('--view-checks',type=Path,help='单件视图探针和要素线型核对 JSON')
     q=p.add_parser('inspect',help='只读提取本件几何、孔口和候选基准，不创建工程图')
-    q.add_argument('model',type=Path)
+    q.add_argument('model',type=Path,nargs='+')
+    q.add_argument('--assembly',type=Path,help='从同一装配会话提取配合和目标零件信息')
+    q.add_argument('--instance',action='append',help='多件时依次重复 --instance，唯一实例可填 -')
+    q.add_argument('--fresh',action='store_true',help='忽略已有只读分析')
+    q=p.add_parser('fit',help='离线复算 GB/T 1800.2-2020 的常用孔、轴公差和配合')
+    q.add_argument('nominal',type=float,help='公称尺寸 mm')
+    q.add_argument('designation',nargs='+',help='孔、轴或孔/轴配合代号，保留大小写')
     q=p.add_parser('rules',help='读取本机规则，保存已确认的规则或本件决定')
     q.add_argument('--scope')
     q.add_argument('--model',type=Path)
@@ -169,7 +188,7 @@ def parse(argv):
     q.add_argument('--drawing',type=Path,help='仅明确许可的已登记同族件')
     q.add_argument('--cache-only',action='store_true')
     q.add_argument('--assembly',type=Path)
-    q.add_argument('--instance')
+    q.add_argument('--instance',action='append',help='多件时依次重复 --instance，唯一实例可填 -')
     q.add_argument('--scope')
     p.add_parser('status',help='显示本地调度状态')
     p.add_parser('stop',help='停止本地空闲调度器')
@@ -212,6 +231,24 @@ def execute(argv=None):
         if assemblies:argv+=['--assembly',str(assemblies[0])]
     args=parse(argv)
     cmd=args.action
+    if cmd=='step':
+        from step_preflight import command
+        views=None
+        if args.views is not None:
+            views={k.strip().upper():{} for k in args.views.split(',')}
+        if args.view_checks is not None:
+            if len(args.models)!=1:return 2
+            try:
+                views=json.loads(args.view_checks.read_text('utf-8-sig'))
+            except (OSError,ValueError):
+                print('无法读取本地投影检查项',file=sys.stderr)
+                return 2
+            if not isinstance(views,dict) or not views:return 2
+        return command(args.models,args.details,views=views)
+    if cmd=='fit':
+        from fit_standard import assess
+        print(json.dumps([assess(args.nominal,code) for code in args.designation],ensure_ascii=False,indent=2))
+        return 0
     if cmd=='rules':
         from shop_rules import status,save
         if args.input:
@@ -223,9 +260,19 @@ def execute(argv=None):
         print(json.dumps(state,indent=2,ensure_ascii=False))
         return 0
     if cmd=='inspect':
-        from desktop_tasks import run_task
-        path,report=run_task('inspect',part=str(args.model.resolve(strict=True)))
-        print('仅分析，未创建或改动标注。',report['config'],path)
+        from desktop_tasks import run_task,assembly_reports,lazy_session
+        if args.instance and not args.assembly:raise ValueError('请指定装配文件')
+        with lazy_session() as owner:
+            if args.assembly:
+                jobs=assembly_reports(args.model,args.assembly,instances=args.instance,
+                                      owner=owner,fresh=args.fresh)
+            else:
+                jobs=(run_task('inspect',owner=owner,part=str(model.resolve(strict=True)),
+                               fresh=args.fresh) for model in args.model)
+            for model,(path,payload) in zip(args.model,jobs):
+                report=payload['brief'] if args.assembly else payload
+                print('仅分析，未创建或改动标注。',model.name,report['config'],path)
+                if report['ai_review']['count']:print('AI 复核',report['ai_review']['count'],'项')
         return 0
     if cmd=='setup':
         config=setup({k:v for k,v in vars(args).items() if k!='action'})
@@ -250,20 +297,29 @@ def execute(argv=None):
     if cmd in ('draw','loop'):
         from turret_cli import run
         from contextlib import nullcontext
-        from desktop_tasks import owned_session,run_task
+        from desktop_tasks import lazy_session,run_task,assembly_reports
         from shop_rules import status as rule_state,save as record_case
         if not interactive and not args.cache_only and doctor():return 2
         if args.drawing and len(args.model)>1:
             raise ValueError('一次只对一个目标应用已登记工艺')
         if args.instance and not args.assembly:raise ValueError('请指定装配文件')
         if args.assembly and args.cache_only:raise ValueError('装配分析需要读取本次装配，不能只查缓存')
-        scope=owned_session() if (len(args.model)>1 or args.assembly or interactive) and not args.cache_only else nullcontext(None)
+        scope=lazy_session() if (len(args.model)>1 or args.assembly or interactive) and not args.cache_only else nullcontext(None)
         status=[]
+        if args.out and len({m.stem.casefold() for m in args.model})!=len(args.model):
+            raise ValueError('指定同一输出目录时同名零件会冲突，可用 inspect 同批读取多个实例')
         with scope as owner:
-            for model in args.model:
+            reports=None
+            def assembly_at(i):
+                nonlocal reports
+                if reports is None:
+                    reports=assembly_reports(args.model,args.assembly,instances=args.instance,owner=owner)
+                return reports[i]
+            for i,model in enumerate(args.model):
                 out=args.out/model.stem if args.out and len(args.model)>1 else args.out
                 print('正在处理',model.name,flush=True)
                 instance=args.scope
+                evidence=None
                 state=rule_state(instance,model)
                 if state['state']!='resolved' and not args.cache_only and not args.drawing:
                     if not interactive:
@@ -272,7 +328,11 @@ def execute(argv=None):
                         return 5
                     print('请先确认加工与标注的关系、基准和精度。仅有规则时，由 Skill 读模型并推导本件答案。')
                     choice=input('直接给本件明确答案请输入 1。交给 Skill 推导请按回车。 ').strip()
-                    path,brief=run_task('inspect',owner=owner,part=str(model.resolve(strict=True)))
+                    if args.assembly:
+                        evidence,payload=assembly_at(i)
+                        path,brief=evidence,payload['brief']
+                    else:
+                        path,brief=run_task('inspect',owner=owner,part=str(model.resolve(strict=True)))
                     if choice!='1':
                         print('只读分析结果',path)
                         print('请让 Skill 按规则推导，确认结果后再标注。')
@@ -287,10 +347,8 @@ def execute(argv=None):
                     instance=current['scope'] or '单件'
                     record_case(instance,model,dict(config=brief['config'],answer=answer,
                                 targets=pending.get('targets',{})),approved=True)
-                evidence=None
-                if args.assembly:
-                    evidence,_=run_task('assembly',owner=owner,part=str(model.resolve(strict=True)),
-                        document=str(args.assembly.resolve(strict=True)),instance=args.instance)
+                if args.assembly and evidence is None:
+                    evidence,_=assembly_at(i)
                 job=run(model,out=out,session=owner,cache_only=args.cache_only,drawing=args.drawing,
                         scope=instance,assembly_report=evidence)
                 status.append(result(job))
@@ -298,7 +356,7 @@ def execute(argv=None):
         return max(status)
     if cmd in ('audit','assembly','register'):
         from desktop_tasks import run_task
-        path,info=run_task(cmd,part=str(args.model.resolve(strict=True)),
+        path,info=run_task(cmd,part=str(args.model.resolve(strict=True)),fresh=getattr(args,'fresh',False),
                            document=str(args.document.resolve(strict=True)),
                            instance=getattr(args,'instance',None),approved=getattr(args,'approved',False))
         print(path)

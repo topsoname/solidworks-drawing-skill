@@ -69,6 +69,70 @@ class ChainTests(unittest.TestCase):
         self.assertEqual([t['edges'] for t in pieces],[[10,12]])
         self.assertEqual(pieces[0]['value'],65.)
 
+    def test_registered_mouth_has_to_match_in_three_directions(self):
+        for variant in ('adjacent_row','behind','changed_plane','different_size'):
+            with self.subTest(variant=variant):
+                args=synthetic(scale=.5)
+                circ=args[0]['A'][11]
+                if variant=='adjacent_row':circ[9][1]+=6
+                if variant=='behind':circ[9][2]-=8
+                if variant=='changed_plane':args[-1]['mouths'][1].update(model=[39.,20.,-8.])
+                if variant=='different_size':args[-1]['mouths'][1].update(diameter=14.)
+                issues=[]
+                rows=plan(*args,review=issues)
+                self.assertTrue(issues)
+                self.assertFalse(any(11 in r['edges'] for r in rows))
+                self.assertIn([10,12],[r['edges'] for r in rows])
+
+    def test_preserve_real_fractional_row_and_its_origin(self):
+        for scale in (.2,.5,1.,2.):
+            args=synthetic(scale=scale,row=(12.625,37.625,87.625))
+            issues=[]
+            rows=plan(*args,review=issues)
+            self.assertEqual(issues,[])
+            self.assertCountEqual([r['value'] for r in rows if r['axis']=='h'],
+                                  [12.625,25.,50.,103.])
+            self.assertEqual(next(r['precision'] for r in rows if r['value']==12.625),3)
+
+    def test_projection_needs_evidence_for_fractional_single(self):
+        args=synthetic(row=(16.274,))
+        args[-1]['mouths'][0]['plane']=3
+        issues=[]
+        plan(*args,review=issues)
+        self.assertTrue(issues)
+        self.assertIn(16.274,[r['value'] for r in plan(*args,datums={'A':{'h':0}})])
+
+    def test_verified_end_face_is_stronger_than_decimal_places(self):
+        def part(x):
+            args=synthetic(scale=.5,row=(x,))
+            geo,adj,faces,views,known=args
+            faces[5]=dict(code=[4001,6020.,[0.,0.,0.,103.,65.,0.]],props=[0,0,1])
+            faces[6]=dict(code=[4002,175.,[x-3.5,16.5,-8.,x+3.5,23.5,0.]],
+                          props=[x,20.,-8.,0.,0.,1000.,3.5],rev=True)
+            adj['A'][10]=[5,6]
+            known['mouths'][0].update(plane=5,model=[x,20.,0.],layers=[dict(face=6)])
+            return args
+
+        for x in (12.375,16.274,24.7265):
+            issues=[]
+            rows=plan(*part(x),review=issues)
+            self.assertIn(x,[row['value'] for row in rows if row['role']=='datum'])
+            self.assertFalse(issues)
+        for changed in ('tilt','shift','boss','wrong_plane','wrong_surface','other_diam'):
+            with self.subTest(change=changed):
+                args=part(18.)
+                wall=args[2][6]
+                if changed=='tilt':wall['props'][3:6]=[600.,0.,800.]
+                if changed=='shift':wall['props'][1]+=.01
+                if changed=='other_diam':wall['props'][6]+=.1
+                if changed=='boss':wall['rev']=False
+                if changed=='wrong_plane':args[2][5]['props']=[0,1,0]
+                if changed=='wrong_surface':args[-1]['mouths'][0]['layers'][0]['face']=101
+                issues=[]
+                rows=plan(*args,review=issues)
+                self.assertFalse(any(10 in r['edges'] for r in rows))
+                self.assertEqual(len(issues),1)
+
     def test_detail_and_inconsistent_scale(self):
         args=synthetic()
         meta=args[3]['A']

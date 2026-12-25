@@ -83,7 +83,81 @@ def _supports(view, ix, faces):
             continue
         f = faces[ids[0]]
         yield dict(edge=i, x=a, lo=lo, hi=hi, eligible=eligible_face(f,'location'),
-                   role='datum', model=coord)
+                   role='datum', model=coord, node=('plane',ids[0]))
+
+
+def _in_view(view, g, source):
+    """Check both sheet coordinates and viewing depth, even for a 1-D dimension."""
+    if len(g)<10 or g[1]!='c' or not g[9] or len(g[9])!=3:
+        return False
+    m, scale = view['mat'], view['scale']
+    center = g[9]
+    observed = (g[2],g[3],g[6])
+    projected = [m[9+i]*1000 + scale*sum(x*y for x,y in zip(center,m[i:9:3])) for i in range(3)]
+    if not all(isfinite(v) for v in (*center,*observed,*projected)):
+        return False
+    if dist(projected,observed)>TOL*scale+2.e-6:
+        return False
+    # A re-bound circle at the same station can still be the back rim.
+    if source:
+        if source.get('model') is not None and not dist(source['model'],center)<=TOL:
+            return False
+        if source.get('depth') is not None and not abs(source['depth']-g[6])<=TOL*scale:
+            return False
+        if source.get('center') is not None and not dist(source['center'][:2],observed[:2])<=TOL*scale:
+            return False
+        if source.get('diameter') is not None and not abs(source['diameter']-g[4])<=TOL:
+            return False
+    return True
+
+
+def _normal_rim(view, g, adjacent, faces, source, role):
+    """True for a proved front-on rim, False for a conflict, None for incomplete data.
+
+    A single point of an inclined circle can satisfy a radius test. Use its real
+    support and axis, even when the projection happens to have a round value.
+    """
+    if len(adjacent) != 2 or any(j not in faces for j in adjacent):
+        return None
+    plane_id = next((j for j in adjacent if faces[j]['code'][0] == 4001), None)
+    wall_id = next((j for j in adjacent if faces[j]['code'][0] in (4002,4003)), None)
+    if wall_id is None:
+        return None
+    wall = faces[wall_id]
+    p = wall.get('props') or ()
+    if len(p) < 7 or not all(map(isfinite,p[:7])):
+        return None
+    normal = view['mat'][2:9:3]
+    def parallel(v):
+        size = sum(x*x for x in v)**.5
+        return size>0 and abs(sum(a*b for a,b in zip(normal,v))) >= size*(1.-1.e-9)
+    if not parallel(p[3:6]):
+        return False
+    # Basic views are orthogonal. Compare only the two transverse model coordinates.
+    if any(abs(g[9][j]-p[j])>TOL for j in view['directions']):
+        return False
+    if wall['code'][0]==4002 and abs(g[4]-p[6]*2)>TOL:
+        return False
+    if plane_id is None:
+        return None
+    plane=faces[plane_id]
+    n=plane.get('props') or ()
+    if len(n)<3:
+        return None
+    if not parallel(n[:3]):
+        return False
+    if role == 'pitch':
+        if not source or source.get('plane') is None:
+            return None
+        if source['plane'] != plane_id or wall.get('rev') is False:
+            return False
+        # In a counterbore the tool diameter can refer to an inner layer.
+        layers=source.get('layers') or ()
+        if layers and layers[0].get('face')!=wall_id:
+            return False
+        if wall.get('rev') is None or source.get('model') is None:
+            return None
+    return True
 
 
 def _points(view, ix):
@@ -100,7 +174,8 @@ def _points(view, ix):
         coord = g[9][axis]
         if abs(mat[ix+9]*1000+mat[3*axis+ix]*coord*view['scale']-x) > TOL*view['scale']:
             continue
-        yield dict(edge=i, x=x, lo=y, hi=y, role=role, model=coord)
+        yield dict(edge=i, x=x, lo=y, hi=y, role=role, model=coord,
+                   node=view['nodes'].get(i, ('edge',view['key'],i)))
 
 
 def _nearest(nodes, side):
@@ -127,11 +202,23 @@ def _chains(view, ix, refs):
     """优先沿真实孔排连线，避免把不同行的邻近坐标串成很小的尺寸。"""
     pts = {p['edge']: p for p in _points(view, ix)}
     box = view['box']
-    # 没有角度依据时不把斜向孔、轴线的三角函数投影当设计定位尺寸。
+    # 三维轴线、入口及定位面均已确认时，保留真实模型站位。稀疏的
+    # 旧数据没有法向证据时，单个非常规值仍需登记起算面或同排依据。
     if refs and not view['explicit']:
-        def simple(p):
+        aligned=set()
+        for family in view['chains'][ix]:
+            row=[pts[e] for e in family if e in pts]
+            if (len(row)>=2 and max(p['lo'] for p in row)-min(p['lo'] for p in row)<=TOL*view['scale']
+                    and max(p['x'] for p in row)-min(p['x'] for p in row)>TOL*view['scale']):
+                aligned.update(p['edge'] for p in row)
+        def supported(p):
+            if p['edge'] in aligned or p['edge'] in view.get('verified',()):
+                return True
             return any(abs((d := p['model']-r['model']) - round(d, 2)) < .0001 for r in refs)
-        pts = {i:p for i,p in pts.items() if simple(p)}
+        for key in [k for k,p in pts.items() if not supported(p)]:
+            if view.get('review') is not None:
+                view['review'].append([view['key'],'定位依据待核实','hv'[ix],key])
+            del pts[key]
     at = {}
     stations = []
     for p in sorted(pts.values(), key=lambda p: p['x']):
@@ -229,7 +316,10 @@ def _task(k, view, ix, a, b, side, overall=False):
             else 'datum' if 'datum' in (a['role'], b['role']) else 'pitch')
     precision = len(f'{v:.4f}'.rstrip('0').partition('.')[2])
     return dict(view=k, edges=[a['edge'], b['edge']], axis='hv'[ix], value=v,
-                precision=precision, role=role, side=side, span=sorted((a['x'], b['x'])))
+                precision=precision, role=role, side=side, span=sorted((a['x'], b['x'])),
+                _link=dict(axis=view['directions'][ix],start=a['node'],end=b['node'],
+                           sign=1 if a['model']<b['model'] else -1,
+                           measured=abs(a['model']-b['model'])))
 
 
 
@@ -349,10 +439,10 @@ def _aligned(batch, view, bounds, boxes, labels, lanes):
             return picks
 
 
-def plan(geo, adj, faces, views, recognized, *, datums=None, bounds=None):
+def plan(geo, adj, faces, views, recognized, *, datums=None, bounds=None, review=None, blocked=()):
     """输入当前件的视图元数据、turret_patterns.analyze 的识别结果。
 
-    datums 可给 {视图: {'h': 起算边号, 'v': 起算边号}}。缺乏白色外形基面、
+    datums 可给 {视图: {'h': 起算边号, 'v': 起算边号}}。缺乏适用的外形基面、
     又没有登记起算线时，只输出可确定的孔心相对尺寸。bounds 为图纸毫米
     [左、下、右、上]。放不下、不满足投影或无实体支撑的尺寸均不硬套。
     """
@@ -384,9 +474,24 @@ def plan(geo, adj, faces, views, recognized, *, datums=None, bounds=None):
         centers = {m['edge']: 'pitch' for m in recognized.get('mouths', ())
                    if m['view'] == k and 'pattern' not in m and m['edge'] in edges}
         centers.update({i: 'axis' for i in _axes(pcd, edges, pairs, faces)})
-        v.update(edges=edges, adj=pairs, centers=centers, chains=_family_rows(k, recognized))
+        sources={m['edge']:m for m in recognized.get('mouths',()) if m['view']==k}
+        verified=set()
+        nodes={}
+        for i in list(centers):
+            rim = _normal_rim(v,edges[i],pairs.get(i,()),faces,sources.get(i),centers[i]) if _in_view(v,edges[i],sources.get(i)) else False
+            if rim is True:
+                verified.add(i)
+                wall=next(z for z in pairs[i] if faces[z]['code'][0] in (4002,4003))
+                nodes[i]=('axis',wall)
+            elif rim is False:
+                del centers[i]
+                if review is not None:
+                    review.append([k,'孔心投影、轴向或深度与模型不符',i])
+        v.update(edges=edges, adj=pairs, centers=centers, chains=_family_rows(k, recognized),
+                 verified=verified,nodes=nodes,review=review,key=k)
         data[k] = v
     boxes.extend(v['box'] for v in data.values())
+    boxes.extend(blocked)
     lanes = defaultdict(lambda: -1)
     result, labels = [], []
     overall = defaultdict(list)
@@ -405,6 +510,8 @@ def plan(geo, adj, faces, views, recognized, *, datums=None, bounds=None):
                         task['side'] = side
                         best = _place(task, v, bounds, boxes, labels, lanes)
                         if not best:
+                            if review is not None:
+                                review.append([k,'定位尺寸缺少位置',axis,task['edges']])
                             continue
                     level, pair, item = best
                     labels.append(pair)
@@ -431,4 +538,5 @@ def plan(geo, adj, faces, views, recognized, *, datums=None, bounds=None):
             result.append(item)
             labels.append(pair)
     _avoid_witnesses(result, data, bounds, boxes, labels)
-    return result
+    from chain_constraints import reconcile
+    return reconcile(result,review)

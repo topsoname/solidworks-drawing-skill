@@ -5,7 +5,7 @@
 """
 from collections import defaultdict
 from copy import deepcopy
-from math import atan2, ceil, dist, hypot, pi, radians
+from math import atan2, ceil, dist, hypot, isfinite, pi, radians
 
 from sheet_layout import Layout, bounds, crosses, inside, overlap
 
@@ -45,7 +45,58 @@ def canonical_leader(row):
     return ls
 
 
-def _arrow(row, edges, scale, support, matrix=None):
+def bind_half_arcs(data, refs, call):
+    """Only referenced semicircles need two extra edge queries, once per batch.
+
+    Endpoints and sweep alone cannot distinguish opposite halves. Work from
+    the original trimmed edge, never from the current (possibly misplaced)
+    arrow. The result lives only as long as this view scan.
+    """
+    from turret_scan import _projector
+    from trimmed_arc import middle
+    for k,meta in data.views.items():
+        meta.pop('half_mids',None)
+        sources={i for row in refs.get(k,{}).values() for i in row if type(i) is int}
+        for i in sorted(sources):
+            g=data.G[k].get(i)
+            if (not g or len(g)!=10 or g[1]!='c' or abs(abs(g[5])-180.)>.0005
+                    or any(abs(p[2]-g[6])>.001 for p in g[7:9])):
+                continue
+            if not data.E.get(k,{}).get(i):continue
+            edge=data.E[k][i]
+            try:
+                curve=call(edge.GetCurve)
+                params=call(curve.CircleParams)
+                cp=call(edge.GetCurveParams3)
+                sweep=abs(call(cp.UMaxValue)-call(cp.UMinValue))
+                if abs(sweep-pi)>1.e-5 or not params:continue
+                p,q=call(cp.StartPoint),call(cp.EndPoint)
+                mid=middle(edge,params,p,q,sweep)
+                if mid is None:continue
+                project=_projector(meta['mat'])
+                if (abs(params[-1]*2000-g[4])>.0005 or
+                    dist([v*1000 for v in params[:3]],g[9])>.0005 or
+                    min(max(dist(project(a),b) for a,b in zip(points,g[7:9]))
+                        for points in ((p,q),(q,p)))>.0005):continue
+                meta.setdefault('half_mids',{})[i]=project(mid)
+            except Exception as exc:
+                if not isinstance(exc,(TypeError,AttributeError,ValueError,ArithmeticError)) and type(exc).__name__ not in ('com_error','COMError'):
+                    raise
+
+
+def _half_start(g,mids,center,radius,tip):
+    p=(mids or {}).get(g[0])
+    if (not p or len(p)!=3 or not all(map(isfinite,p)) or abs(p[2]-g[6])>.001 or
+            abs(dist(p[:2],center)-radius)>.001 or
+            abs(dist(g[7],g[8])-2*radius)>.002 or
+            any(abs(dist(p,end)-radius*2**.5)>.002 for end in g[7:9])):
+        return
+    a=atan2(p[1]-center[1],p[0]-center[0])-pi/2
+    t=(atan2(tip[1]-center[1],tip[0]-center[0])-a)%(2*pi)
+    if 0<t<pi and min(t,pi-t)*radius>.01:return a
+
+
+def _arrow(row, edges, scale, support, matrix=None, half_mids=None):
     """从实测圆和投影箭头还原。不能从同心圆、相邻同径孔或剖切截圆借半径。"""
     lines = canonical_leader(row)
     radial = row.get("type") == 5
@@ -62,7 +113,7 @@ def _arrow(row, edges, scale, support, matrix=None):
     indices = edges if support is None else [i for i in support if type(i) is int]
     for i in indices:
         g = edges.get(i)
-        if not g or g[1] != "c" or g[0] != i or len(g) < 9:
+        if not g or g[1] != "c" or g[0] != i or len(g) < 9 or g[10:11]==['projected']:
             continue
         if matrix is not None:
             if len(matrix) < 13 or len(g) < 10 or abs(matrix[12]-scale) > 1e-7:
@@ -83,13 +134,17 @@ def _arrow(row, edges, scale, support, matrix=None):
             continue
         sweep = radians(g[5])
         if sweep < 2*pi-.0001:
-            if abs(sweep-pi) < .0001 or sweep <= 0:
-                continue
-            a, b = [atan2(p[1]-center[1], p[0]-center[0]) for p in g[7:9]]
-            if abs((b-a) % (2*pi)-sweep) > .0001:
-                if abs((a-b) % (2*pi)-sweep) > .0001:
-                    continue
-                a = b
+            if abs(abs(sweep)-pi)<.00001:
+                a=_half_start(g,half_mids,center,radius,tip)
+                if a is None:continue
+                sweep=pi
+            else:
+                if sweep<=0:continue
+                a, b = [atan2(p[1]-center[1], p[0]-center[0]) for p in g[7:9]]
+                if abs((b-a) % (2*pi)-sweep) > .0001:
+                    if abs((a-b) % (2*pi)-sweep) > .0001:
+                        continue
+                    a = b
         else:
             a = 0.
         if len(lines) == 3:
@@ -481,7 +536,7 @@ def plan_dimensions(geometry, views, annotations, supports=None, *, targets=None
     for k, name in selected:
         row = rows.get((k, name))
         support = None if supports is None else supports.get(k, {}).get(name, [])
-        info = (_arrow(row, geo[k], views[k]["scale"], support, views[k].get("mat"))
+        info = (_arrow(row, geo[k], views[k]["scale"], support, views[k].get("mat"),views[k].get("half_mids"))
                 if row and k in geo else None)
         if info is None:
             blocked.append(dict(view=k, name=name, reason="unverified_arrow"))

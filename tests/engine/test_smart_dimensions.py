@@ -110,6 +110,11 @@ class SmartDimensions(unittest.TestCase):
             return {'text':[['20',0,0,0,3.], ['±1',0,0,0,height]]}
         batch = Obj(m=Obj(Extension=ext),b=None,ob={'a':{'size':obj}},record=Mock(),
                     api={'anno4':rendered,'ddtext':lambda obj:['20','±1']})
+        sd.tolerance_default(batch)
+        sd.tolerance_default(batch)
+        self.assertTrue(pref[157])
+        tol.SetFont.assert_not_called()
+        self.assertEqual(batch.record.call_count,1)
         sd.tolerance_fonts(batch)
         sd.tolerance_fonts(batch)
         self.assertTrue(pref[157])

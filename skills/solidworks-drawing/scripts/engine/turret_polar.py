@@ -40,28 +40,71 @@ def point(c, r, a):
 
 
 def sector(arcs, value, xy, arrows=()):
-    """Use measured arc limits, not the text position, to establish adjacency."""
+    """Derive rays from the actual arc, or from both arrow tips on a broken arc."""
     found = []
+    fragments = []
+    width = sum(1000*abs(x[6]) for x in arrows if x and len(x)>6)
+
+    def accept(a,b,c,r):
+        for p,q in ((a,b),(b,a)):
+            t=angle(c,p)
+            if abs((angle(c,q)-t) % tau - value) <= .00015:
+                score=abs(delta(angle(c,xy),t+value/2))
+                found.append((score,dict(c=c,start=t,span=value,r=r,arrow=width)))
+
     for arc in arcs:
-        if len(arc) < 13:
+        if not arc or len(arc)<13:
             continue
-        a, b, c = [tuple(1000*v for v in arc[j:j+2]) for j in (4,7,10)]
-        r = dist(a,c)
-        if r < .01 or abs(r-dist(c,b)) > .01:
+        a,b,c=[tuple(1000*v for v in arc[j:j+2]) for j in (4,7,10)]
+        r=dist(a,c)
+        if r<.01 or abs(r-dist(c,b))>.01:
             continue
-        for p, q in ((a,b),(b,a)):
-            t = angle(c,p)
-            if abs((angle(c,q)-t) % tau - value) > .00015:
-                continue
-            score = abs(delta(angle(c,xy),t+value/2))
-            width = sum(1000*abs(x[6]) for x in arrows if len(x)>6)
-            found.append((score,dict(c=c,start=t,span=value,r=r,arrow=width)))
-    return min(found,key=lambda v:v[0])[1] if found else None
+        fragments.append((a,b,c,r))
+        if not arrows:
+            accept(a,b,c,r)
+    if arrows:
+        if len(arrows)!=2 or not all(t and len(t)>=2 for t in arrows):return None
+        # A complete arc can be an extension outside the arrows. Apply the
+        # same endpoint rule to complete arcs and gaps around horizontal text.
+        p,q=[tuple(1000*v for v in t[:2]) for t in arrows]
+        if dist(p,q)<.003:return None
+        for a,b,c,r in fragments:
+            if min(dist(p,a),dist(p,b))>.003 or abs(dist(c,p)-r)>.003:continue
+            for d,e,f,s in fragments:
+                if (dist(c,f)<.003 and abs(s-r)<.003 and
+                        min(dist(q,d),dist(q,e))<.003 and abs(dist(c,q)-r)<.003):
+                    accept(p,q,c,r)
+                    break
+    if not found:return None
+    first=found[0][1]
+    if any(dist(z['c'],first['c'])>.003 or abs(z['r']-first['r'])>.003 for _,z in found):
+        return None
+    if not arrows and any(abs(delta(z['start'],first['start']))>.00015 for _,z in found):
+        return None
+    return min(found,key=lambda v:v[0])[1]
 
 
-def native_sector(dd, value, xy):
-    return sector([dd.GetArcAtIndex2(j) for j in range(dd.GetArcCount)], value, xy,
-                  [dd.GetArrowHeadAtIndex2(j) for j in range(dd.GetArrowHeadCount)])
+def native_sector(dd, value, xy, *, with_tips=False):
+    if dd.GetArrowHeadCount!=2:return None
+    heads=[dd.GetArrowHeadAtIndex2(j) for j in range(2)]
+    result=sector([dd.GetArcAtIndex2(j) for j in range(dd.GetArcCount)],value,xy,heads)
+    if result and with_tips:
+        result['tips']=[tuple(1000*v for v in t[:2]) for t in heads]
+    return result
+
+
+def carried_by_edges(angular,targets,transform):
+    """Test two attached straight model edges in the native view frame."""
+    if not angular:return False
+    from witness_dimensions import evaluate
+    def flatten(pt):
+        return tuple(1000*transform[9+i]+transform[12]*sum(pt[j]*transform[3*j+i]
+                     for j in range(3)) for i in (0,1))
+    rays={str(i):[flatten(p) for p in t[1][1:]] for i,t in enumerate(targets)}
+    value=angular['span']
+    check=evaluate(dict(kind='angle_witness',vertex=angular['c'],tips=angular['tips'],
+                        rays=rays,minor=value<=pi,epsilon=.003))
+    return not check['issues'] and abs(check['expected']*pi/180-value)<.00015
 
 
 def chains(data, center_gap=.015, ray_gap=.0002):
@@ -124,11 +167,11 @@ def strokes(z, row, r):
 
 
 def pose(z,row,r,offset=0.):
-    """Rotate real glyph positions about the vertex, including tilted text."""
+    """Keep horizontal text upright. Only arc-aligned glyphs rotate about the vertex."""
     t = z['start']+z['span']/2+offset
     pos = point(z['c'],r,t)
     u,v = row['p'][:2]
-    da = delta(t,angle(z['c'],(u,v)))
+    da = 0. if row.get('fixed_angle_text') else delta(t,angle(z['c'],(u,v)))
     text=[]
     for s,x,y,h0,h,a in row.get('text',()):
         text.append([s,pos[0]+(x-u)*cos(da)-(y-v)*sin(da),

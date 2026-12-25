@@ -187,6 +187,10 @@ def capture(ann, call):
                 rotation=round(rotation if rotation<2*pi-1.e-6 else 0.,7),
                 size=round(obj.Size*1000.,5),gap=round(obj.Gap*1000.,5),
                 font=bool(obj.CenterLineFont),extensions=bool(obj.ShowLines))
+    if obj.Style==4 and result['connections']&4:
+        result['radials']=sorted([round(v,4) for v in line] for line in pair_lines(obj))
+    if result['extensions'] and obj.Style==2:
+        result['strokes']=sorted([round(v,4) for v in line] for line in pair_lines(obj))
     if result['extensions'] and obj.Style==3:
         result['arms']=sorted([p,[round(1000*obj.GetExtendedLength(i,j),5) for j in range(4)]]
                               for i,p in enumerate(points))
@@ -199,17 +203,58 @@ def _singular(rows, predicate, label):
     return rows.pop(ii[0])
 
 
+def verify_cross(row,spec):
+    cross=spec['cross']
+    require(row.get('extensions')==cross['extend'] and row.get('font') and
+            abs(row['size']-cross['size'])<.002,'中心符号线型、延长或十字大小发生变化')
+    if not cross['extend']:return
+    center=spec['members'][0]['p']
+    ends=[end for line in row.get('strokes',()) for end in (line[:2],line[2:])]
+    projected=[(dist(center,p),angle_at(center,p)) for p in ends]
+    require(projected and all(d<=cross['reach']+.01 for d,_ in projected),
+            '正视中心符号伸入相邻孔或缺少显示线')
+    outer=[a for d,a in projected if abs(d-cross['reach'])<.01]
+    require(outer and all(any(abs(sin(t-a))<.001 and cos(t-a)>0 for a in outer)
+                          for t in (outer[0]+i*pi/2 for i in range(4))),
+            '中心符号未按实际孔口伸出四条正交臂')
+    # All four extension endpoints can survive while the cross itself is
+    # missing, displaced or a dot. SOLIDWORKS may merge the opposite arms.
+    def filled(angle):
+        u,v=cos(angle),sin(angle)
+        def local(p):
+            x,y=p[0]-center[0],p[1]-center[1]
+            return x*u+y*v,x*v-y*u
+        for line in row['strokes']:
+            (a,h),(b,k)=local(line[:2]),local(line[2:])
+            if (max(abs(h),abs(k))<=.004 and min(a,b)<=.004 and
+                    max(a,b)>=min(.06,.1*cross['reach'])):return True
+        return False
+    require(all(filled(outer[0]+i*pi/2) for i in range(4)),
+            '中心符号的两条实画未在实际孔心连续正交相交')
+
+
 def verify_members(record, meta, spec):
     """Compare model coordinates, projected points and pitch-center membership."""
     mark=record['native_center']
     require(record['kind']==13 and mark['style']==spec['kind'] and record.get('visible',1)!=0,
             'wrong center mark type')
     require(mark['connections']==spec['connect'],'center mark connector changed')
+    if spec['kind']==4 and spec['connect']&4:verify_radials(mark,spec)
+    if 'cross' in spec:verify_cross(mark,spec)
+    if 'divider' in spec:
+        from half_sections import verify_mark
+        verify_mark(record,meta,spec)
     if spec.get('arms'):
         require(mark.get('arms')==spec['arms'],'extended native connection changed')
     targets=list(record['targets'])
     pts=[project(meta,p) for p in mark['positions']]
     def matches(ref,m):
+        if 'arc' in m:
+            from arc_sizes import same_arc
+            return same_arc(ref,m['arc'])
+        if 'half' in m:
+            from slot_features import same_arc
+            return same_arc(ref,m)
         return (ref[:1]==['edge'] and ref[1][0]=='circle'
                 and dist(ref[1][1],m['xyz'])<.001 and abs(ref[1][3]*2-m['d'])<.001)
     for member in spec['members']:
@@ -232,12 +277,34 @@ def axis_covers(core,actual):
 
 def verify_axis(record,spec):
     actual=record['native_center']['axis']
+    if 'interrupted' in spec:
+        from bore_axes import verify
+        return verify(record,spec)
+    if 'slot_end' in spec:
+        from slot_features import same_cylinder
+        targets=record['targets']
+        require(len(targets)==1 and same_cylinder(targets[0],spec['half'])
+                and record.get('visible',1)!=0 and axis_covers(spec['axis'],actual),
+                '槽端轴线的半圆柱面、方向或覆盖范围改变')
+    if 'shaft' in spec:
+        targets=record['targets']
+        if 'generators' in spec:
+            from shaft_centers import matched
+            require(matched(targets,spec['generators']) and axis_covers(spec['axis'],actual),
+                    '轴线未保留同一外圆的两条相对轮廓')
+        else:
+            require(len(targets)==1 and targets[0][0]=='face' and targets[0][1]==4002
+                    and dist(targets[0][3],spec['bounds'])<.002 and axis_covers(spec['axis'],actual),
+                    'native axis no longer attached to the same shaft land')
     if 'walls' not in spec:
         line=spec['line']
         require(all(dist(a,b)<.003 for a,b in zip(actual,sorted((list(line[:2]),list(line[2:]))))),
                 'axis changed')
         return
     require(axis_covers(spec['axis'],actual),'centerline lost measured span')
+    if 'axis_joint' in spec:
+        require(min(dist(p,spec['axis_joint']) for p in actual)<.004,
+                '原生轴线在环肩处断开或重叠')
     targets=list(record['targets'])
     def same_wall(t,wall):
         return (t[0]=='edge' and t[1][0]=='line' and
@@ -258,8 +325,9 @@ def verify_plans(proof, meta, plans):
         record=names.pop(key,None)
         require(record is not None and record.get('native_center'),str(key)+' missing native center')
         if spec['kind']==15:
+            types=('silhouette',) if 'generators' in spec else ('edge','face')
             require(record['kind']==15 and record.get('targets') and
-                    all(a[0] in ('edge','face') for a in record['targets']),str(key)+' axis changed')
+                    all(a[0] in types for a in record['targets']),str(key)+' axis changed')
             verify_axis(record,spec)
             continue
         verify_members(record,v,spec)
@@ -274,6 +342,9 @@ def verify_plans(proof, meta, plans):
                     and dist(project(v,t[0][5]),spec['center'])<.003
                     and abs(t[0][6]*2-spec['diameter'])<.001,
                     str(key)+' pitch diameter not linked to native mark')
+            if 'clocking' in spec:
+                from pitch_native import verify_tip
+                verify_tip(spec,d,v['mat'][12])
     return len(plans)
 
 
@@ -305,6 +376,9 @@ def verify_angles(proof,meta,angles):
     for plan in angles:
         key=(meta[plan['k']]['n'],plan['name'])
         row=rows[key]
+        if 'angle_standard' in plan:
+            from angular_text import verify_text
+            verify_text(row,plan['angle_standard'])
         z=row.get('sector')
         require(row.get('center_reference') and len(row['targets'])==2 and
                 all(t[:3]==['sketch',0,False] for t in row['targets']) and
@@ -313,6 +387,62 @@ def verify_angles(proof,meta,angles):
                 abs(delta(z['start'],plan['start']))<.0001 and
                 abs(z['span']-plan['span'])<.00005, str(key)+' angular references changed')
     return len(angles)
+
+
+def circular_selection(plan):
+    """Pass edges to SW in cyclic order, keeping the original IDs for proof.
+
+    In 2021 an opposite first pair followed by a crossing selection can
+    silently drop the last hole. Start just after the largest empty sector.
+    """
+    c=plan['center']
+    members=plan['members']
+    ids=plan['ix']
+    require(len(ids)>=3 and len(ids)==len(members) and len(set(ids))==len(ids),
+            'incomplete circular selection')
+    ordered=sorted((angle_at(c,m['p']),i) for i,m in enumerate(members))
+    gaps=[(t-ordered[j-1][0])%(2*pi) for j,(t,_) in enumerate(ordered)]
+    require(min(gaps)>1.e-7,'duplicate radial direction')
+    first=max(range(len(gaps)),key=lambda i:round(gaps[i],8))
+    return [ids[i] for _,i in ordered[first:]+ordered[:first]]
+
+
+def clear_radials(geometry,ids,c,diameter):
+    """Use native radial ties only on a sparse, single full ring.
+
+    A second ring, unrelated hole, section edge or other non-axis geometry
+    can turn those ties into misleading lines. Leave the PCD alone then.
+    """
+    if len(ids)!=4:return False
+    centers=[geometry[i][2:4] for i in ids]
+    angles=sorted(angle_at(c,p) for p in centers)
+    if any(abs(v-u-pi/2)>.00005 for u,v in zip(angles,angles[1:])):return False
+    r=min(dist(p,c) for p in centers)
+    if diameter<=0:return False
+    ds=[geometry[i][4] for i in ids]
+    if min(ds)<=0 or max(ds)-min(ds)>.001:return False
+    axial=False
+    for i,g in geometry.items():
+        if i in ids:continue
+        if (len(g)<6 or g[1]!='c' or g[10:11]==['projected'] or abs(g[5]-360.)>.002 or dist(g[2:4],c)>.002):
+            return False
+        axial=True
+    # Allow for end marks, native line gaps and reduction of the view.
+    return axial and r>=max(18.,5.*(r*max(ds)/diameter+.45)) and diameter>5*max(ds)
+
+
+def verify_radials(mark,spec):
+    """Require one displayed interior segment per intended radial axis."""
+    c=spec['center']
+    for item in spec['members']:
+        p=item['p']
+        r=dist(p,c)
+        def on_ray(line):
+            a,b=line[:2],line[2:]
+            return (dist(a,b)>.02 and all(min(dist(q,c),dist(q,p))>.01 and
+                    dist(q,c)+dist(q,p)<=r+.002 and axis_delta((c,p),(q,))<.003 for q in (a,b)))
+        require(any(on_ray(v) for v in mark.get('radials',())),
+                'native radial connection missing')
 
 
 def center_plan(k, geometry, groups, patterns, openings=None):
@@ -328,7 +458,7 @@ def center_plan(k, geometry, groups, patterns, openings=None):
     plans=[]
     def member(i):
         g=geometry[i]
-        require(g[1]=='c' and g[5]>359.98 and len(g)>9 and abs(g[6]-g[7][2])<.002,
+        require(g[1]=='c' and g[5]>359.98 and len(g)>9 and g[10:11]!=['projected'] and abs(g[6]-g[7][2])<.002,
                 f'{k} center is not a full projected opening')
         return dict(xyz=g[9],d=g[4],p=g[2:4],z=g[6])
 
@@ -364,7 +494,8 @@ def center_plan(k, geometry, groups, patterns, openings=None):
                     f'{k} pair is not on the registered pitch plane')
             anchors=[]
             for i,g in geometry.items():
-                if g[1]!='c' or g[5]<359.98 or len(g)<10 or dist(g[2:4],c)>.002:
+                if 'support' in ring and i not in p.get('bore_edges',()):continue
+                if g[1]!='c' or g[5]<359.98 or len(g)<10 or g[10:11]==['projected'] or dist(g[2:4],c)>.002:
                     continue
                 z=axial(g[9])
                 if abs(g[6]-g[7][2])<.002 and dist(g[9],[u+z*n for u,n in zip(a,normal)])<.002:
@@ -379,7 +510,10 @@ def center_plan(k, geometry, groups, patterns, openings=None):
         else:
             outer=not any(dist(q['center'],c)<.003 and q['diameter']>d and
                           len(q['members'])>=3 for q in patterns)
-            add(4,ids,center=c,diameter=d,connect=10 if outer else 2,pattern=p)
+            connect=10 if outer else 2
+            if outer and p.get('even') and clear_radials(geometry,ids,c,d):
+                connect|=4
+            add(4,ids,center=c,diameter=d,connect=connect,pattern=p)
 
     physical={m['id']:m['edge'] for m in openings if m.get('edge') is not None}
     exposed=set(physical.values())
@@ -645,14 +779,20 @@ def create_group(b,k,plan):
     if plan['kind']==4:
         require(all(abs(dist(m['p'],plan['center'])-scale*plan['diameter']/2)<.003
                     for m in plan['members']), 'member not on measured pitch circle')
-    edges=[b.E[k][i] for i in plan['ix']]
+    order=circular_selection(plan) if plan['kind']==4 else plan['ix']
+    edges=[b.E[k][i] for i in order]
     size=min(.0075,max(.001,max(m['d'] for m in plan['members'])*.0005+.00045/scale))
     if len(edges)>1:
         gaps=[dist(a['p'],z['p'])/scale-(a['d']+z['d'])/2
               for i,a in enumerate(plan['members']) for z in plan['members'][i+1:]]
         size=min(size,max(.0006,min(gaps)*.00031))
     rotation=(plan['rotation']-b.V[k].Angle) if 'rotation' in plan else None
-    cm=mark_group(b.m,b.V[k],edges,plan['kind'],connections=plan['connect'],size=size,rotation=rotation)
+    cross=plan.get('cross')
+    if cross:
+        require(plan['kind']==2 and len(edges)==1,'single rim expected')
+        size=cross['size']*.001
+    cm=mark_group(b.m,b.V[k],edges,plan['kind'],connections=plan['connect'],size=size,rotation=rotation,
+                  extensions=bool(cross and cross['extend']))
     ann=attached(cm,edges,13)
     if cm.Style==plan['kind']==3 and plan['connect']==1 and cm.ConnectionLines==0 and len(edges)>=2:
         view=b.V[k]
@@ -852,6 +992,7 @@ def angle_arms(segments,geometry,spec):
 
 
 def insert_angle(b,k,segments,spec,radius,error):
+    from angular_text import GB,set_angle
     from turret_polar import point
     doc,view=b.m,b.V[k]
     refs=angle_arms(segments,b.G[k],spec)
@@ -869,6 +1010,7 @@ def insert_angle(b,k,segments,spec,radius,error):
     value_rad=di.GetDimension2(0).SystemValue
     require(di.Type2==3 and not di.GetOverride and abs(value_rad-spec['span'])<.00005,
             'measured wrong angle')
+    set_angle(di,spec.get('angle_standard',GB))
     di.CenterText=False
     di.ArrowSide=0 if radius*spec['span']>=7. else 3
     a.SetPosition2(pos[0]*.001,pos[1]*.001,0.)

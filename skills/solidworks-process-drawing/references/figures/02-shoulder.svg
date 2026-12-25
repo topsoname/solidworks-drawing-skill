@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="292" viewBox="0 0 1040 292" role="img" aria-labelledby="title">
+  <title id="title">主支承、副支承与内挡肩（虚拟示意）</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 14 6" markerWidth="14" markerHeight="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse" refX="14" refY="3"><path fill="#26415c" d="M0 0 14 3 0 6z"/></marker>
+    <pattern id="hatch" patternUnits="userSpaceOnUse" width="12" height="12"><path stroke="#b1c3d2" d="M-1 13 13 -1"/></pattern>
+    <style>
+    .profile{stroke:#172f49;stroke-width:3.8;fill:none}
+    .dim,.leader,.ext{stroke:#26415c;stroke-width:1.9;fill:none}
+    .dim{marker-start:url(#arrow);marker-end:url(#arrow)}
+    .leader{marker-end:url(#arrow)}
+    .axis{stroke:#2d6479;stroke-width:1.8;stroke-dasharray:20 4 4 4;fill:none}
+    .ring{stroke:#c13c35;stroke-width:3;fill:none}
+    .ink{stroke:#007d78;stroke-width:6;fill:none}
+    .box{stroke:#006966;stroke-width:2.5;fill:white}
+    text{font-family:Arial,sans-serif;font-size:27px;fill:#172f49;text-anchor:middle}
+    .tag{font-weight:bold;fill:#006966}
+    </style>
+  </defs>
+  <rect width="1040" height="292" rx="14" fill="#f3f7fa"/>
+  <path class="profile" style="fill:url(#hatch)" d="M153 36H887V183H639V132H604V93H403V132H363V183H153Z"/>
+  <path class="ink" d="M163 183H353M650 183H877M639 179V133"/>
+  <path class="ext" d="M258 183V220M759 183V220M639 156H529"/>
+  <path fill="#006966" d="M248 183h20l-10 16zM749 183h20l-10 16zM639 146v20l-16-10z"/>
+  <rect class="box" x="225" y="220" width="66" height="46"/><text class="tag" x="258" y="252">A2</text>
+  <rect class="box" x="726" y="220" width="66" height="46"/><text class="tag" x="759" y="252">A1</text>
+  <rect class="box" x="475" y="133" width="54" height="46"/><text class="tag" x="502" y="165">B</text>
+  <ellipse class="ring" cx="638" cy="156" rx="31" ry="49"/>
+  <ellipse class="ring" cx="759" cy="186" rx="46" ry="28"/>
+</svg>

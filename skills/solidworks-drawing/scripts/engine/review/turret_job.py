@@ -195,14 +195,28 @@ def submit_native(request):
                 event('建立视图投影')
                 report=populate(globals(),doc,target,selected,model,event,profile=profile)
                 compact_angles(globals(),doc,selected,angle_inputs(selected,call),report)
-                report['issues'].append('本件超出已核准的同族范围，须确认配合、公差、粗糙度、剖面与技术条件。')
+                if profile.get('answer'):
+                    report['issues'].append('已确认的本件工艺与实际标注逐项核对，未验证项保留待审。')
+                else:
+                    report['issues'].append('本件超出已核准的同族范围，须确认配合、公差、粗糙度、剖面与技术条件。')
                 if supplied:report['issues'].append('参考图尚未通过同族校核，未移植其工艺。')
             save_side('plan',report)
+            def review_queue(stage):
+                if recipe:return
+                from drawing_triage import build
+                packet=build(profile['inventory'],report,model=source_hash,config=model.config,stage=stage)
+                packet['request_key']=key
+                save_side('review',packet)
+            review_queue('plan')
             event('重建')
             check_path(doc,target)
             # 仅独立桌面。两次重开及保存前采用同一显示比例和字体度量。
             sw.FrameState=1
             event('排版提交',seconds=prepare_proof(doc))
+            if not recipe and report.get('control_links'):
+                from axis_datum import restore
+                restored=restore(doc,selected,report['control_links'],call)
+                if restored:event('基准回到原尺寸界线外',count=restored)
             repair=report.get('repair')
             target_hash=repair['copy'] if repair else source_hash
             ensure(digest(target)==target_hash and (not repair or repair['original']==source_hash),
@@ -279,6 +293,7 @@ def submit_native(request):
         proof=NativeRelease(job,dict(managed_copies=Registry()),first,inspect=None).finish()
         ensure(not proof['cached'] and proof['success'] and digest(original)==source_hash and digest(target)==target_hash,
                '两次重建或内容核验未通过')
+    review_queue('portable')
     event('完成')
     info=dict(request_key=key,success=True,drawing=str(drawing),model=str(target),record=str(job.record),
               draw_seconds=verify_start-start,verify_seconds=monotonic()-verify_start,draft=not recipe,

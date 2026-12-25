@@ -134,7 +134,9 @@ class VerifyTests(unittest.TestCase):
         self.callout = Annotation(4, 'RD2', [self.hole], ['3-M8'], self.native)
         self.native.GetAnnotation = self.callout
         self.gt = Annotation(5, '位置度', [self.native], ['<IGTOL-POSI>', '0.03', 'A'])
-        self.sf = Annotation(7, '表面', [self.face], ['3.2'], Obj(GetSymbolType=1))
+        self.sf = Annotation(7, '表面', [self.face], ['3.2'], Obj(GetSymbolType=1,
+            GetDirectionOfLay=0,GetSymbolAllAround=False,GetSymbolSurfaceTexture=-1,
+            Grinding=False,GOSTNotation=False,GetText=lambda i:'3.2' if i==5 else ''))
         self.sf.GetLeaderCount = 1
         self.datum = Annotation(2, '基准', [self.edge], ['A'])
         self.note = Annotation(6, '说明', [], [], Obj(GetText='技术要求', PropertyLinkedText='技术要求'))
@@ -204,6 +206,9 @@ class VerifyTests(unittest.TestCase):
             (self.callout.display, 'text', ['5-M8'], 'text'),
             (self.gt.display, 'text', ['<IGTOL-POSI>', '0.04', 'A'], '位置度'),
             (self.sf.GetSpecificAnnotation, 'GetSymbolType', 2, 'symbol'),
+            (self.sf.GetSpecificAnnotation, 'GetDirectionOfLay', 5, 'process'),
+            (self.sf.GetSpecificAnnotation, 'GetSymbolAllAround', True, 'process'),
+            (self.sf.GetSpecificAnnotation, 'GetText', lambda i:'milled' if i==2 else '', 'process'),
             (self.sf, 'tip', [.07, .08, 0.], 'tips'),
             (self.datum_point, 'GetPoint', (.05, .08, .08), 'RD3'),
             (self.arc, 'GetRadius', .022, '草图'),

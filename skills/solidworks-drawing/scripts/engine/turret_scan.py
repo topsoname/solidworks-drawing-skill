@@ -71,6 +71,56 @@ class _Objects:
         self.index[_token(proxy)] = (proxy, value)
 
 
+_EXTREMA=((-1.,0.,0.),(0.,-1.,0.),(0.,0.,-1.),(1.,0.,0.),(0.,1.,0.),(0.,0.,1.))
+
+
+def face_bounds(face):
+    """Get the six support coordinates of the *trimmed face* in model metres.
+
+    IFace2.GetBox changes with tessellation and rebuild. A temporary, undrawn
+    sheet is local to this call and is never inserted into the model. Do not
+    reuse it across CAD edits or silently use the rough box on a kernel error.
+    """
+    try:
+        sheet=face.CreateSheetBody
+    except AttributeError:
+        # Plain offline adapters supply exact extents in the GetBox field.
+        if hasattr(getattr(face,'_oleobj_',None),'Invoke'):raise
+        value=face.GetBox
+        return value() if callable(value) else value
+    body=sheet() if type(sheet).__name__ in ('method','function','builtin_function_or_method') else sheet
+    if body is None:raise ValueError('无法精确量取裁剪面的范围')
+    result=[]
+    query=body.GetExtremePoint
+    mode=0
+    for i,d in enumerate(_EXTREMA):
+        if mode==0:
+            try:
+                hit=query(*d,0.,0.,0.)
+            except TypeError:
+                mode=1
+            else:
+                if not isinstance(hit,(tuple,list)):
+                    # Late-bound pywin32 returns only the Boolean without
+                    # explicit by-reference arguments. Use the same IBody2.
+                    import pythoncom as c
+                    import win32com.client as w
+                    raw=w.dynamic.DumbDispatch(body._oleobj_)
+                    out=[w.VARIANT(c.VT_R8|c.VT_BYREF,0.) for _ in range(3)]
+                    mode=2
+        if mode==1:
+            hit=query(*d)
+        elif mode==2:
+            ok=raw.GetExtremePoint(*d,*out)
+            hit=[ok]+[q.value for q in out]
+        if not isinstance(hit,(tuple,list)) or len(hit)!=4 or not hit[0] or not isfinite(hit[1+i%3]):
+            raise ValueError('无法确认裁剪面极点')
+        result.append(float(hit[1+i%3]))
+    if any(result[i]>result[i+3]+1e-10 for i in range(3)):
+        raise ValueError('裁剪面范围失序')
+    return result
+
+
 def _params(face, surface, kind, call, vector):
     if kind == 4001:
         return list(call(face.Normal))
@@ -92,7 +142,7 @@ def _face_data(part, call, vector):
         for face in call(body.GetFaces) or ():
             surf = call(face.GetSurface)
             kind = int(call(surf.Identity))
-            box = vector(call(face.GetBox), 4)
+            box = vector(face_bounds(face), 4)
             if len(box) != 6 or not all(map(isfinite,box)):
                 raise ValueError('实体面缺少有效的三维范围')
             code = [kind,round(call(face.GetArea)*1.e6,5),box]
@@ -128,7 +178,7 @@ class _Topology:
 
     def _resolve(self, face):
         # 先查范围，剖面生成的临时面通常到这里就可淘汰，避免逐个读属性。
-        box = self.vector(self.call(face.GetBox), 4)
+        box = self.vector(face_bounds(face), 4)
         indices = self.by_box.get(self.key(box))
         if not indices:
             return -2
@@ -207,6 +257,11 @@ def _wizards(part, lookup, call):
                     # SimpleHole2 的 Type 表示终止条件，不是 Hole Wizard 的孔类别。
                     row['EndCondition']=row.pop('Type',None)
                     row['HoleDiameter']=row.get('Diameter')
+                if row.get('ThreadDepth') or row.get('Type') in range(37,43):
+                    # A bare pipe size can be shared by incompatible standards.
+                    for key in ('Standard2','FastenerType2'):
+                        v=_optional(definition,key,call)
+                        row[key]=v if type(v) is int else None
                 rows.append(row)
         ft = call(ft.GetNextFeature)
     return rows, features
@@ -224,20 +279,43 @@ def scan_model(part, call, vector):
     if min(span) <= 0.:
         raise ValueError('实体范围无效')
     bores = {}
-    # 先用孔向导面号缩小范围，再只读一次真实圆柱两端的模型拓扑。
-    candidates={i for w in wizards for i in w['codes'] if i >= 0}
-    patterns={name for name,kind in features if kind=='CirPattern'}
-    candidates.update(f['j'] for f in faces if f['ft'] in patterns)
-    for i in candidates:
-        if faces[i]['code'][0] != 4002 or not faces[i]['rev']:
+    # Cut extrudes, revolves and imported bores can have no wizard. Restrict
+    # topology reads to interior cylinders, sharing the same edge cache as views.
+    for i, face in enumerate(faces):
+        if face['code'][0] != 4002 or not face['rev']:
             continue
         ends = _optional(entities[i], 'GetEdges', call)
-        if ends and len(ends) == 2:
-            bores[str(i)] = [lookup.adj(edge) for edge in ends]
+        if ends and len(ends)>=2:
+            pairs=[lookup.adj(edge) for edge in ends]
+            from imported_edges import classify
+            ends,pairs=classify(i,faces,ends,pairs,lookup.matchf,call,_optional)
+            bores[str(i)]=pairs
+            from cross_bores import scan_rims
+            scan_rims(ends,pairs,i,faces,call,_optional,vector)
+    # A cone can end on a tiny continuation or relief. Loop count does
+    # not distinguish it from a real apex in SOLIDWORKS. Inspect each
+    # adjacent cone once and reuse the cylinder adjacency above.
+    for j in {j for sides in bores.values() for pair in sides for j in pair
+              if 0<=j<len(faces) and faces[j]['code'][0]==4003 and faces[j]['rev']}:
+        count=_optional(entities[j],'GetEdgeCount',call)
+        if count is None:
+            cap=_optional(entities[j],'GetEdges',call)
+            count=len(cap) if cap else -1
+        faces[j]['cone_edges']=int(count)
+    from round_pockets import collect, torus_seam
+    def neighbours(j):
+        for e in _optional(entities[j],'GetEdges',call) or ():
+            pair=lookup.adj(e)
+            if (sorted(pair)==[-1,j] and torus_seam(j,faces[j],e,lookup.matchf,call,_optional)):
+                continue
+            yield pair
+    collect(faces,bores,neighbours)
+    from bore_recesses import collect as shoulders,native_rings
+    shoulders(faces,bores,lambda j:native_rings(j,entities[j],lookup.adj,call,_optional,vector))
     if _configuration(part, call) != config:
         raise ValueError('读取模型时活动配置已更改')
     return SimpleNamespace(faces=faces, wizards=wizards, features=features, span=span,
-                           config=config, path=path, bores=bores, matchf=lookup.matchf,
+                           config=config, path=path, bores=bores, matchf=lookup.matchf, face_at=entities.__getitem__,
                            adj=lookup.adj, statistics=lookup.hits)
 
 
@@ -249,6 +327,10 @@ def _projector(mat):
         return [round(1000*(x+s*(u*a+v*d+w*g)),6),
                 round(1000*(y+s*(u*b+v*e+w*h)),6),
                 round(1000*(z+s*(u*c+v*f+w*i)),6)]
+    def direction(pt):
+        u,v,w=pt
+        return (u*a+v*d+w*g,u*b+v*e+w*h,u*c+v*f+w*i)
+    project.direction=direction
     return project
 
 
@@ -296,7 +378,7 @@ def _geometry(index, edge, project, call, vector):
     if curve is None:
         return
     kind = int(call(curve.Identity))
-    linear = kind==3001 or (kind==3004 and straight_section(curve,cp,call))
+    linear = kind==3001 or (kind in (3004,3006) and straight_section(curve,cp,call))
     cir = None if linear else _optional(curve,'CircleParams',call)
     if not linear and not cir:
         return
@@ -305,8 +387,12 @@ def _geometry(index, edge, project, call, vector):
     if linear:
         return [index,'l',a[0],a[1],b[0],b[1],a[2],b[2],vector(p),vector(q)]
     x,y,z = project(cir)
-    angle = degrees(call(cp.UMaxValue)-call(cp.UMinValue))
-    return [index,'c',x,y,round(cir[-1]*2000,5),round(angle,3),z,a,b,vector(cir[:3])]
+    span=call(cp.UMaxValue)-call(cp.UMinValue)
+    row=[index,'c',x,y,round(cir[-1]*2000,5),round(degrees(span),3),z,a,b,vector(cir[:3])]
+    from projection_rims import trim
+    frame=trim(edge,cir,p,q,span,getattr(project,'direction',None))
+    if frame:row.extend(['projected',frame])
+    return row
 
 
 def scan_views(views, model, call, vector):
@@ -323,8 +409,10 @@ def scan_views(views, model, call, vector):
         scale = float(call(vw.ScaleDecimal))
         if len(mat)<13 or not isfinite(scale) or scale <= 0 or abs(mat[12]-scale)>1.e-7:
             raise ValueError(f'{k} 视图比例或变换无效')
-        meta[k] = dict(name=call(vw.GetName2),scale=scale,mat=mat,ref=ref,
+        meta[k] = dict(name=call(vw.GetName2),scale=scale,mat=mat,ref=ref,configuration=cfg or model.config,
                        outline=vector(call(vw.GetOutline)),type=int(call(vw.Type)))
+        if k in ('F','U','L','R','B','D') and _optional(vw,'GetBreakOutSectionCount',call):
+            meta[k]['broken_out']=True
         components = call(vw.GetVisibleComponents)
         if not components or len(components) != 1:
             raise ValueError(f'{k} 不是单零件可见视图')
@@ -336,6 +424,14 @@ def scan_views(views, model, call, vector):
             row = _geometry(j,edge,project,call,vector)
             if row is not None:
                 g[j] = row
+        if not g and e and hasattr(model,'faces'):
+            # STEP views sometimes consist only of closed SPCurve rims. Keep
+            # their positions for context but never submit them as diameters.
+            from imported_edges import evidence
+            for j,edge in e.items():
+                row=evidence(j,call(edge.GetCurve),call(edge.GetCurveParams3),
+                             a[j],model.faces,project,call,vector)
+                if row is not None:g[j]=row
         if not g:
             raise ValueError(f'{k} 没有可用的投影轮廓')
         E[k],G[k],A[k] = e,g,a

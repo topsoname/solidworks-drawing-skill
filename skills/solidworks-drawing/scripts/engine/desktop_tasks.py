@@ -23,11 +23,78 @@ def owned_session():
                    '会话仍在运行，保留本次现场')
 
 
-def run_task(action, *, owner=None, **request):
+@contextmanager
+def lazy_session():
+    """Acquire at most one desktop on the first CAD miss across the whole batch."""
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        current=None
+        def acquire():
+            nonlocal current
+            if current is None:current=stack.enter_context(owned_session())
+            return current
+        yield acquire
+
+
+def assembly_reports(models,document,*,instances=None,owner=None,fresh=False):
+    """Batch ordered targets in one read-only task and return individual report paths."""
+    from inspection_sources import lookup_many,register,_path
+    models=[Path(p).resolve(strict=True) for p in models]
+    if isinstance(instances,str):instances=[instances]
+    names=list(instances) if instances else [None]*len(models)
+    if len(models)>1 and len(names)==1 and not names[0]:names=[None]*len(models)
+    ensure(models and len(models)==len(names),"请按目标顺序给出 --instance，唯一实例可填 -")
+    document=Path(document).resolve(strict=True)
+    specs=[dict(part=str(p),document=str(document),instance=name if name!='-' else None)
+            for p,name in zip(models,names)]
+    identities={(_path(s['part']),s['instance']) for s in specs}
+    ensure(len(identities)==len(specs),'同一实例不能重复提交')
+    hits=lookup_many(specs) if not fresh else [None]*len(models)
+    pending=[i for i,pair in enumerate(hits) if not pair]
+    if pending:
+        extra=[dict(part=specs[i]['part'],instance=specs[i]['instance']) for i in pending[1:]]
+        path,report=run_task('assembly',owner=owner,fresh=True,**specs[pending[0]],additional=extra)
+        hits[pending[0]]=path,report
+        for n,i in enumerate(pending[1:],1):
+            other=path.with_name(path.stem+'-'+str(n)+'.json')
+            ensure(other.is_file() and not other.is_symlink(),"装配批次的关联报告缺失")
+            value=_read(other)
+            hits[i]=other,value
+    sources=None
+    selected=set()
+    for i,(path,report) in enumerate(hits):
+        name=report['evidence']['instance']
+        ensure(report['action']=='assembly' and _path(report['assembly_path'])==_path(document)
+               and (not specs[i]['instance'] or specs[i]['instance']==name)
+               and name not in selected,"配合证据与本次装配目标不匹配")
+        selected.add(name)
+        meta=report.get('sources')
+        if meta:
+            ensure(meta['scope'][2]==_path(models[i]) and meta['scope'][3]==_path(document)
+                   and report['model_digest']==meta['files'][meta['scope'][2]]
+                   and report['assembly_digest']==meta['files'][meta['scope'][3]],
+                   '配合证据与零件或装配来源不符')
+            if sources is None:sources=meta['files']
+            ensure(sources==meta['files'],'同批读取时装配源发生变化，请重新分析')
+        else:
+            ensure(report['model_digest']==digest(models[i]) and report['assembly_digest']==digest(document),
+                   '配合证据与零件或装配不符')
+        if meta and i in pending[1:]:
+            try:register(path,report)
+            except OSError:pass
+    return hits
+
+
+def run_task(action, *, owner=None, fresh=False, **request):
     ensure(action in ("sample","audit","assembly","register","inspect"),"无此任务")
+    if not fresh and not request.get('additional') and action in ('inspect','assembly'):
+        from inspection_sources import lookup
+        hit=lookup(action,request)
+        if hit:return hit
     if owner is None:
         with owned_session() as session:
-            return run_task(action,owner=session,**request)
+            return run_task(action,owner=session,fresh=True,**request)
+    if callable(owner):owner=owner()
     ensure(_read(LEASE)['owner']==owner,"租约不匹配")
     key=uuid4().hex
     dest=ROOT/"reports"/(action+"-"+key+".json")
@@ -51,7 +118,12 @@ def run_task(action, *, owner=None, **request):
         ensure(status.get("state")=="succeeded",f"本机任务未完成，请查阅 {POOL/'task-err.txt'}")
         lines=(POOL/'task-out.txt').read_text("utf-8-sig").splitlines()
         ensure("DONE "+key in lines and dest.is_file(),"未读到本次结果")
-        return dest, _read(dest)
+        report=_read(dest)
+        if report.get("sources"):
+            from inspection_sources import register
+            try:register(dest,report)
+            except OSError:pass
+        return dest,report
     finally:
         if finished and _read(LEASE).get("owner")==owner:
             for path,checksum in owned.items():

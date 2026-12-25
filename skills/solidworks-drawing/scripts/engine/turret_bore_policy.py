@@ -11,6 +11,7 @@ import json
 import re
 
 import turret_mount_holes as mh
+from thread_specs import callout,split_grade,with_grade
 
 
 EPS = .0015
@@ -22,18 +23,19 @@ _D = re.compile(r'(<HOLE-(?:SPOT|SINK)>)?\s*<MOD-DIAM>\s*'+NUM+
 
 def parse_callout(text):
     """分别解读显示的牙深、底孔、沉孔。保留换行顺序变化和数量前缀。"""
-    text = text.replace('Ø',DIA).replace('Φ',DIA).replace('φ',DIA).replace('↧',DEP)
-    qty = re.match(r'\s*(\d+)\s*(?:[xX×]|[-－–](?=\s*(?:M|Rc|G|<MOD-DIAM>|<HOLE-(?:SPOT|SINK)>)))',text,re.I)
-    metric = re.search(r'(M\d+(?:\.\d+)?)\s*(?:-\s*(\w+))?\s*(?:<HOLE-DEPTH>\s*'+NUM+r')?',text)
-    pipe = re.search(r'(\d+/\d+)\s*Rc\b|Rc\s*(\d+/\d+)',text,re.I)
-    grade = metric and metric[2]
-    spec = metric[1] if metric else 'Rc'+(pipe[1] or pipe[2]) if pipe else None
+    text = text.replace('Ø',DIA).replace('Φ',DIA).replace('φ',DIA).replace('⌀',DIA).replace('↧',DEP)
+    count,spec,grade,depth=callout(text)
+    if not spec:
+        # Some templates place the pilot on the upper line.
+        found=[p for line in text.splitlines() if (p:=callout(line))[1]]
+        if len(found)==1:
+            n,spec,grade,depth=found[0]
+            if n>1:count=n
     sizes = {}
     for tag,d,v in _D.findall(text):
         k = 'spot' if 'SPOT'in tag else 'sink' if 'SINK'in tag else 'bore'
         sizes[k] = dict(diameter=float(d), depth=float(v) if v else None)
-    return dict(count=int(qty[1]) if qty else 1,spec=spec,grade=grade,
-                thread_depth=float(metric[3]) if metric and metric[3] else None,
+    return dict(count=count,spec=spec,grade=grade,thread_depth=depth,
                 even='均布' in text,**sizes)
 
 
@@ -255,7 +257,7 @@ class _Index:
         if len(ids)>1:
             spec = parsed['spec']
             if spec:
-                ids = {j for j in ids if self.holes[j]['spec']==spec}
+                ids = {j for j in ids if split_grade(self.holes[j]['spec'])[0]==spec}
             else:
                 # 长钻与 Rc 的小径交界圆同时支持两个特征。仅在不同层直径唯一时分配。
                 diameter = parsed.get('bore',{}).get('diameter')
@@ -267,7 +269,7 @@ class _Index:
             ids = {j for j,h in self.holes.items()
                    if _aligned(h['normal'],normal) and abs(mh._dot(curve[2],normal))>.999999
                    and dist(h['origin'],curve[1])<EPS and _close(h['diameter'],2*curve[3])
-                   and (not parsed['spec'] or h['spec']==parsed['spec']) and self.best(j,n)}
+                   and (not parsed['spec'] or split_grade(h['spec'])[0]==parsed['spec']) and self.best(j,n)}
             source = 'wizard_origin'
         return (next(iter(ids)) if len(ids)==1 else None),source,sorted(matched)
 
@@ -355,7 +357,7 @@ def _actual(x,j,n):
                               'normal','exit_face','wall','bore_through','tap_through','thread_depth',
                               'bore_depth','nominal_bore_depth','nominal_thread_depth','counterbore',
                               'entry_offset','thread_depth_if_original','channel','chamfers','levels',
-                              'design_tip','issues','profile') if k in h}
+                              'design_tip','issues','profile','thread_problem','thread_class','standard','fastener_type') if k in h}
     out['drill_direction'] = [-v for v in h['normal']]
     out['entry_edge'] = edge
     out['opening'] = root
@@ -378,7 +380,8 @@ def _proposal(actual,qty,grade=None,even=False,depth=None,thread=None):
     prefix = str(qty)+'×' if qty>1 else ''
     lines = []
     if kind=='thread':
-        text = actual['spec']+(' - '+grade if grade else '')
+        if actual.get('thread_problem'):return None
+        text = with_grade(actual['spec'],grade)
         if thread is not None:
             text += DEP+_fmt(thread)
         lines.append(text)
@@ -450,13 +453,19 @@ def _row(x,n,k,native):
         elif curve and curve[0]=='circle' and (dist(curve[1],edge['center'])>EPS or
                                                 not _close(2*curve[3],edge['diameter'])):
             warn('inner_edge',curve[1],edge['center'],'改绑进刀端孔口圆，避免同轴内端错层')
-    if kind in ('thread','pipe') and parsed['spec']!=actual['spec']:
-        warn('thread_spec',parsed['spec'],actual['spec'],'按本件向导确定螺纹规格')
-    if kind=='thread' and x.wizard[j].get('ThreadClass') not in ('',None,parsed.get('grade')):
-        raw_grade = x.wizard[j]['ThreadClass']
-        metric_grade = bool(re.fullmatch(r'\d+[GH]',raw_grade))
-        warn('thread_class',parsed.get('grade'),raw_grade,'原图公制等级与向导类字段并列保留，不用非公制级别替换',
+    base,required=split_grade(actual['spec'])
+    if actual.get('thread_problem'):
+        warn('thread_conflict',parsed['spec'],actual['spec'],actual['thread_problem'],'block')
+    if kind in ('thread','pipe') and parsed['spec']!=base:
+        warn('thread_spec',parsed['spec'],base,'按本件向导确定螺纹制式、螺距和旋向')
+    raw_grade=x.wizard[j].get('ThreadClass') or ''
+    grade=required or raw_grade
+    if kind=='thread' and grade and grade!=parsed.get('grade'):
+        metric_grade=bool(re.fullmatch(r'(?:\d+[GH]){1,2}',grade))
+        warn('thread_class',parsed.get('grade'),grade,'按向导和用户已确认公制等级核对，保留厂商字段',
              'check' if metric_grade else 'info')
+    if kind=='thread' and parsed.get('grade') and not re.fullmatch(r'(?:\d+[GH]){1,2}',parsed['grade']):
+        warn('thread_side',parsed['grade'],None,'内孔不能沿用外螺纹等级','block')
     thread = h['thread_depth']
     if kind=='thread':
         if thread is None and h.get('thread_depth_if_original') is not None:
@@ -532,7 +541,10 @@ def _row(x,n,k,native):
         warn('different_recess',None,[list(v) for v in sorted(spots,key=str)],
              '同一螺纹口的沉台不等深，分层按实际起算面标注')
         actual = dict(actual,recess=None)
-    row['proposed'] = _proposal(actual,len(group),parsed['grade'],even,depth,thread)
+    if not any(i['level']=='block' for i in issues):
+        certified=grade if re.fullmatch(r'(?:\d+[GH]){1,2}',grade) else None
+        old=parsed['grade'] if parsed['spec']==base else None
+        row['proposed'] = _proposal(actual,len(group),certified or old,even,depth,thread)
     row['reference_plane'] = ('向导原起算面' if any(i['code']=='deep_tip_absent'for i in issues)
                               else '孔口实体端面')
     if source=='wizard_origin' and actual.get('thread_depth_if_original') is not None:
@@ -766,14 +778,12 @@ def _missing(x,items,dims,pitches):
         view = views.most_common(1)[0][0] if views else marks[0].split('/')[0] if marks else None
         info = _actual(x,j,view)
         qualified = all(x.best(q,view) for q in group) and not f['issues']
-        evidence = [r for r in items if r['face'] is not None and h['kind']=='thread' and
-                    r['parsed']['spec']==h['spec'] and r['parsed']['grade'] and
-                    r['parsed']['thread_depth']==h['thread_depth'] and
-                    r['parsed'].get('bore',{}).get('depth')==h['bore_depth']]
-        grades = {r['parsed']['grade']for r in evidence}
-        grade = next(iter(grades)) if len(grades)==1 else None
+        # Never transfer another physical hole's thread fit by matching depths.
+        qualified=qualified and not any(x.holes[q].get('thread_problem') for q in group)
+        grade=h.get('thread_class') or ''
+        if not re.fullmatch(r'(?:\d+[GH]){1,2}',grade):grade=None
         out.append(dict(view=view,role='hole',members=group,face=j,marks=marks,
-                        grade_basis=[r['key']for r in evidence] if grade else [],
+                        grade_basis=['wizard'] if grade else [],
                         entry_edge=x.best(j,view),actual=[_actual(x,q,view)for q in group],
                         wizard=_expand_wizard(x.wizard[j]),
                         proposed=_proposal(info,len(group),grade,

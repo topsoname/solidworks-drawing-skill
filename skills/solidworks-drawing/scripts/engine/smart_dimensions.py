@@ -5,8 +5,8 @@ from association_guard import require,confirm
 from native_holes import DIA,DEPTH
 
 NUM=r'\d+(?:\.\d+)?'
-HOLE=re.compile(r'^(?:(\d+)\s*[-×]\s*)?(?:M\d|G\d|Rc\d|(?:<MOD-DIAM>|[ΦØ⌀])\d)|^此孔牙深\d')
-THREAD=re.compile(r'^(?:(\d+)-)?(M\d+(?:\.\d+)?|(?:G|Rc)\d+/\d+)(?:<HOLE-DEPTH>('+NUM+r'))?')
+HOLE=re.compile(r'^(?:(\d+)\s*[-×xX]\s*)?(?:M\d|G\d|R[cp]\d|\d+(?:/\d+)?\s*NPT|(?:<MOD-DIAM>|[ΦØ⌀])\d)|^此孔牙深\d')
+from thread_specs import THREAD, normalized, wizard_thread, pipe_field
 CIRCLE=re.compile(r'^(?:(\d+)-)?<MOD-DIAM>('+NUM+r')(?:<HOLE-DEPTH>('+NUM+r'))?')
 
 
@@ -26,16 +26,18 @@ def equal_height(text):
     return bool(text) and (len(text)>1 or '±' in text[0][0]) and text[0][4]>0 and all(abs(t[4]-text[0][4])<.005 for t in text)
 
 
-def tolerance_fonts(batch):
-    """跟随主尺寸字高。只改字号，不重设偏差值、配合公差带或显示精度。"""
+def tolerance_default(batch):
+    """在有尺寸和基准关联之前设好，避免切换字高时 SOLIDWORKS 把基准翻入尺寸内。"""
     ext=batch.m.Extension
-    # 仅设置当前工作副本的文档属性，日后新增尺寸也跟随主尺寸，不改公司模板和系统设置。
-    # 157 是公差字高。188 是独立的配合代号字体，不能用于切换上下偏差。
-    for pref in (157,):
-        if not ext.GetUserPreferenceToggle(pref,0):
-            ext.SetUserPreferenceToggle(pref,0,True)
-            require(ext.GetUserPreferenceToggle(pref,0),'偏差字体文档选项未生效')
-            batch.record('tolerance_default','-',str(pref),True)
+    if not ext.GetUserPreferenceToggle(157,0):
+        ext.SetUserPreferenceToggle(157,0,True)
+        require(ext.GetUserPreferenceToggle(157,0),'偏差字体文档选项未生效')
+        batch.record('tolerance_default','-','157',True)
+
+
+def tolerance_fonts(batch):
+    """核实偏差字高跟随主尺寸，保留数值、配合及显示精度。"""
+    tolerance_default(batch)
     for k,table in batch.ob.items():
         for name,obj in table.items():
             if obj.GetType!=4:continue
@@ -44,7 +46,9 @@ def tolerance_fonts(batch):
             t=dm.Tolerance
             if t.Type not in (2,4,8):continue
             def snapshot():
+                from size_limits import read_fit
                 return (t.Type,t.GetMinValue,t.GetMaxValue,dm.SystemValue,di.GetPrimaryPrecision2,
+                        read_fit(t) if t.Type==8 else None,
                         displayed(batch.api['ddtext'](obj)))
             def height():
                 return batch.api['anno4'](batch.b,k,obj,True)['text']
@@ -80,6 +84,7 @@ def finish_choice(current,faces,candidates,dimensions):
 
 def place_finishes(batch,plans):
     if not plans:return
+    from surface_process import capture,plain
     b=batch.b
     info=batch.data()
     supports={k:{a['n']:batch.api['annSupport'](b,k,batch.ob[k][a['n']])
@@ -102,13 +107,15 @@ def place_finishes(batch,plans):
         dest=batch.verify_edge(x,j)
         if n not in batch.ob[k]:
             same=[o for o in batch.ob[x].values() if o.GetType==7 and dest in (o.GetAttachedEntities3 or ())
-                  and batch.api['ddtext'](o)==[p['ra']]]
+                  and batch.api['ddtext'](o)==[p['ra']] and plain(capture(o.GetSpecificAnnotation))]
             require(len(same)==1,'原粗糙度已变，缺少唯一等效标注')
             confirm(b.V[x],same[0],[dest],bool(same[0].GetLeaderCount))
             continue
         old=batch.ob[k][n]
         require(old.GetType==7 and old.GetSpecificAnnotation.GetSymbolType==1 and
                 batch.api['ddtext'](old)==[p['ra']],'粗糙度值或加工符号改变')
+        original=capture(old.GetSpecificAnnotation)
+        require(plain(original),'复合表面要求须保留完整原生符号')
         source=batch.verify_edge(*current)
         confirm(b.V[k],old,[source])
         require(site['face'] in batch.adj[k][p['edge']],'不能从相邻台阶借用投影')
@@ -119,10 +126,11 @@ def place_finishes(batch,plans):
                 if batch.drag([step]):batch.record('finish_position',k,n,step)
             continue
         args=site.get('point',(None,None))
-        new=batch.api['rsym'](b,x,p['faces'],j,*site['xy'],p['ra'],'',*args)
+        new=batch.api['rsym'](b,x,p['faces'],j,*site['xy'],p['ra'],'',*args,
+                              **({'ang':site['angle']} if 'angle' in site else {}))
         confirm(b.V[x],new,[dest],args[0] is not None)
         require(batch.api['ddtext'](new)==[p['ra']] and
-                new.GetSpecificAnnotation.GetSymbolType==old.GetSpecificAnnotation.GetSymbolType and
+                capture(new.GetSpecificAnnotation)==original and
                 dist([v*1000 for v in new.GetPosition][:2],site['xy'])<.04,'粗糙度位置或数值异常')
         require(batch.api['remove'](b.m,old),'原视图粗糙度移除失败')
         batch.record('finish_by_dimension',k,n,[x,j,new.GetName,site['dimension']])
@@ -182,9 +190,17 @@ def blueprint(k,row,edges,adj,features,settings=None):
                     precision=len(ring[2].partition('.')[2]))
     elif match or s.startswith('此孔牙深'):
         if match:
-            spec=match[2]
-            depths=[w for w in fts if w['FastenerSize']==spec or 'Rc'+w['FastenerSize']==spec]
-            if depths and match[3]:
+            spec=normalized(match[2])
+            depths=[w for w in fts if w.get('ThreadDepth') and wizard_thread(w)==spec]
+            require(bool(depths),desc+' 孔口关联的螺纹制式、螺距、等级或旋向不符')
+            if spec.startswith('Rc') or spec.endswith('NPT'):
+                fields={w.get('FastenerSize') for w in depths}
+                field=pipe_field(spec)
+                if fields=={spec}:field='<hw-fstsze>'
+                require(len(fields)==1 and field.replace('<hw-fstsze>',next(iter(fields)))==spec,
+                        desc+' 管螺纹尺寸变量不一致')
+                item['thread_field']=field
+            if match[3]:
                 require(all(abs(w['ThreadDepth']-float(match[3]))<.0001 for w in depths),
                         desc+' 牙深与钻孔或螺纹特征不对应')
         else:
@@ -222,7 +238,7 @@ def make_hole_text(item,di):
         if any('<NUM_INST>' in (di.GetText(j+4) or '') and
                re.match(r'^'+count+r'(?![0-9])',(di.GetText(j)or'').strip()) for j in (1,3)):
             number='<NUM_INST>-'
-    top=number+'<hw-threaddesc>'+(DEPTH+'<hw-threaddepth>'if depth else '')
+    top=number+item.get('thread_field','<hw-threaddesc>')+(DEPTH+'<hw-threaddepth>'if depth else '')
     excess=s[m.end():]
     if '\n' in excess:
         other,bot=excess.split('\n',1)

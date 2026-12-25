@@ -80,7 +80,9 @@ class DrawingBatch:
                     if proof:limits[ident]=proof['remove_depth']
                 if a['t']==7 and ident not in protected:
                     info=dr.plain_finish(a,*args,transform)
-                    if info and not reserved.intersection(info['faces']):
+                    from surface_process import capture,ra_value
+                    if (info and not reserved.intersection(info['faces'])
+                            and ra_value(info['ra'],capture(self.ob[k][a['n']].GetSpecificAnnotation))):
                         plain.append(dict(info,id=ident))
                 if stock and a['t']==4 and ident not in stock.get('keep',()):
                     obj=self.ob[k][a['n']]
@@ -166,7 +168,9 @@ class DrawingBatch:
             for step in finish:
                 k,n=step['id']
                 obj=self.ob[k][n]
-                require(obj.GetType==7 and self.api['ddtext'](obj)[0]==step['ra'],'表面加工要求不一致')
+                from surface_process import capture,ra_value
+                require(obj.GetType==7 and self.api['ddtext'](obj)==[step['ra']]
+                        and ra_value(step['ra'],capture(obj.GetSpecificAnnotation)),'表面加工要求不一致')
                 if (k,n) in redundant:
                     plans.append(('same_finish',k,n,step['faces']))
                     continue
@@ -241,7 +245,10 @@ class DrawingBatch:
                 dest,fs,i,x,y,value=v
                 new=self.api['rsym'](self.b,dest,fs,i,x,y,value)
                 confirm(self.b.V[dest],new,[self.b.E[dest][i]])
+                from surface_process import capture
                 require(not new.GetLeaderCount and dist(mm(new.GetPosition)[:2],(x,y))<.03,'符号未能投影外延')
+                require(capture(new.GetSpecificAnnotation)==capture(a.GetSpecificAnnotation)
+                        and self.api['ddtext'](new)==[value],'投影外延后表面结构发生变化')
                 require(self.api['remove'](self.m,a),'原符号未移除')
             elif typ=='stock':
                 require(self.api['remove'](self.m,a),'纯毛坯内尺寸未移除')

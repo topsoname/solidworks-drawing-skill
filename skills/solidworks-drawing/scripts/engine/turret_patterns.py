@@ -58,6 +58,7 @@ def _coaxial(f, point):
 
 
 def _front(g, scale):
+    if g[10:11]==['projected']:return False
     if len(g) < 10 or g[1] != 'c' or g[4] <= 0 or not (1 < g[5] <= 360.001):
         return False
     # 裁剪剩余的弧段也必须是正视孔口。斜投影椭圆和投影比例错误均不采用。

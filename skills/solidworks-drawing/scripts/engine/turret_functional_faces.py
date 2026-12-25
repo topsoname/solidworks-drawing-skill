@@ -94,6 +94,8 @@ def _flanges(fs, interfaces):
 
 
 def _role(label):
+    if any(k in label for k in ("轴承座","轴承套","轴承挡圈","轴承隔圈","轴承衬套")):
+        return "cylinder_contact"
     for token, role in (("压盖", "cover_register"), ("端盖", "cover_register"),
                         ("轴承", "bearing"), ("电机", "motor_register"), ("防水", "seal_register"),
                         ("密封", "seal_register"), ("轴", "shaft_register")):
@@ -105,7 +107,7 @@ def _role(label):
 # 仅作设计选项，不能在缺少项目依据时自动写成检验要求。
 _PROCESS = {"guide_seat": (1.6, "多支点共用定位平面"),
             "guide_stop": (1.6, "配合垫片侧向定位"),
-            "bearing": (1.6, "轴承外圈连续支承"),
+            "bearing": (None, "按实际套圈配合、加工方式和轴承工况核实"),
             "motor_register": (1.6, "电机法兰定心"),
             "shaft_register": (1.6, "配合轴止口定心"),
             "seal_register": (3.2, "防护件静止配合，接触性质需核实"),
@@ -163,6 +165,49 @@ def _position(fs, part, mounts, sites, direct):
                         control="position", value=None,
                         scope="仅实际垫片/滑块界面，理论正确尺寸按对应面与孔轴线确定"))
     return out
+
+
+def _contact_segments(rows, intervals, candidates):
+    """Keep each instance's actual engagement separate from the full machining span."""
+    segments=[]
+    for row in rows:
+        i=row["face"]
+        span=row.get("engagement")
+        if not span:
+            # Older extracts recorded only the overall length. It has no
+            # position, so neither endpoint can be inferred from that length.
+            continue
+        lo,hi=intervals[i]
+        a,b=span
+        if a<lo-.01 or b>hi+.01 or b<=a or abs(b-a-row["length"])>.001:
+            raise ValueError("圆柱搭接区间与本体孔段或实测长度不一致")
+        segments.append(dict(face=i, instance=row["name"], entity=row["entity"],
+                             span=[a,b], direct_mate=row.get("direct_mate",i in candidates)))
+    return sorted(segments,key=lambda q:(q["face"],q["span"],q["instance"],q["entity"]))
+
+
+def _ambiguous_segments(rows, review):
+    """A shared axial interval can be a split bush. Do not assume full contact."""
+    uncertain=set()
+    by_face=defaultdict(list)
+    for row in rows:
+        if "engagement" in row:
+            by_face[row["face"]].append(row)
+    for i,members in by_face.items():
+        names=set()
+        active=[]
+        for row in sorted(members,key=lambda r:r["engagement"]):
+            a,b=row["engagement"]
+            active=[p for p in active if p["engagement"][1]>a+.01]
+            for prev in active:
+                if row["name"]!=prev["name"]:
+                    names.update([prev["name"],row["name"]])
+            active.append(row)
+        if names:
+            uncertain.add(i)
+            review.append(dict(faces=[i],instances=sorted(names),
+                               reason="多个实例占用同一孔段，需辨认分瓣接触、替代配置或干涉"))
+    return uncertain
 
 
 def infer(part, assembly, mates=None, interfaces=None, components=None, *, rules=None):
@@ -241,7 +286,9 @@ def infer(part, assembly, mates=None, interfaces=None, components=None, *, rules
         ordered = sorted({x["face"] for rows in members.values() for x in rows})
         if not ordered:
             continue
-        bearing = sorted({x["face"] for (role, _, _), rows in members.items() if role == "bearing" for x in rows})
+        uncertain = _ambiguous_segments([x for rows in members.values() for x in rows],review)
+        bearing = sorted({x["face"] for (role, _, _), rows in members.items() if role == "bearing"
+                          for x in rows if x["face"] not in uncertain})
         axis = dict(direction=direction, center=center, bores=ordered, bearing_seats=bearing,
                     control="coaxiality_to_bearing_axis" if bearing else "check_rotation_reference")
         axes.append(axis)
@@ -251,9 +298,18 @@ def infer(part, assembly, mates=None, interfaces=None, components=None, *, rules
             spans = [_interval(fs[i], direction) for i in ids]
             fit_basis = ("外圈与座孔的实际过盈取决于载荷方向、材料、温升及游隙"
                          if role == "bearing" else "公称相同，极限配合取决于配对件公差与拆装要求")
-            direct_ids = sorted(set(ids).intersection(block.get("mates", ())))
-            group(role, ids, "配对件实际同轴、同径且轴向搭接", ["form_reference"] if role == "bearing"
+            candidates = set(block.get("mates", ()))
+            segments = _contact_segments(rows, dict(zip(ids,spans)), candidates)
+            exact = [r for r in rows if r.get("direct_mate",r["face"] in candidates)]
+            direct_ids = sorted({r["face"] for r in exact})
+            partial = len(segments) != len(rows)
+            if partial:
+                review.append(dict(faces=ids, reason="缺少实际配对圆柱的轴向端点，需重新采集装配"))
+            confirm = partial or bool(uncertain.intersection(ids))
+            group(role, ids, "配对件同轴、同径，配合段按两圆柱轴向交集核对",
+                  [] if confirm else ["form_reference"] if role == "bearing"
                   else ["coaxiality_to_bearing_axis"] if bearing else [],
+                  confidence="review" if confirm else "high", engagements=segments,
                   axis=center, diameter=diameter, intervals=[list(a) for a in spans], member=label,
                   instances=names, direct_mates=direct_ids, fit_basis=fit_basis)
             end_faces = defaultdict(list)
@@ -263,13 +319,25 @@ def infer(part, assembly, mates=None, interfaces=None, components=None, *, rules
                 if abs(_dot(hit["normal"], direction)) < .99999:
                     continue
                 i = hit["faces"][0]
-                end_faces[_station(fs[i])].append((i, hit))
+                station = _dot(hit["point"], direction)
+                adjacent = [q for q in segments if q["instance"] == hit["member"] and q["face"] not in uncertain
+                            and min(abs(station-end) for end in q["span"]) <= max(.01,.025*diameter)]
+                if not adjacent:
+                    review.append(dict(faces=[i], instances=[hit["member"]],
+                                       reason="重合端面未对应本实例的配合段端部，独立核实其用途"))
+                    continue
+                for q in adjacent:
+                    if i not in q.setdefault("end_faces", []):
+                        q["end_faces"].append(i)
+                end_faces[_station(fs[i])].append((i, hit, adjacent))
             for hits in end_faces.values():
-                land = sorted({i for i, h in hits})
+                land = sorted({i for i, h, _ in hits})
+                matched = sorted({q["face"] for _, _, rows_at_end in hits for q in rows_at_end})
                 group(role+"_end", land, "同轴配对件平面与本体平面反向重合，中心落在候选面包围范围",
-                      ["perpendicular_to_seat_axis"], "medium", axis=center, seats=ids,
+                      ["perpendicular_to_seat_axis"], "medium", axis=center, seats=matched,
+                      instances=sorted({h["member"] for _, h, _ in hits}),
                       member=label, station=round(_dot(hits[0][1]["point"], direction), 4),
-                      entities=sorted({h["entity"] for i, h in hits}))
+                      entities=sorted({h["entity"] for _, h, _ in hits}))
         for i, f in fs.items():
             if f["code"][0] != 4002 or i in ordered:
                 continue
@@ -339,6 +407,19 @@ def infer(part, assembly, mates=None, interfaces=None, components=None, *, rules
             agreed &= set(verified['guide_seat']) <= pad_faces
         if verified.get('guide_stop'):
             agreed &= set(verified['guide_stop']) <= set(candidate['faces'].get('B',()))
+        if candidate.get('complete') and rules.get('primary_face') is None:
+            # A fallback using only concentric constraints must not undo a
+            # rejection based on the observed contact intervals.
+            proposed = set(candidate['faces'].get('C', ()))
+            seen = [g for g in groups if 'engagements' in g and proposed.intersection(g['faces'])]
+            carriers = {q['instance'] for g in seen if g['confidence']=='high'
+                        for q in g['engagements'] if q['face'] in proposed
+                        and q['direct_mate'] and q.get('end_faces')}
+            if seen and len(carriers)!=1:
+                review.append(dict(faces=sorted(proposed), reason="拟用定心孔缺少同实例的有效配合段和相邻端面"))
+                candidate = dict(complete=False, reason=review[-1]['reason'],
+                                 faces={k:v for k,v in candidate['faces'].items() if k!='C'},
+                                 order=[k for k in candidate['order'] if k!='C'])
         if agreed and (candidate['complete'] or not observed and not verified):
             fixture = candidate
         elif not agreed:

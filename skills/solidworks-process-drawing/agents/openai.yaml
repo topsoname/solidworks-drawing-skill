@@ -1,0 +1,4 @@
+interface:
+  display_name: "SOLIDWORKS 工序图"
+  short_description: "按来料、工序和装夹分离本序尺寸，复核工序余量、孔系与尺寸链"
+  default_prompt: "使用 $solidworks-process-drawing 分析本次工序。先读工艺本机规则和工序依据，区分来料、本序和后续加工，分别核实装夹与检验起点。先只读核查，不继承设计图的批准或擅自标注。"

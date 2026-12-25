@@ -94,7 +94,7 @@ def plan_leaders(annotations, geometry, views, supports, *, targets=None,
         support = supports.get(k, {}).get(name)
         if not support:
             continue
-        arrow = _arrow(a, geometry[k], views[k]['scale'], support, views[k].get('mat'))
+        arrow = _arrow(a, geometry[k], views[k]['scale'], support, views[k].get('mat'),views[k].get('half_mids'))
         if not arrow or _joined(a, ann[k]):
             continue
         arrow['detail'] = (details or {}).get(k)
@@ -341,7 +341,7 @@ def finish_dimensions(annotations, geometry, views, supports, *, limits, exclusi
         if not row.get('hole') or not row.get('line'):return False
         ref=supports.get(k,{}).get(row['n'])
         if not ref:return False
-        g=_arrow(row,geometry[k],views[k]['scale'],ref,views[k].get('mat'))
+        g=_arrow(row,geometry[k],views[k]['scale'],ref,views[k].get('mat'),views[k].get('half_mids'))
         return g and blocked_leader(row['line'][0],(openings or {}).get(k,()),g['center'],.4)
     targets=[(k,row['n']) for k,seq in initial.items() for row in seq
              if row['t']==4 and row.get('type') in (5,6) and

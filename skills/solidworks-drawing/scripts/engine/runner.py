@@ -8,7 +8,7 @@ def vecd(x):return w.VARIANT(c.VT_ARRAY|c.VT_DISPATCH,x)
 nul=w.VARIANT(c.VT_DISPATCH,None)
 def op(f,ro=True):
  f=Path(f).resolve();e,wr=v(),v()
- m=sw.OpenDoc6(str(f),3 if f.suffix.lower()=='.slddrw' else 1,3 if ro else 1,'',e,wr)
+ m=sw.OpenDoc6(str(f),{'.slddrw':3,'.sldasm':2}.get(f.suffix.lower(),1),3 if ro else 1,'',e,wr)
  print('open',f.name,bool(m),e.value,wr.value,flush=True);return m
 def close(m):sw.CloseDoc(m.GetTitle)
 def call(x):return x() if type(x).__name__=='method' else x

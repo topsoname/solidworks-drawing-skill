@@ -86,7 +86,8 @@ def verify(proof,ph,ledger,views,groups,stepped=(),back=(),*,pending=None):
             require(len(s['targets'])==1 and s['dimension']['hole'],'非原生孔标注 '+str(pair))
         seed=[h for h in m if _anchor(h,s['targets'][0])]
         require(len(seed)==1,'无法按孔口、轴线与终止面确认 '+str(pair))
-        require(not any(r['kind']!=seed[0]['kind'] or r['spec']!=seed[0]['spec'] for r in m),'同组孔的加工类型或规格不符')
+        from thread_specs import identity
+        require(not any(r['kind']!=seed[0]['kind'] or identity(r)!=identity(seed[0]) for r in m),'同组孔的加工类型或规格不符')
         if any(h.get('opposing_bore') is not None for h in m):
             require(_pipe_only(s,m,hs,bindings),'管口与反向通径的实体、终点或实际标注未对应')
         elif not simple:

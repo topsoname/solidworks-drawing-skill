@@ -18,6 +18,36 @@ def meters(values):
     return tuple(x/1000 for x in values)
 
 
+class ExtremaTests(unittest.TestCase):
+    def test_trimmed_extrema_replace_approximate_bounds(self):
+        dims=[-.003,.0065,.006,0.,.01,.009]
+        seen=[]
+        def hit(x,y,z,ox,oy,oz):
+            v=(x,y,z)
+            seen.append(v)
+            result=[99.,99.,99.]
+            for i,t in enumerate(v):
+                if t:result[i]=dims[i+3*(t>0)]
+            return True,*result
+        a=Obj(CreateSheetBody=Obj(GetExtremePoint=hit),GetBox=[0.]*6)
+        self.assertEqual(scan.face_bounds(a),dims)
+        a.GetBox=[.00018]*6
+        self.assertEqual(scan.face_bounds(a),dims)
+        self.assertEqual(len(seen),12)
+        self.assertEqual(set(seen),set(scan._EXTREMA))
+
+    def test_no_fallback_when_measurement_fails_or_is_nonfinite(self):
+        for body in (None,Obj(GetExtremePoint=lambda *args:(False,0.,0.,0.)),
+                     Obj(GetExtremePoint=lambda *args:(True,float('nan'),0.,0.))):
+            with self.assertRaises(ValueError):
+                scan.face_bounds(Obj(CreateSheetBody=body,GetBox=[0.]*6))
+
+    def test_early_bound_three_inputs(self):
+        def extent(x,y,z):return True,x,y,z
+        self.assertEqual(scan.face_bounds(Obj(CreateSheetBody=lambda:Obj(GetExtremePoint=extent))),
+                         [-1.,-1.,-1.,1.,1.,1.])
+
+
 class Face:
     def __init__(self, row):
         kind, area, box = row['code']

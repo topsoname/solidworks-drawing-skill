@@ -10,13 +10,13 @@ from pathlib import Path
 import re
 from types import SimpleNamespace
 
-from turret_scan import _Objects
+from turret_scan import _Objects, face_bounds
 from turret_verify import (VerifyError, _dimension, _face, _key, _member, _mm,
                            _model, _number, _require)
 
 
 VERSION = 2
-PRIMARY = (2, 4, 5, 6, 7)
+PRIMARY = (2, 4, 5, 6, 7, 8)
 AUX = (1, 13, 15)
 
 
@@ -90,8 +90,8 @@ def _surface(face, surface, call):
     for edge in _member(face, 'GetEdges', call) or ():
         cp = _curve_params(edge, call)
         _require(cp is not None, f'曲面 {kind} 的边界缺少曲线参数')
-        boundary.append(_curve(call(edge.GetCurve), cp, call))
-    return ['face', kind, _number(face.GetArea * 1e6, 3), _mm(face.GetBox, 6, 3),
+        boundary.append(_curve(call(edge.GetCurve), cp, call,edge))
+    return ['face', kind, _number(face.GetArea * 1e6, 3), _mm(face_bounds(face), 6, 3),
             _numbers(bounds), grid, sorted(boundary, key=_key),
             _member(face, 'FaceInSurfaceSense', call)]
 
@@ -108,11 +108,12 @@ def _curve_params(edge, call):
     return None
 
 
-def _curve(curve, cp, call):
+def _curve(curve, cp, call,edge=None):
     _require(curve is not None, '边没有可读取的曲线')
     a, b = _point(cp.StartPoint, call), _point(cp.EndPoint, call)
     kind = int(curve.Identity)
-    if kind == 3001:
+    from turret_scan import straight_section
+    if kind == 3001 or (kind==3006 and straight_section(curve,cp,call)):
         _require(a != b, '实体直线边长度为零')
         return ['line', *sorted([a, b])]
     if kind == 3003:
@@ -130,6 +131,11 @@ def _curve(curve, cp, call):
         sweep = abs(cp.UMaxValue - cp.UMinValue)
         _require(sweep > 0, '圆弧角度无效')
         result = ['circle', _mm(params[:3]), axis, _number(params[-1] * 1000, 5), _number(sweep)]
+        if edge is not None and abs(sweep - tau*.5) < 1.e-5:
+            from trimmed_arc import middle,positive
+            mid=middle(edge,params,call(cp.StartPoint),call(cp.EndPoint),sweep)
+            _require(mid is not None,'不能唯一确认所附着的半圆方向')
+            if not positive(result[1],axis,a,_mm(mid)):a,b=b,a
         if abs(sweep - tau) > 1.e-7:
             result.extend([a, b])
         return result
@@ -168,7 +174,7 @@ class _Geometry:
         call = self.call
         cp = _curve_params(obj, call)
         if cp is not None:
-            geo = _curve(call(obj.GetCurve), cp, call)
+            geo = _curve(call(obj.GetCurve), cp, call,obj)
             try:
                 adj = call(obj.GetTwoAdjacentFaces2)
             except AttributeError:
@@ -188,6 +194,16 @@ class _Geometry:
             result = _surface(obj, surface, call)
         elif _member(obj, 'X', call) is not None:
             result = ['sketch_point', _point(obj, call)]
+            # A view sketch point can denote a native model-edge midpoint.
+            # Retain the defining edge, including both faces and real depth.
+            links = [r for r in (_member(obj, 'GetRelations', call) or ())
+                     if not r.Suppressed]
+            if len(links)==1 and links[0].GetRelationType==12:
+                from association_guard import midpoint_edge
+                edges=[e for e in (links[0].GetDefinitionEntities2 or ())
+                       if hasattr(e,'GetCurveParams3')]
+                if len(edges)==1:
+                    result.append(self.target(midpoint_edge(obj),depth+1))
         elif (start := _member(obj, 'GetStartPoint', call)) is not None:
             # 轮廓边不具有普通拓扑边的参数接口，须确认所属视图、支承面和实际曲线。
             silhouette_view = _member(obj, 'GetView', call)
@@ -323,6 +339,12 @@ def _annotation(ann, name, geom):
     if kind in AUX:
         return row
     if kind == 5:
+        from geometric_frames import capture
+        gt = _member(ann, 'GetSpecificAnnotation', call)
+        if gt is not None:
+            row['frames'] = capture(gt,call)
+        elif hasattr(ann,'_oleobj_'):
+            _require(False,'无法读取原生几何公差内容')
         # 在读位置和箭头前生成本轮格线。SW 按实际字形刷新公差框宽度，
         # 此前的 GetPosition 和引线起点可能仍对应上一次显示比例。
         frame_data = _member(ann, 'GetDisplayData', call)
@@ -354,6 +376,9 @@ def _annotation(ann, name, geom):
         _require('#REF!' not in (row['text'] or '').upper(), '图签或注释存在失效的属性链接')
         return row
     data = _display(ann, row, call)
+    if kind == 8:
+        from native_weld import capture
+        row['weld']=capture(ann,call,ink=[t for t,h in row['text']])
     if kind == 4:
         di = ann.GetSpecificAnnotation
         if 24 in (_member(ann, 'GetAttachedEntityTypes', call) or ()):
@@ -364,8 +389,13 @@ def _annotation(ann, name, geom):
         dim = _dimension(di, data, scale=getattr(geom,'scale',None),
                          anchor=row['position'], lines=row.get('lines'))
         if dim['type']==3 and data is not None and getattr(data,'GetArcCount',0):
-            from turret_polar import native_sector
-            actual=native_sector(data,di.GetDimension2(0).SystemValue,row['position'])
+            from turret_polar import native_sector,carried_by_edges
+            pair=(getattr(geom,'matrix',None) and len(attached)==2 and
+                  all(t[0]=='edge' and t[1][0]=='line' for t in attached))
+            actual=native_sector(data,di.GetDimension2(0).SystemValue,row['position'],with_tips=bool(pair))
+            if pair:
+                _require(carried_by_edges(actual,attached,geom.matrix),
+                         '角度箭尖与当前视图的两条实测边或延长线不对应')
             if actual:
                 row['sector']=dict(center=_numbers(actual['c'],4),radius=_number(actual['r'],4),
                                    start=_rotation(actual['start']),span=_number(actual['span'],7))
@@ -378,6 +408,9 @@ def _annotation(ann, name, geom):
             values = dict(type=tc)
             if tc >= 2:
                 values.update(low=_number(tolerance.GetMinValue), high=_number(tolerance.GetMaxValue))
+                if tc in (7, 8, 9):
+                    from size_limits import read_fit
+                    values['fit'] = list(read_fit(tolerance))
                 if tc in (2, 4, 8):
                     values['follow'] = bool(tolerance.GetFontUseDimension)
             dim['secondary'] = dict(value=_number(secondary.SystemValue), tolerance=values)
@@ -391,7 +424,10 @@ def _annotation(ann, name, geom):
         row['dimension'] = dim
     elif kind == 7:
         symbol = ann.GetSpecificAnnotation
-        row['symbol'] = symbol.GetSymbolType
+        from surface_process import capture, verify_display
+        row['process'] = capture(symbol)
+        verify_display(row['process'],[text for text,_ in row['text']])
+        row['symbol'] = row['process'].pop('symbol')
         angle = _member(symbol,'GetAngle',call)
         if angle is not None:
             row['angle'] = _rotation(angle)
@@ -629,7 +665,8 @@ def _capture(m, model_path, call):
                 raise VerifyError(f'{name} 读取视图失败，{exc}') from exc
         geom = _Geometry(name, call)
         geom.owner = view
-        geom.scale = None if on_sheet else views[name]['transform'][12]
+        geom.matrix = None if on_sheet else views[name]['transform']
+        geom.scale = None if on_sheet else geom.matrix[12]
         names, seen, local = {}, set(), []
         for ann in view.GetAnnotations or ():
             label = ann.GetName
@@ -657,6 +694,8 @@ def _capture(m, model_path, call):
         if not on_sheet and name in views:
             from turret_sw_centers import resolve_center_references
             resolve_center_references(local,views[name]['sketch'])
+            from native_center_links import support
+            support(local,views[name]['sketch'],view)
         view, on_sheet = view.GetNextView, False
     errors.extend(deviation_issues(records))
     if errors:

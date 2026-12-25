@@ -19,41 +19,59 @@ def confirm_mark(vw,a,selected,dimension=False,leader=False):
 def report_o(a):
  print(a.GetName,a.GetType,vector(a.GetPosition),a.IsDangling,a.GetAttachedEntityCount3,ddtext(a))
 def datum(m,vw,q,x,y,lab,xy=None,sty=2,orient=None):
+ from geometric_frames import label
+ label(lab)
  selected=attach(m,vw,q,xy)
+ state=assoc_guard.driver_position(selected) if type(q)==str else None
  t=call(m.InsertDatumTag2);m.ClearSelection2(True)
  if t is None:raise ValueError('no datum')
  t.SetLabel(lab)
+ assoc_guard.require(call(t.GetLabel)==lab,'原生基准代号与指定内容不符')
  if sty:t.SetDisplayStyle(False,sty)
  t.FilledTriangle=True
  if orient:t.LeaderOrientation=orient
- a=t.GetAnnotation;move(a,x,y)
- return confirm_mark(vw,a,selected,type(q)==str)
-def gtol(m,vw,q,x,y,frames,xy=None,style=2):
+ a=t.GetAnnotation
+ active=m.ActiveView if state and not a.GetAttachedEntityCount3 else None
+ hidden=active is not None and not active.EnableGraphicsUpdate
+ try:
+  if hidden:active.EnableGraphicsUpdate=True
+  if state:
+   if active is not None:call(m.GraphicsRedraw2)
+   assoc_guard.keep_driver(selected,state)
+   assoc_guard.bind_new_datum(vw,selected,a)
+  move(a,x,y)
+  if state:assoc_guard.keep_driver(selected,state)
+  return confirm_mark(vw,a,selected,type(q)==str)
+ finally:
+  if hidden:active.EnableGraphicsUpdate=False
+def gtol(m,vw,q,x,y,frames,xy=None,style=2,*,median=False):
+ from geometric_frames import normalize,write
+ assoc_guard.require(not median or type(q)==str,'对称度必须关联已核实的槽宽')
+ prepared=normalize(frames,'median' if median else 'axis' if type(q)==str else 'edge')
  selected=attach(m,vw,q,xy)
- previous=assoc_guard.saved_datums(vw,selected) if type(q)==str else ()
+ state=assoc_guard.driver_position(selected) if type(q)==str else None
+ previous=assoc_guard.saved_datums(vw,selected) if state else ()
  t=call(m.InsertGtol);m.ClearSelection2(True)
  if not t:raise ValueError('no GT')
- if isinstance(frames,tuple):frames=[frames]
- for j,fr in enumerate(frames):
-  g,num,ds=fr
-  t.SetFrameSymbols2(j+1,'<IGTOL-'+g+'>',num.startswith('D'),'',False,'','','','')
-  ok=t.SetFrameValues2(j+1,num.lstrip('D'),'',*(list(ds)+['','',''])[:3])
-  assoc_guard.require(ok,'形位公差值未能写入')
+ write(t,prepared,call)
  a=t.GetAnnotation
  if style is not None:a.SetLeader3(style,0,True,False,False,False)
  move(a,x,y)
+ if state:assoc_guard.keep_driver(selected,state)
  confirm_mark(vw,a,selected,type(q)==str)
  if previous:assoc_guard.retain_datums(vw,selected,a,previous)
  return a
-def rough(m,vw,q,x,y,num,xy=None,style=0,angle=None):
+def rough(m,vw,q,x,y,num,xy=None,style=0,angle=None,*,process=None):
+ from surface_process import prepare,insert
+ ext=m.Extension
+ prepared=prepare(ext,num,process)
  if vw:
   if type(q)==int:q=edges(vw)[q]
   if type(q)!=str:xy=assoc_guard.finish_point(vw,q,xy,style!=0)
   selected=attach(m,vw,q,xy)
  else:m.ClearSelection2(True);m.ActivateView('')
- t=m.Extension.InsertSurfaceFinishSymbol3(1,style,x/1000,y/1000,0.,0,0,'','','','',num,'','')
- m.ClearSelection2(True)
- if not t:raise ValueError('no SF')
+ try:t=insert(ext,style,x,y,prepared)
+ finally:m.ClearSelection2(True)
  a=t.GetAnnotation
  if angle is not None:t.SetAngle(angle)
  move(a,x,y)

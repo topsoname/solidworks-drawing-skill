@@ -22,6 +22,40 @@ def _name(view):
     return view.GetName2 if view else None
 
 
+def end_projection(center,axis,radius,sweep,transform):
+    """An untrimmed circle seen exactly edge-on has a line as its projection."""
+    if (len(axis)!=3 or len(transform)<13 or not all(map(isfinite,(*center,*axis,radius,sweep))) or
+            abs(sweep-2*pi)>.000001 or radius<.001 or abs(hypot(*axis)-1.)>.000001):
+        return
+    x,y,z=(sum(a*b for a,b in zip(axis,transform[i:9:3]))for i in range(3))
+    if abs(z)>1.e-7 or abs(hypot(x,y)-1.)>.000001:return
+    a,b=center[:2]
+    return (a-y*radius,b+x*radius),(a+y*radius,b-x*radius)
+
+
+def driver_position(ann):
+    """Snapshot the selected model dimension before InsertGtol/InsertDatumTag2."""
+    di=ann.GetSpecificAnnotation
+    p=tuple(ann.GetPosition)
+    require(len(p)==3 and all(map(isfinite,p)) and not ann.IsDangling and not di.GetOverride,
+            '标注的父尺寸无效')
+    return p,di.GetDimension2(0).SystemValue,tuple(ann.GetAttachedEntities3 or ())
+
+
+def keep_driver(ann,state):
+    """Undo a native placement snap on the dimension itself without editing geometry."""
+    p,value,refs=state
+    def delta():return dist(ann.GetPosition[:2],p[:2])
+    moved=delta()>1.e-6
+    if moved:ann.SetPosition2(*p)
+    di=ann.GetSpecificAnnotation
+    require(not ann.IsDangling and not di.GetOverride and delta()<=1.e-6
+            and abs(di.GetDimension2(0).SystemValue-value)<1.e-9 and
+            same_entities(refs,ann.GetAttachedEntities3 or ()),
+            '关联标注后父尺寸偏移或测量对象发生变化')
+    return moved
+
+
 def shape(view, edge):
     """用实时投影计算落点。只处理可可靠求解的直线和正投影圆弧。"""
     try:
@@ -32,7 +66,8 @@ def shape(view, edge):
     if not p or not curve:
         return None
     a, b = (project(view, pt)[:2] for pt in (p.StartPoint, p.EndPoint))
-    if curve.Identity==3001:
+    from turret_scan import straight_section
+    if curve.Identity==3001 or (curve.Identity==3006 and straight_section(curve,p,lambda x:x)):
         return ('line', a, b) if dist(a,b) > .0001 else None
     c = curve.CircleParams
     if not c:
@@ -40,9 +75,10 @@ def shape(view, edge):
     o = project(view, c[:3])[:2]
     xf = view.ModelToViewTransform.ArrayData
     r = abs(c[6]*1000*xf[12])
-    if abs(sum(c[3+i]*xf[3*i+2] for i in range(3))) < .999999 or r < .001:
-        return None
     sweep = abs(p.UMaxValue-p.UMinValue)
+    if abs(sum(c[3+i]*xf[3*i+2] for i in range(3))) < .999999 or r < .001:
+        ends=end_projection(o,c[3:6],r,sweep,xf)
+        return ('line',*ends) if ends else None
     if abs(dist(o,a)-r) > .01 or abs(dist(o,b)-r) > .01:
         return None
     start = atan2(a[1]-o[1],a[0]-o[0])
@@ -53,10 +89,11 @@ def shape(view, edge):
         if abs(sweep-pi) < .0001:
             # 两端点不足以判定半圆方向
             try:
-                mid = curve.Evaluate2((p.UMinValue+p.UMaxValue)*.5,0)
-                q = project(view,mid[:3])
-                if (atan2(q[1]-o[1],q[0]-o[0])-start)%(2*pi)>pi:
-                    start += pi
+                from trimmed_arc import middle
+                mid = middle(edge,c,p.StartPoint,p.EndPoint,sweep)
+                if mid is None:return None
+                q = project(view,mid)
+                start = atan2(q[1]-o[1],q[0]-o[0])-.5*sweep
             except Exception:
                 return None
     return 'circle',o,r,start,sweep
@@ -244,7 +281,7 @@ def finish_plan(view, edges, picks, all_views, use_leader=True):
 
 
 def before_rebind(view, ann, edges):
-    if ann.GetType in (2,4,5,6,7):
+    if ann.GetType in (2,4,5,6,7,8):
         raise AssociationError(f'{_name(view)} 使用按视图的原生替换或尺寸端点修正，禁止直接批量覆盖附着对象')
     require(bool(edges),'不可清空标注关联')
     confirm(view,ann)
@@ -280,6 +317,35 @@ def match_dimension(view,ann,other):
     l=list(a.GetAttachedEntities3 or ())
     r=list(ann.GetAttachedEntities3 or ())
     return bool(l) and same_entities(l,r)
+
+def bind_new_datum(view,selected,tag,*,attach=None):
+    """Only the tag just returned by InsertDatumTag2 may use this empty-target repair."""
+    refs=tag.GetAttachedEntities3 or ()
+    count=tag.GetAttachedEntityCount3
+    require(count==len(refs) and count<=1 and tag.GetType==2,'新基准的引用数量异常')
+    if count:
+        require(not tag.IsDangling and match_dimension(view,selected,refs[0]),
+                '新基准已有其他引用，不能直接覆盖')
+        return False
+    members=list(view.GetAnnotations or ())
+    require(selected in members and tag in members and selected.GetType==4
+            and not selected.IsDangling and not selected.GetSpecificAnnotation.GetOverride,
+            '新基准和选定的实测尺寸必须在同一原生视图')
+    source=selected.GetSpecificAnnotation
+    require(attach_entity(tag,source,attach),'无法将空基准绑定至刚才选中的实测尺寸')
+    refs=tag.GetAttachedEntities3 or ()
+    require(not tag.IsDangling and len(refs)==tag.GetAttachedEntityCount3==1 and
+            match_dimension(view,selected,refs[0]),'补挂基准后引用与选定尺寸不符')
+    return True
+
+
+def attach_entity(a,source,attach=None):
+    if attach is not None:return attach(a,source)
+    import pythoncom as c
+    import win32com.client as w
+    a._FlagAsMethod('SetAttachedEntities')
+    return a.SetAttachedEntities(w.VARIANT(c.VT_ARRAY|c.VT_DISPATCH,[source]))
+
 
 def saved_datums(view, selected):
     """在同一孔尺寸追加形位框前，仅记下已核实归属的基准。"""
@@ -317,14 +383,7 @@ def retain_datums(view,selected,peer,saved,*,attach=None):
         require(a.GetAttachedEntityCount3==0,'基准实体读回不一致')
         repairs.append((a,pos))
     for a,pos in repairs:
-        if attach is None:
-            import pythoncom as c
-            import win32com.client as w
-            a._FlagAsMethod('SetAttachedEntities')
-            ok=a.SetAttachedEntities(w.VARIANT(c.VT_ARRAY|c.VT_DISPATCH,[source]))
-        else:
-            ok=attach(a,source)
-        require(ok,'无法恢复原基准的尺寸关联')
+        require(attach_entity(a,source,attach),'无法恢复原基准的尺寸关联')
         if dist(a.GetPosition[:2],pos[:2])>1.e-7:
             a.SetPosition2(*pos[:3])
         refs=a.GetAttachedEntities3 or ()

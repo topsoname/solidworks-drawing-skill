@@ -45,9 +45,10 @@ def segment_key(seg):
     return ['sk', int(seg.GetType), bool(seg.ConstructionGeometry), a, b, *extra]
 
 
-def _binding(view, a, k, objects, ids, adj, match_face):
+def _binding(view, a, k, objects, ids, adj, match_face, call=None):
     out = []
-    for e in a.GetAttachedEntities3 or ():
+    types = (a.GetAttachedEntityTypes or ()) if call and a.GetType==4 and a.GetSpecificAnnotation.Type2==10 else ()
+    for ix,e in enumerate(a.GetAttachedEntities3 or ()):
         if e is None:
             out.append(['missing'])
             continue
@@ -55,6 +56,18 @@ def _binding(view, a, k, objects, ids, adj, match_face):
         if i is not None:
             faces = sorted(f for f in adj(e) if f >= 0)
             out.append(['edge', ids[i], faces])
+            continue
+        if ix<len(types) and types[ix]==46:
+            # A revolved chamfer can reference a native silhouette in the axial projection.
+            # It is not interchangeable with the adjacent circular edge, even at a common tip.
+            from turret_proof import _point
+            owner=call(e.GetView)
+            require(owner and owner.GetName2==view.GetName2 and call(e.GetCurve).Identity==3001,
+                    '倒角的轮廓边或所在视图不一致')
+            points=sorted(_point(call(x),call)for x in (e.GetStartPoint,e.GetEndPoint))
+            face=match_face(call(e.GetFace))
+            require(face>=0 and points[0]!=points[1],'倒角缺少实际支承面或端点')
+            out.append(['silhouette',points,face])
             continue
         # 中心线、基准所指的尺寸及剖切顶点分别登记。
         try:
@@ -103,14 +116,14 @@ class Binder:
         self.annotations = {}
         for k,v in self.v.items():
             for a in v.GetAnnotations or ():
-                if a.GetType not in (2,4,5,6,7):
+                if a.GetType not in (2,4,5,6,7,8):
                     continue
                 n = a.GetName
                 require((k,n) not in self.annotations, f'{k} 重名标注 {n}')
                 self.annotations[k,n] = a
 
     def supports(self, k, a):
-        raw = _binding(self.v[k],a,k,self.b.E[k],self.ids[k],self.api['adj'],self.api['matchf'])
+        raw = _binding(self.v[k],a,k,self.b.E[k],self.ids[k],self.api['adj'],self.api['matchf'],self.api.get('call'))
         for j,d in enumerate(raw):
             if d[0]!='sk' or d[1]!=0 or d[2]:
                 continue
@@ -165,16 +178,23 @@ class Binder:
         t=a.GetType
         rec=dict(view=k, name=a.GetName, kind=t, pos=mm(a.GetPosition)[:2],
                  targets=self.supports(k,a), detached=bool(a.IsDangling))
-        if t in (2,5,6,7):
+        if t in (2,5,6,7,8):
             rec['style']=a.GetLeaderStyle
             rec['tips']=[mm(a.GetLeaderPointsAtIndex(j)[-3:-1]) for j in range(a.GetLeaderCount)]
+            if t==8:
+                from native_weld import capture
+                rec['weld']=capture(a,self.api['call'])
+                return rec
             if t in (2,5):
                 rec['text']=self.api['ddtext'](a)
                 return rec
             if t==7:
                 rec['text']=self.api['ddtext'](a)
-                rec['symbol']=a.GetSpecificAnnotation.GetSymbolType
-                rec['angle']=round(a.GetSpecificAnnotation.GetAngle,8)
+                from surface_process import capture
+                symbol=a.GetSpecificAnnotation
+                rec['process']=capture(symbol)
+                rec['symbol']=rec['process']['symbol']
+                rec['angle']=round(symbol.GetAngle,8)
             else:
                 rec['text']=a.GetSpecificAnnotation.GetText
         elif t==4:
@@ -250,9 +270,15 @@ class Binder:
                 a=self.annotations[source]
                 require(a.GetType==t,'对象类型变化')
                 cur=self.record(source[0],a)
+                if t==8:
+                    require(cur['weld']==want['weld'] and cur['style']==want['style'],'焊缝形式、位置或尾注改变')
+                    require(self.same_targets(cur['targets'],want['targets']) and self.in_place(k,a,want),
+                            '焊缝所指接头或箭头改变，须重新按实体接头落点')
                 if t in (6,7,5,2):
                     require(cur['text']==want['text'], '标注内容有改动，保留现有内容')
                     if 'symbol' in want:require(cur['symbol']==want['symbol'],'粗糙度加工要求改变')
+                    if t==7 and 'process' in want:
+                        require(cur['process']==want['process'],'表面结构的工艺、纹理或参数发生变化')
                     if want.get('tips') and 'style' in want:require(cur['style']==want['style'],'引线样式已变')
                 elif t==4:
                     require(not want['override'] and not cur['override'], '尺寸文字被覆盖')
@@ -292,8 +318,10 @@ class Binder:
                 if t in (6,7):
                     require(len(targets)==1 and want['targets'][0][0]=='edge','需要明确单一目标')
                     if t==7:
-                        require(want['symbol']==1 and len(want['text'])==1 and cur['symbol']==1,
-                                '保留特殊表面符号')
+                        from surface_process import ra_value
+                        require(want['symbol']==1 and len(want['text'])==1 and cur['symbol']==1
+                                and ra_value(want['text'][0],cur['process']),'保留特殊表面符号')
+                        want.setdefault('process',cur['process'])
                     require(len(want['tips'])<=1,'未规划分支')
                     g=shape(self.v[k],targets[0])
                     require(g is not None,'缺少有效投影轮廓')
@@ -403,6 +431,7 @@ class Binder:
             else:
                 require(record['text']==want['text'] and self.in_place(k,new,want), f'{k}/{n} 符号或落点变化')
                 if 'angle' in want:require(1.-cos(record['angle']-want['angle'])<1.e-7,'符号方向改变')
+                if 'process' in want:require(record.get('process')==want['process'],'表面要求发生改变')
             if 'pos' in want:require(dist(record['pos'],want['pos'])<=.04,f'{k}/{n} 未到达目标位置')
             want['name']=new.GetName
             edits.append(dict(action=how,source=src,destination=[k,want['name']],reference=n))

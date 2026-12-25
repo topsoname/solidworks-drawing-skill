@@ -6,39 +6,45 @@ from association_guard import require,select
 from smart_dimensions import tolerance_fonts,displayed
 
 def decimals(x):
-    return len(('%0.5f'%abs(x)).rstrip('0').split('.')[-1])
+    return len(('%0.8f'%abs(x)).rstrip('0').split('.')[-1])
 
-def apply_tolerance(di,spec):
-    dm=di.GetDimension2(0)
-    t=dm.Tolerance
-    kind=spec.get('tol',0)
-    lo,hi=spec.get('limits')or(0.,0.)
+def apply_tolerance(di,spec,*,existing=False):
+    from size_limits import specification,read_fit
+    kind,lo,hi,fit,factor=specification(spec,di.Type2)
+    t=di.GetDimension2(0).Tolerance
     prec=spec.get('precision')
+    if prec is not None and (type(prec) is not int or not 0<=prec<=8):
+        raise ValueError('尺寸小数位需在 0 至 8 之间')
+    # A placement or precision-only edit must not clear a previous tolerance.
+    preserve=existing and 'tol' not in spec and 'fit' not in spec
+    if existing:
+        if spec.get('reference') and t.Type and preserve:
+            raise ValueError('未解除原公差，不能改为参考尺寸')
+        if kind and di.ShowParenthesis and spec.get('reference') is not False:
+            raise ValueError('请先核实尺寸链并明确把参考尺寸改为受控尺寸')
     if kind==8:
         t.Type=2
-        t.SetValues(lo/1000,hi/1000)
+        t.SetValues(lo*factor,hi*factor)
         t.Type=8
-        require(t.SetFitValues(spec['fit'],''),'配合公差带写入失败')
+        require(t.SetFitValues(*fit),'配合公差带写入失败')
         t.SetFitFont(True,True,1.)
-    elif kind==4:
-        t.Type=4
-        t.SetValues(-hi/1000,hi/1000)
-    elif kind==2:
-        t.Type=2
-        t.SetValues(lo/1000,hi/1000)
-    elif kind==1:t.Type=1
-    elif kind==0:
-        if t.Type!=0:t.Type=0
-    else:raise ValueError('未知公差类型')
-    if spec.get('reference'):di.ShowParenthesis=True
+    elif kind in (2,4):
+        t.Type=kind
+        t.SetValues(lo*factor,hi*factor)
+    elif not preserve and t.Type!=kind:
+        t.Type=kind
+    if 'reference' in spec:
+        di.ShowParenthesis=spec['reference']
+        require(bool(di.ShowParenthesis)==spec['reference'],'参考尺寸括号状态与方案不一致')
     if prec is not None or kind:
-        tp=max(decimals(lo),decimals(hi))
+        tp=di.GetPrimaryTolPrecision2 if preserve else max(decimals(lo),decimals(hi))
         di.SetPrecision3(prec if prec is not None else -2,-1,tp,-1)
     if kind in (2,4,8):
         t.SetFont(True,True,1.)
-        require(t.Type==kind and abs(t.GetMaxValue*1000-hi)<.00001 and
-                (kind==4 or abs(t.GetMinValue*1000-lo)<.00001),'偏差读回不一致')
-        if kind==8:require(t.GetHoleFitValue==spec['fit'],'配合代号读回不符')
+        require(t.Type==kind and abs(t.GetMaxValue/factor-hi)<.00001 and
+                (kind==4 or abs(t.GetMinValue/factor-lo)<.00001),'偏差读回不一致')
+        if fit:require(read_fit(t)==fit,'孔、轴配合代号读回不符')
+
 
 def _vector(ann):
     return [x*1000 for x in ann.GetPosition][:2]
@@ -57,7 +63,7 @@ def get_object(bus,k,ref):
     if type(ref)==int:return bus.b.E[k][ref]
     return ref
 
-def dimension(bus,k,refs,pos,kind,expected,*,spec=None,xy=None,cleanup=True):
+def dimension(bus,k,refs,pos,kind,expected,*,spec=None,xy=None,cleanup=True,far_rim=False,slot_mode=None):
     """没有正式通过的尺寸会立刻撤下。预期值只用于复核，不写入显示值。"""
     from association_guard import center_endpoints,same_entities
     opt=spec or {}
@@ -74,8 +80,12 @@ def dimension(bus,k,refs,pos,kind,expected,*,spec=None,xy=None,cleanup=True):
     x,y=pos
     try:
         try:
-            for ix,target in enumerate(targets):
-                select(m,vw,target,ix>0,xy[ix] if xy else None)
+            if slot_mode=='pitch':
+                from slot_sizes import select_midpoints
+                targets=select_midpoints(m,vw,targets,bus.b.call)
+            else:
+                for ix,target in enumerate(targets):
+                    select(m,vw,target,ix>0,xy[ix] if xy else None)
             func=getattr(m,style)
             di=func(x/1000.,y/1000.,0.)
         finally:
@@ -89,8 +99,27 @@ def dimension(bus,k,refs,pos,kind,expected,*,spec=None,xy=None,cleanup=True):
             if expected is not None and abs(actual(di)*2-expected)<.001:expected/=2.
         if kind in ('h','v','a'):
             require(di.Type2==2 or (kind,di.Type2) in (('h',11),('v',12)),'测量方向错误 '+str(di.Type2))
-            center_endpoints(ann,dm,targets,[type(i)==int and bus.b.G[k][i][1]=='c' for i in refs])
-        if kind=='angle':require(di.Type2==3,'所选对象未能生成角度')
+            circular=[type(i)==int and bus.b.G[k][i][1]=='c' for i in refs]
+            if slot_mode=='overall':
+                require(not far_rim and kind in ('h','v') and circular==[True,True] and
+                        same_entities(targets,ann.GetAttachedEntities3 or ()) and all(
+                        abs(abs(bus.b.G[k][j][5])-180)<.002 for j in refs),
+                        '槽总长必须直接关联两端半圆弧')
+                for i in (1,2):dm.SetArcEndCondition(i,3)
+                require(all(dm.GetArcEndCondition(i)==3 for i in (1,2)),'槽总长缺少两端最大条件')
+            elif far_rim:
+                from association_guard import match_entities
+                order=match_entities(targets,ann.GetAttachedEntities3 or ())
+                require(order is not None and len(circular)==2 and sum(circular)==1,
+                        '槽底跨距须关联唯一圆边和槽底线')
+                j=order.index(circular.index(True))+1
+                if dm.GetArcEndCondition(j)!=3:dm.SetArcEndCondition(j,3)
+                require(dm.GetArcEndCondition(j)==3,'对侧相切条件设置失败')
+            else:center_endpoints(ann,dm,targets,circular)
+        if kind=='angle':
+            from angular_text import set_angle,GB
+            require(di.Type2==3,'所选对象未能生成角度')
+            set_angle(di,opt.get('angle_standard',GB))
         if kind=='hole':require(di.IsHoleCallout,'选中的孔不是原生孔标注')
         meas=actual(di)
         if (kind=='hole' and di.Type2==5 and len(refs)==1 and type(refs[0])==int

@@ -270,7 +270,7 @@ def no_thread_tolerance(annotation):
     if annotation['t']!=4 or not annotation['hole'] or annotation['tol'] not in (2,4):
         return False
     rendered=''.join(t[0]for t in annotation['text'])
-    return bool(re.search(r'(^|[-× ])(?:M\d|Rc\d|G\d)|<HOLE-(?:SPOT|SINK)>|沉孔',rendered))
+    return bool(re.search(r'(^|[-× ])(?:M\d|R[cp]\d|G\d|\d+(?:/\d+)?\s*NPT)|<HOLE-(?:SPOT|SINK)>|沉孔',rendered))
 
 
 def through_text(text,bore_through,tap_through):
@@ -278,12 +278,16 @@ def through_text(text,bore_through,tap_through):
     if not (bore_through or tap_through):return text
     def change(m):
         head,depth=m.group(1),m.group(2)
-        isthread=head.startswith(('M','G','Rc'))
-        return head if (tap_through if isthread else bore_through) else m.group()
+        return head if bore_through else m.group()
     lines=text.splitlines()
     for i,line in enumerate(lines):
         if re.search(r'沉孔|锪|<HOLE-(SINK|SPOT)>|台阶',line):continue
-        lines[i]=re.sub(r'(?<![A-Za-z])((?:M|G|Rc|Φ|<MOD-DIAM>)\d+(?:[./]\d+)?)(<HOLE-DEPTH>\d+(?:\.\d+)?)',change,line)
+        from thread_specs import THREAD
+        m=THREAD.match(line.lstrip())
+        if m and tap_through and m[3]:
+            before=line[:len(line)-len(line.lstrip())]
+            line=before+line.lstrip()[:m.start(3)-len('<HOLE-DEPTH>')]+line.lstrip()[m.end(3):]
+        lines[i]=re.sub(r'(?<![A-Za-z])((?:Φ|Ø|⌀|<MOD-DIAM>)\d+(?:\.\d+)?)(<HOLE-DEPTH>\d+(?:\.\d+)?)',change,line)
     return '\r\n'.join(lines)
 
 
@@ -394,7 +398,8 @@ def plain_finish(a,edges,adj,faces,transform):
     if (a['t']!=7 or a.get('kind')!=1 or len(a.get('targets',()))!=1 or
             len(a.get('text',()))!=1 or len(a.get('leader',()))>1):return
     val=a['text'][0][0].strip()
-    if not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?',val):return
+    from surface_process import ra_value
+    if not ra_value(val,a.get('process')):return
     i=a['targets'][0]
     if type(i)!=int or i not in edges or edges[i][1]!='l':return
     ids=[f for axis in 'hv' for f in projection_faces({i:edges[i]},adj,faces,transform,axis)]
