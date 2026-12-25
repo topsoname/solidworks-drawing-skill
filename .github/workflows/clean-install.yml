@@ -1,0 +1,52 @@
+name: Clean install
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/clean-install.yml'
+      - 'requirements.txt'
+      - 'skills/**'
+      - 'tests/**'
+      - 'workstation/**'
+permissions:
+  contents: read
+jobs:
+  public-package:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Isolate test profiles
+        shell: pwsh
+        run: |
+          "SW_FIXTURE_HOME=$env:RUNNER_TEMP\fixture" >> $env:GITHUB_ENV
+          "SW_PROCESS_HOME=$env:RUNNER_TEMP\process" >> $env:GITHUB_ENV
+          "DRAWING_TEST_ROOT=$env:RUNNER_TEMP\test-home" >> $env:GITHUB_ENV
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install public Python packages
+        run: python -m pip install --only-binary=:all: -r requirements.txt
+      - name: Synthetic drafting example
+        run: python run.py demo
+      - name: Check fixture annotation engine
+        run: python fixture.py check
+      - name: Verify design drawings
+        run: python -m unittest discover -s tests
+      - name: Verify manufacturing operations
+        run: python -m unittest discover -s tests/process
+      - name: Verify workstation
+        if: hashFiles('workstation/server.mjs') != ''
+        working-directory: workstation
+        run: |
+          New-Item -Path $env:DRAWING_TEST_ROOT -ItemType Directory -Force | Out-Null
+          node --test 'test/*.test.mjs'
