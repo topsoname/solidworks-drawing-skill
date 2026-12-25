@@ -10,9 +10,10 @@ on:
       - 'skills/**'
       - 'tests/**'
       - 'workstation/**'
-      - 'tools/check_workstation.py'
+      - 'tools/**'
+      - 'README*.md'
+      - '*.cmd'
       - 'docs/**'
-      - 'tools/make_demo.py'
 permissions:
   contents: read
 jobs:
@@ -39,15 +40,38 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
+      - name: Check readable public files and both README entry points
+        run: python tools/check_distribution.py
+      - name: Exercise Windows launchers on first use
+        shell: cmd
+        env:
+          SW_DRAWING_NOPAUSE: '1'
+          SW_PROCESS_NOPAUSE: '1'
+        run: |
+          call .\start.cmd demo
+          if errorlevel 1 exit /b 1
+          call .\process.cmd --help
+          if errorlevel 1 exit /b 1
       - name: Install public Python packages
         run: |
           python -m pip install --only-binary=:all: -r requirements.txt
       - name: Check reproducible offline HTML
         run: python tools/make_demo.py --check
+      - name: Edit all three examples offline and read back the downloads
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP 'demo-browser'
+          npm install --prefix $prefix --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NODE_PATH = Join-Path $prefix 'node_modules'
+          node tools/check_demo.cjs
       - name: Synthetic drafting example
         run: python run.py demo
       - name: Check fixture annotation engine
-        run: python fixture.py check
+        run: |
+          python fixture.py check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\fixture.cmd check
       - name: Verify design drawings
         run: python -m unittest discover -s tests
       - name: Verify manufacturing operations

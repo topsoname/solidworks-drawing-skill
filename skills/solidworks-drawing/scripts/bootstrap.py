@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+import time
 import sys
 import zipfile
 
@@ -24,8 +25,16 @@ def install():
         if not cache:
             print('Downloading', key, flush=True)
             curl=Path(os.environ['SystemRoot'])/'System32/curl.exe'
-            subprocess.run([str(curl),'-fsSL','--proto','=https','--proto-redir','=https',
-                            '--retry','2','--max-time','180','-o',str(file),p['url']],check=True)
+            command=[str(curl),'-fsSL','--proto','=https','--proto-redir','=https',
+                     '--connect-timeout','30','--max-time','240','-o',str(file),p['url']]
+            for attempt in range(3):
+                result=subprocess.run(command)
+                if result.returncode==0:
+                    break
+                if attempt==2:
+                    result.check_returncode()
+                print('Download interrupted. Retrying',key,flush=True)
+                time.sleep(2*(attempt+1))
         if hashlib.sha256(file.read_bytes()).hexdigest()!=p['sha256']:
             raise RuntimeError('Unexpected download for '+key)
         with zipfile.ZipFile(file) as z:

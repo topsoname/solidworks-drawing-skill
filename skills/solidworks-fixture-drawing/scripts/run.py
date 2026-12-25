@@ -64,4 +64,11 @@ def execute(argv=None):
     else:
         out={'A'+str(n):vars(fp.menu(n)) for n in a.paper}
     print(json.dumps(out,ensure_ascii=False,indent=2,default=str))
-if __name__=='__main__':execute()
+if __name__=='__main__':
+    try:
+        execute()
+    except ModuleNotFoundError as exc:
+        if exc.name.split('.')[0] not in ('shapely','numpy','cv2','PIL','win32com','pythoncom','OCP'):
+            raise
+        raise SystemExit(f"Missing dependency {exc.name}. Run workstation/install.cmd or install "
+                         "requirements.txt with your active Python environment.") from None

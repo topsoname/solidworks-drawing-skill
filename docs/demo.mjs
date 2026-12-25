@@ -17,7 +17,7 @@ function make(type,request,patch={}){
   const material=patch.material||(plate?'Q235':'45');
   const p={name,id:number,outputId:fx?number:'W'+number.slice(1),file:number+' '+name+'.SLDPRT',
     config:'加工',rev:'00',configIndex:0,configChosen:true,knownNumber:true,knownMaterial:true,numberOptions:[number],
-    request:{...request,type},brief:request.text,material,spec:{type,material},rows,pages:[],block:[],hints:[],
+    request:{...request},brief:request.text,material,spec:{type:request.type,material},rows,pages:[],block:[],hints:[],
     axis:plate?'Z':'X',center:[0,0],sources:[],configOptions:[{name:'加工',index:0}],modelDigest:'synthetic'};
   const face=(title,kind,opts={})=>{
     const id=rows.length;
