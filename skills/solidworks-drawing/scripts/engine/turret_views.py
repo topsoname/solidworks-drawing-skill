@@ -267,7 +267,7 @@ def prepare(api,part,scan,created,session):
         # face crop and orientation before deriving a cutting line from it.
         api['checked_rebuild'](m)
     cameras={k:list(v.ModelToViewTransform.ArrayData) for k,v in views.items()
-             if k in ('F','B','L','R','U','D') or k in host.auxiliary} if requested or seats or rounds or half or breaks else {}
+             if k in ('F','B','L','R','U','D') or k in host.auxiliary} if requested or seats or rounds or half or breaks or shape.get('section') else {}
     extra=pl['aux'][len(sides):3]
     parent_scans={}
     def geometry(k):
@@ -285,14 +285,19 @@ def prepare(api,part,scan,created,session):
     keyways.add_sections(routes,extra,seats,shape['bounds'],cameras)
     round_sections.add_sections(routes,extra,rounds,shape['bounds'],cameras,scan)
     regular=[]
-    from section_symbols import clearance,located_centers
+    from section_symbols import clearance,located_centers,automatic_centers
     locations=located_centers(scan,approved,targets.get('actions',()))
+    automatic=automatic_centers(shape)
     for row in routes:
         base=row['base']
-        if locations and base in cameras and base in tuple('FBLRUD'):
+        candidates=locations+automatic if base in ('F','B') else locations
+        if candidates and base in cameras and base in tuple('FBLRUD'):
             others=[tuple(x*1000 for x in api['call'](v.GetOutline))for k,v in views.items() if k!=base]
-            row['line']=clearance(row['line'],cameras[base],shape['bounds'],locations,
-                                  session['limits'],others+list(session['exclusions']))
+            row['line']=clearance(row['line'],cameras[base],shape['bounds'],candidates,
+                                  session['limits'],others+list(session['exclusions']),
+                                  # A located pilot and its overall dimension share two lanes.
+                                  # Allow for the extension past the dimension and SW's arrow inset.
+                                  margin=32. if automatic and base in ('F','B') else 22.)
         pos=pl['main'] if row['slot']=='main' else row['slot']
         v=host.cut(row['base'],row['line'],row['label'],pos,pl['cutscale'],row['axis'])
         if 'child' in row:

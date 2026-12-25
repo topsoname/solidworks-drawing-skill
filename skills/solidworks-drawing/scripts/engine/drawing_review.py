@@ -37,17 +37,17 @@ def _activate(drawing, sheet):
         raise ValueError(f"未能激活目标页 {sheet}")
 
 
-def _native(ann, key):
+def _native(ann, key, drawing_doc):
     # 与新件写入器的读回格式一致，保留孔向导字段和实际显示结果。
     from turret_native import display
-    row = display(SimpleNamespace(vector=_vector, call=_call), key, ann)
+    row = display(SimpleNamespace(vector=_vector, call=_call, m=drawing_doc), key, ann)
     if ann.GetType == 4:
         dim = ann.GetSpecificAnnotation
         row["fields"] = [dim.GetText(j) or "" for j in range(1, 9 if row.get("hole") else 5)]
     return row
 
 
-def _read_marks(key, view, edges):
+def _read_marks(key, view, edges, drawing_doc):
     geometry = turret_proof._Geometry(_call(view.GetName2), _call)
     geometry.owner = view
     geometry.scale = float(_call(view.ScaleDecimal))
@@ -75,7 +75,7 @@ def _read_marks(key, view, edges):
             raise ValueError(f"视图 {key} 存在重名或无名标注")
         seen.add(name)
         try:
-            raw = _native(ann, key)
+            raw = _native(ann, key, drawing_doc)
             row = turret_proof._annotation(ann, name, geometry)
             if "visible" not in row:
                 raise ValueError("无法确认标注是否可见")
@@ -142,7 +142,7 @@ def capture_drawing(drawing_doc, part_path):
             for key, view in mapped.items():
                 page["views"][key] = dict(data.views[key], pos=_vector(_call(view.Position)),
                                           cfg=_call(view.ReferencedConfiguration))
-                native, records = _read_marks(key, view, data.E[key])
+                native, records = _read_marks(key, view, data.E[key], drawing_doc)
                 page["ann"][key] = native
                 policy["items"][key] = records
                 matrix = list(_call(_call(view.ModelToViewTransform).ArrayData))

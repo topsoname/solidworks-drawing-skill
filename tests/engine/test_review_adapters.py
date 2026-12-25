@@ -190,3 +190,21 @@ class DrawingCaptureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+import unittest as _angle_suite
+
+class AngularReadback(_angle_suite.TestCase):
+    def test_review_passes_current_sheet_document_to_angle_reader(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace as NS
+        import drawing_review
+        import turret_native
+        from angular_text import fixed_text
+        doc = NS(Extension=NS(GetUserPreferenceInteger=lambda group,kind: 2 if (group,kind)==(372,201) else -1))
+        ann = NS(GetType=4, GetSpecificAnnotation=NS(GetUseDocBrokenLeader=True,GetText=lambda i:''))
+        def display(context,key,annotation):
+            self.assertIs(context.m,doc)
+            return dict(fixed=fixed_text(annotation.GetSpecificAnnotation,context.m))
+        with patch.object(turret_native,'display',display):
+            self.assertTrue(drawing_review._native(ann,'front',doc)['fixed'])

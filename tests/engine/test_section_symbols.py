@@ -60,3 +60,15 @@ class Arrows(unittest.TestCase):
         p=[(-29,0),(39,0)]
         self.assertIs(clearance(p,m,[(-30,30),(-20,20),(-20,20)],[(0,0,2)],
                                 (0,50,150,400),[]),p)
+
+
+class AutomaticAxes(unittest.TestCase):
+    def test_unrequested_main_axis_keeps_extension_clear(self):
+        from section_symbols import automatic_centers
+        line=[(0,-85),(0,85)]
+        shape=dict(section=line,bounds=[(-98,98),(-75,75),(0,35)],align=[dict(xy=(0,0))])
+        mat=[1,0,0,0,1,0,0,0,1,.20,.2,0,.5]
+        centers=automatic_centers(shape)
+        self.assertEqual(clearance(line,mat,shape['bounds'],centers,(5,5,400,350),[]),
+                         [(0,-119),(0,119)])
+        self.assertEqual(automatic_centers(dict(shape,section=None)),[])

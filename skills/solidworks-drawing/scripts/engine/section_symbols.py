@@ -146,3 +146,14 @@ def verify(views,report,proof,call):
     require(labels(before)==labels(after),'剖切标记缺失或引用改变')
     hits=list(conflicts(proof['records'],after))
     require(not hits,'尺寸线或界线压住剖切箭头或代号 '+str(hits[:4]))
+
+def automatic_centers(shape):
+    """Main axes get X/Y locations even without a confirmed bore operation.
+
+    A front-view section can otherwise put its arrow through the extension
+    of the automatically dimensioned axis. Never infer a datum from it.
+    """
+    if not shape.get('section') or not shape.get('bounds'):
+        return []
+    z=shape['bounds'][2][1]
+    return [(x,y,z) for row in shape.get('align',()) for x,y in [row['xy']]]
