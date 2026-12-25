@@ -1,0 +1,50 @@
+# 本地复现与命令
+
+[项目首页](../README.md) · [工艺工作站](../workstation/README.md) · [制图与复核规则](../AGENTS.md)
+
+## 从虚构件开始
+
+Windows 命令提示符切换到完整仓库根目录。常用设计入口 `start.cmd` 会在本机账户下准备运行环境。也可使用已经装好 [requirements.txt](../requirements.txt) 的 Python 3.12，以 `python run.py` 代替 `start.cmd`。
+
+| 目的 | 命令 |
+|---|---|
+| 不启动 CAD，运行真实排版循环 | `start.cmd demo` |
+| 检查安装、模板及依赖 | `start.cmd doctor` |
+| 创建练习件、原生出图、复开和换目录核对 | `start.cmd reproduce` |
+| 对自己的模型做只读提取 | `start.cmd inspect "零件.SLDPRT"` |
+| 只读分析本件装配接口 | `start.cmd assembly "零件.SLDPRT" "装配.SLDASM"` |
+| 查看已确认的规则 | `start.cmd rules` |
+| 按确认方案出图 | `start.cmd draw "零件.SLDPRT" --out "输出文件夹"` |
+| 只读核对自己的已有工程图 | `start.cmd audit "零件.SLDPRT" "工程图.SLDDRW"` |
+| 查看工序读取、工艺规划及核对入口 | `python process.py --help` |
+| 运行夹具合成用例 | `python fixture.py check` |
+| 核对夹具图框与菜单资源 | `python fixture.py templates --paper 4 3` |
+
+默认设计图按 A0 横向第一角投影。替换模板可运行 `start.cmd setup --template "完整路径.drwdot" --frame "完整路径.slddrt"`。切换安装位置加 `--sw "完整路径\SLDWORKS.exe"`，英文视图名加 `--language en`。设计模板与工艺模板分别配置。
+
+设计、工序、夹具工作区可用 `SW_DRAWING_HOME`、`SW_PROCESS_HOME` 和 `SW_FIXTURE_HOME` 分别指定。夹具命令行读取自己工作区的 `process-menu.json`，示例见[菜单配置](../skills/solidworks-fixture-drawing/references/process-menu.example.json)。工作站安装器使用独立的 `forms.json`。将三个 Skill 复制到自己的工具目录时保留同级目录关系。
+
+## 从源码检查
+
+在仓库根目录执行。下面的检查不需要真实生产文件，也不会向工位派发生产任务。
+
+```bat
+py -3.12 -m venv .venv
+.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt
+.venv\Scripts\python.exe run.py demo
+.venv\Scripts\python.exe fixture.py check
+.venv\Scripts\python.exe -m unittest discover -s tests
+.venv\Scripts\python.exe -m unittest discover -s tests/process
+.venv\Scripts\python.exe tools\check_workstation.py
+.venv\Scripts\python.exe tools\make_demo.py --check
+set "ROUGH_TEST_PYTHON=%CD%\.venv\Scripts\python.exe"
+node --test "workstation/test/*.test.mjs"
+```
+
+用新版浏览器双击 [index.html](index.html) 体验。演示程序复用网页的工艺解析、三维选面、表单校核和确认窗口。几何、资料读回和下载工单使用虚构样例。修改网页代码后，运行 `python tools/make_demo.py` 更新独立 HTML。在线检查见 [GitHub Actions](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml)。
+
+## 验收范围
+
+GitHub 托管的 Windows 环境安装公开依赖并验证引擎、工作站及独立演示。托管环境不含商业 CAD。原生案例请用本机安装的 SOLIDWORKS 运行 `reproduce`。这条命令会创建新的零件、工程图及检查记录。真实配合、形位公差、基准和技术要求需要结合本件制造与检验依据确认。
+
+训练使用的真实资料保密。提交改动时可提供自行构造的参数、预期结果和回归用例。请勿附上生产模型、模板、工程图、截图或从中导出的特征数据。
