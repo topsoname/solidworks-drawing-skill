@@ -1,6 +1,6 @@
 ---
 name: solidworks-drawing
-description: 生成和复核 SOLIDWORKS 普通产品设计工程图、零件图和装配定位分析，支持三维转二维、原生标注与机械制图练习。本厂工艺人员的工装夹具图由 solidworks-fixture-drawing 处理。
+description: SOLIDWORKS 产品设计出图与审图，三维转二维、零件图、装配配合、检验基准、原生标注和机械制图练习。Use for product drawings from SLDPRT, assembly analysis, automatic dimensioning, GD&T, hole callouts and SLDDRW review. Use this for a product located by an inspection fixture. For the fixture itself use solidworks-fixture-drawing.
 ---
 
 # SOLIDWORKS 设计工程图

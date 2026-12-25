@@ -1,15 +1,15 @@
 ---
 name: solidworks-fixture-drawing
-description: 本厂工艺人员用 SOLIDWORKS 将工装夹具底板、定位盘、压板、支撑块、墩子、顶紧块、定位块等三维零件转为二维工艺工程图，修改和复核夹具标注、孔位表、工艺图框与标题栏。普通产品设计图、用检验夹具分析产品基准的任务交给 solidworks-drawing。
+description: SOLIDWORKS 工装夹具零件三维转二维与审图，适用于底板、定位盘、压板、支撑块、墩子、顶紧块、定位块等。检查加工配置、安装面、原生孔表、尺寸链与工艺标题栏。Use for jig and fixture component drawings, base plates, locator blocks, mounting faces and hole tables. For a product held in a fixture use solidworks-drawing.
 ---
 
-# 本厂工艺夹具二维图
+# SOLIDWORKS 工装夹具零件图
 
-本入口面向本厂工艺人员。与设计入口共用 SOLIDWORKS 2021 的原生几何和校核能力。本厂的工艺规则、模板路径、单件配置和审批预填均在本机独立维护。禁止向外发送本厂数据。
+为工艺人员制作夹具零件工程图。与设计入口共用 SOLIDWORKS 2021 的原生几何和校核能力。下文的「本厂」指当前使用者所在单位。以本机已确认的工艺规则、模板路径、单件配置和审批预填为准。禁止向外发送单位数据。
 
 ## 在自己的电脑上使用
 
-从仓库安装时将本目录与同级的 `solidworks-drawing` 一起保留，运行 `python fixture.py check` 检查本地安装。已有独立规则时优先使用。`references/rules.example.json` 是可改的示例，未确认前不可按企业规定套用。先按装夹和加工方向、模板以及车间检验规则确认，再用下方接口保存。模板目录清单见 [配置示例](references/process-menu.example.json)。`{size}` 替换为图幅数字，不包含扩展名。使用 `SW_FIXTURE_HOME` 可切换到另一套独立配置。先用 `python fixture.py templates --paper 4` 检查当前 A4 配置。
+从仓库安装时将本目录与同级的 `solidworks-drawing` 一起保留，在仓库根目录运行 `python fixture.py check` 检查本地安装。独立安装时在本 Skill 目录运行 `python scripts/run.py check`。已有独立规则时优先使用。`references/rules.example.json` 是可改的示例，未确认前不可按企业规定套用。先按装夹和加工方向、模板以及车间检验规则确认，再用下方接口保存。模板目录清单见 [配置示例](references/process-menu.example.json)。`{size}` 替换为图幅数字，不包含扩展名。使用 `SW_FIXTURE_HOME` 可切换到另一套独立配置。在本 Skill 目录先用 `python scripts/run.py templates --paper 4` 检查当前 A4 配置。
 
 ## 先定本次工艺范围
 

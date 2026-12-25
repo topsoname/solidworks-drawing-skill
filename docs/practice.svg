@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
+  <title id="title">SOLIDWORKS · SLDPRT → SLDDRW</title>
+  <desc id="desc">Public practice part, schematic only. An isometric plate and selected dimensions in its front view. Five 6.6 mm holes share an 86 mm pitch circle, separate from the 46 mm center bore.</desc>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 24V0H24" stroke="#7096a2" stroke-opacity=".19" fill="none"/>
+    </pattern>
+    <linearGradient id="sky" x2="1" y2="1">
+      <stop stop-color="#102336"/><stop offset="1" stop-color="#163e50"/>
+    </linearGradient>
+    <linearGradient id="plate" x1=".8" y1=".94" x2=".15" y2=".12">
+      <stop stop-color="#f7ffff"/><stop offset=".52" stop-color="#d4e9eb"/><stop offset="1" stop-color="#a5c8d4"/>
+    </linearGradient>
+    <linearGradient id="rim">
+      <stop stop-color="#618a9e"/><stop offset=".64" stop-color="#37617b"/><stop offset="1" stop-color="#274859"/>
+    </linearGradient>
+    <linearGradient id="bore" x1=".18" y1=".11" x2=".88" y2=".99">
+      <stop stop-color="#112b41"/><stop offset=".6" stop-color="#47768c"/><stop offset="1" stop-color="#7397a2"/>
+    </linearGradient>
+  </defs>
+  <path d="M0 0H1200V360H0Z" fill="#f7f9f8"/>
+  <path d="M0 0H561V360H0Z" fill="url(#sky)"/>
+  <path d="M0 0H561V360H0Z" fill="url(#grid)"/>
+  <g stroke-linejoin="round">
+    <path d="M68.65 197.59L294.05 319.95L475.35 221.53L249.95 99.17Z" transform="translate(6 12)" fill="#041628" opacity=".37"/>
+    <path d="M294.05 255.39L475.35 156.97L475.35 221.53L294.05 319.95Z" fill="url(#rim)" stroke="#b0c9d0" stroke-width="1.5"/>
+    <path d="M68.65 133.03L294.05 255.39L294.05 319.95L68.65 197.59Z" fill="#7ca5b8" stroke="#d5e9ed" stroke-width="1.5"/>
+    <path d="M68.65 133.03L294.05 255.39L475.35 156.97L249.95 34.61Z" fill="url(#plate)" stroke="#efffff" stroke-width="2"/>
+    <g transform="matrix(1.225 .665 1.225 -.665 272 145)" fill="#173247" stroke="#fff" stroke-width="1.33">
+      <circle cx="0" cy="0" r="23" fill="url(#bore)"/>
+      <circle cx="42.06" cy="8.94" r="3.3"/>
+      <circle cx="4.49" cy="42.76" r="3.3"/>
+      <circle cx="-39.28" cy="17.49" r="3.3"/>
+      <circle cx="-28.77" cy="-31.96" r="3.3"/>
+      <circle cx="21.5" cy="-37.24" r="3.3"/>
+    </g>
+    <ellipse cx="272" cy="145" rx="39.85" ry="21.63" stroke="#2c5367" stroke-width="1.5" fill="none"/>
+  </g>
+  <g fill="#102e42" stroke="#80e4d2" stroke-width="2.5">
+    <circle cx="561" cy="180" r="29"/>
+    <path d="M547 180H574M564 170L574 180L564 190" fill="none"/>
+  </g>
+  <g font-family="Consolas, Liberation Mono, monospace" font-size="17" font-weight="bold" letter-spacing="2">
+    <text x="24" y="335" fill="#9ce4de">SLDPRT</text>
+    <text x="1176" y="335" text-anchor="end" fill="#226769">SLDDRW</text>
+  </g>
+  <g fill="none" stroke="#17354b" stroke-width="2.35">
+    <path d="M684.72 331.16L1023.28 331.16L1023.28 58.84L684.72 58.84Z"/>
+    <circle cx="854" cy="195" r="42.32"/>
+    <circle cx="931.39" cy="178.55" r="6.07"/>
+    <circle cx="862.27" cy="116.31" r="6.07"/>
+    <circle cx="781.72" cy="162.82" r="6.07"/>
+    <circle cx="801.06" cy="253.8" r="6.07"/>
+    <circle cx="893.56" cy="263.52" r="6.07"/>
+  </g>
+  <g fill="none" stroke="#087c7e" stroke-width="1.4">
+    <path d="M673.72 195H1034.28M854 48.84V342.16" stroke-dasharray="23 5 3 5"/>
+    <circle cx="854" cy="195" r="79.12" stroke-dasharray="20 4 3 4"/>
+    <path d="M921.39 178.55h20M931.39 168.55v20 M852.27 116.31h20M862.27 106.31v20 M771.72 162.82h20M781.72 152.82v20 M791.06 253.8h20M801.06 243.8v20 M883.56 263.52h20M893.56 253.52v20"/>
+  </g>
+  <g font-family="Arial, DejaVu Sans, sans-serif" font-size="22" font-weight="500" text-anchor="middle" stroke="#17354b" fill="#17354b">
+    <g fill="none" stroke-width="1.35">
+      <path d="M684.72 54.84V22M1023.28 54.84V22M684.72 30H1023.28"/>
+      <path d="M680.72 58.84H642M680.72 331.16H642M650 58.84V331.16"/>
+    </g>
+    <path d="M684.72 30L696.72 32.2L696.72 27.8ZM1023.28 30L1011.28 27.8L1011.28 32.2ZM650 58.84L647.8 70.84L652.2 70.84ZM650 331.16L652.2 319.16L647.8 319.16Z" stroke="none"/>
+    <text x="854" y="25" stroke="none">184</text>
+    <text transform="translate(642 195) rotate(-90)" stroke="none">148</text>
+    <path d="M937.23 176.88L1059 142H1171" fill="none" stroke-width="1.5"/>
+    <path d="M937.23 176.88L950.34 175.46L949.11 171.13Z" stroke="none"/>
+    <text x="1115" y="135" stroke="none">5×Ø6.6</text>
+    <path d="M891.71 214.21L1054 296.91H1141" fill="none" stroke-width="1.5"/>
+    <path d="M891.71 214.21L902.27 222.12L904.31 218.11Z" stroke="none"/>
+    <text x="1097.5" y="289.91" stroke="none">Ø46</text>
+    <g stroke="#006d6d" fill="#006d6d">
+    <path d="M921.1 153.07L1046 75.03H1135" fill="none" stroke-width="1.5"/>
+    <path d="M921.1 153.07L933.31 148.09L930.93 144.28Z" stroke="none"/>
+    <text x="1090.5" y="68.03" stroke="none">Ø86</text>
+    </g>
+  </g>
+</svg>

@@ -1,4 +1,4 @@
 interface:
-  display_name: "SOLIDWORKS 本厂工艺夹具图"
-  short_description: "供本厂工艺人员生成和复核夹具二维图，按同类样图布置视图并套用工艺模板"
-  default_prompt: "用 $solidworks-fixture-drawing 按本厂夹具工艺标准和同类参考图出原生二维图。"
+  display_name: "SOLIDWORKS 工装夹具零件图"
+  short_description: "按加工配置和车间要求出夹具图，核对安装面、孔表与尺寸链"
+  default_prompt: "用 $solidworks-fixture-drawing 按已确认的夹具工艺和同类参考图，核对加工配置与安装面后生成原生二维图。"

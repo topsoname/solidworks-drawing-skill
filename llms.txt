@@ -1,0 +1,22 @@
+# SOLIDWORKS Drawing Skill
+
+> Open-source AI agent skills for SOLIDWORKS 3D-to-2D mechanical drawings, automatic dimensioning and design review. Use the model, assembly, machining stage and inspection requirements to decide what belongs on the drawing. 基于模型和工程要求生成、复核设计图、工序图和工装夹具图。
+
+## Start here
+
+- [Agent instructions](https://raw.githubusercontent.com/topsoname/solidworks-drawing-skill/main/AGENTS.md): Choose one workflow by the drawing requested. Inspect first. Keep the user's geometry, local approvals and templates private.
+- [English quick start](https://github.com/topsoname/solidworks-drawing-skill/blob/main/README.en.md): Download, example prompts, prerequisites, native checks and web workflow.
+- [中文首页](https://github.com/topsoname/solidworks-drawing-skill): 三维转二维、设计审图、工序和夹具出图。
+- [Runnable hole review](https://raw.githubusercontent.com/topsoname/solidworks-drawing-skill/main/examples/check_holes.py): From the project root run `python examples/check_holes.py` with Python 3.12. Synthetic inputs, JSON results, no CAD or extra packages.
+
+## Route by deliverable
+
+- [solidworks-drawing](https://raw.githubusercontent.com/topsoname/solidworks-drawing-skill/main/skills/solidworks-drawing/SKILL.md): Product part drawings, SLDPRT to SLDDRW, assembly interfaces, inspection datums, GD&T, hole patterns, drawing review. A part located by an inspection fixture still belongs here.
+- [solidworks-process-drawing](https://raw.githubusercontent.com/topsoname/solidworks-drawing-skill/main/skills/solidworks-process-drawing/SKILL.md): In-process geometry, rough turning, plate cutting, allowances and operation drawings.
+- [solidworks-fixture-drawing](https://raw.githubusercontent.com/topsoname/solidworks-drawing-skill/main/skills/solidworks-fixture-drawing/SKILL.md): Draw the jig or fixture component itself, select a machining configuration and check mounting faces, hole tables or dimension chains. Keep the design skill alongside this one.
+
+## Verify and extend
+
+- [Local commands](https://github.com/topsoname/solidworks-drawing-skill/blob/main/docs/usage.md): Native CAD requires a licensed Windows installation. Developed with SOLIDWORKS 2021 x64. The synthetic `start.cmd reproduce` exercise creates and reopens a part and drawing.
+- [Web workstation](https://github.com/topsoname/solidworks-drawing-skill/blob/main/workstation/README.md): Rough turning, plate cutting and fixtures only. Local review exports a job specification. Drawing dispatch requires separate worker setup.
+- [Readback and rollback](https://raw.githubusercontent.com/topsoname/solidworks-drawing-skill/main/skills/solidworks-drawing/scripts/engine/quality_loop.py): Check the observed change before accepting it. A successful rebuild does not approve manufacturing decisions.

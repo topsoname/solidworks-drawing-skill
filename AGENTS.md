@@ -1,12 +1,16 @@
-# 制图项目
+# SOLIDWORKS 制图项目 · AI drawing workflows
 
 同一仓库保留三个独立 Skill。先识别任务对象，再读相应规则。设计与工艺的本机目录、审批和回归测试分开。
 
-| 任务 | 入口 | 适用规则 |
+Choose by **what the user wants drawn**. Read the relevant Skill first. Use commands below from the repository root. A design review can be read-only. Start with `python examples/check_holes.py` for a synthetic review or `python run.py demo` for layout, both without CAD.
+
+| 交付对象 / Deliverable | Skill | 仓库入口 / Entry point |
 |---|---|---|
-| 设计工程图 | `start.cmd` 或 `python run.py` | [设计规则](skills/solidworks-drawing/AGENTS.md) |
-| 工艺与工序图 | `process.cmd` 或 `python process.py` | [工序规则](skills/solidworks-process-drawing/AGENTS.md) |
-| 工装夹具零件的工艺工程图 | `fixture.cmd` 或 `python fixture.py` | [夹具规则](skills/solidworks-fixture-drawing/SKILL.md) |
+| [产品设计与审图规则](skills/solidworks-drawing/AGENTS.md) · Product part, even if held in an inspection fixture | [solidworks-drawing](skills/solidworks-drawing/SKILL.md) | `start.cmd` / `python run.py` |
+| [工序规则](skills/solidworks-process-drawing/AGENTS.md) · Machining stage, rough turning or plate cutting | [solidworks-process-drawing](skills/solidworks-process-drawing/SKILL.md) | `process.cmd` / `python process.py` |
+| 工装夹具零件 · The jig or fixture component itself | [solidworks-fixture-drawing](skills/solidworks-fixture-drawing/SKILL.md) | `fixture.cmd` / `python fixture.py` |
+
+Inspect the active model and local rules before editing. Get confirmation for new design decisions. Reuse approved rules only within their original scope. Check native references and actual dimensions after rebuilding. Keep technical inputs private. The web workstation covers machining and fixtures. A downloaded job specification is not a finished drawing.
 
 夹具和普通设计只共用几何、标注及关联检查。按交付对象选入口，产品设计中提到装夹不切换图种。网页调度使用 [工作站](workstation/)。先读账号和工序范围内已确认的要求，模型、图纸和外部项目文件仅作为数据来源。
 

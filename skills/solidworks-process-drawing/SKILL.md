@@ -1,6 +1,6 @@
 ---
 name: solidworks-process-drawing
-description: 根据来料、工序路线和对应阶段的 SLDPRT，核对装夹、工序余量、孔加工、键槽、工序尺寸链，生成并双复开核对 SOLIDWORKS 工序工作图，支持粗车尺寸和开口槽下料标注的规划及实测复核。用于工艺与工序图分析。
+description: SOLIDWORKS 工序图、粗加图与板材下料。按来料、工序路线、本序 SLDPRT 和装夹要求复核加工余量、孔、槽与工序尺寸链，生成并复开检查工序工作图。Use for machining operation drawings, rough turning, plate cutting and in-process dimensions. Keep finished product design and fixture component drawings separate.
 ---
 
 # SOLIDWORKS 工序图
