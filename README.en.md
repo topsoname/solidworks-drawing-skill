@@ -101,6 +101,8 @@ start.cmd reproduce
 
 `doctor` checks executable and template paths. `reproduce` creates the practice part and its drawing, then saves, reopens, rebuilds and checks the references in a different folder. The terminal prints the output path under `%LOCALAPPDATA%\SolidworksDrawing\examples\Practice-…` by default.
 
+The sample is named `Practice-…_工艺待审.SLDDRW`. The suffix means “pending engineering review” and remains after a successful check. The exercise verifies drafting and references. Production requirements still need engineering approval.
+
 **Open the result.** Can you identify all five Ø6.6 holes from one callout? Does the Ø86 pitch circle have a separate diameter dimension? Do the views and annotations still reference the supplied part after reopening? [See what the exercise checks](skills/solidworks-drawing/scripts/run.py).
 
 The native workflow was developed with **SOLIDWORKS 2021 x64**. The exercise uses a landscape A0 first-angle template. Other releases may require configuration or code changes. [Template and path settings](docs/usage.md)

@@ -95,6 +95,8 @@ start.cmd reproduce
 
 `doctor` 检查程序和模板路径。`reproduce` 从零建模，生成原生工程图，保存、复开、重建并换目录核对模型引用。成功后终端显示工程图路径，默认位于 `%LOCALAPPDATA%\SolidworksDrawing\examples\Practice-…`。
 
+练习图名为 `Practice-…_工艺待审.SLDDRW`。即使检查通过，也会保留「工艺待审」。这个练习只验证出图与关联，实际生产要求仍由工程师确认。
+
 **打开后看三处。** 五个 Φ6.6 孔能否从同一处标注找全？Φ86 分布圆是否有独立直径尺寸？复开后视图和标注能否追溯到配套零件？[查看练习的验收条件](skills/solidworks-drawing/scripts/run.py)
 
 原生程序基于 **SOLIDWORKS 2021 x64** 开发。设计练习使用横向 A0 第一角投影，可以使用软件随附的对应模板。其他版本可按环境调整。[安装路径、模板和英文视图名设置](docs/usage.md)

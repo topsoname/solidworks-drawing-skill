@@ -76,6 +76,7 @@ def check(base, prefs):
     drawings=list(pair.glob('*.SLDDRW'))
     require(len(parts)==len(drawings)==1,'Expected one native model and drawing')
     part,drawing=parts[0],drawings[0]
+    require(drawing.stem==part.stem+'_工艺待审','The sample must use its own model name and retain its review status')
     digest=lambda f:sha256(f.read_bytes()).hexdigest()
     fingerprints=[digest(part),digest(drawing)]
     work=home/'readback'
@@ -106,6 +107,7 @@ def check(base, prefs):
             'Original model reference missing')
     require(doc['triangles']>0 and (finished/'mesh.bin').stat().st_size>4 and
             doc['sheets'] and (finished/'page-0.png').is_file(),'Missing web geometry or preview')
+    require(len(doc['sheets'])==1 and doc['sheets'][0]['name'],'Missing drawing sheet name')
     require(tech['technical'] and tech['pages'] and tech['digest']==fingerprints[1],
             'Drawing reader did not inspect the generated sample')
     require([digest(part),digest(drawing)]==fingerprints,'A preflight modified its input')

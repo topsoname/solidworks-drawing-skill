@@ -160,13 +160,13 @@ def submit_native(request):
                                   config=model.config,span=model.span))
             recipe=approved_recipe(model,supplied) if supplied is not None else None
             if recipe:
-                drawing=outdir/(target.stem+'_刀塔箱_加工图.SLDDRW')
+                drawing=outdir/(target.stem+'_加工图.SLDDRW')
                 event('同族',changes=recipe['changes'])
                 close_job(outdir,created)
                 doc=materialize(drawing,target,recipe)
                 report=dict(issues=[],changes=recipe['changes'])
             else:
-                drawing=outdir/(target.stem+'_刀塔箱_工艺待审.SLDDRW')
+                drawing=outdir/(target.stem+'_工艺待审.SLDDRW')
                 event('新建')
                 profile=dict(source=original,inventory=turret_production.feature_work(model))
                 inputs=request.get('inputs',{})
