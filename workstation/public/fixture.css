@@ -1,0 +1,61 @@
+.fxreview .selector,.fxcontrols .selector{display:flex;align-items:center;gap:12px;justify-content:space-between;margin:14px 0}
+.fxreview .selector>span,.fxcontrols .selector>span{flex:none;color:#475978;font-size:14px}
+.fxreview .basic,.fxcontrols .basic{min-width:0;max-width:100%;flex:1}
+.fxreview .fxvalue{font-size:14px;font-weight:500}
+.fxreview .requirements textarea{width:100%;padding:10px;line-height:1.75}
+.fxreview .revisebar[hidden]{display:none}
+.fxreview #editIssue:empty,.fxcontrols .error:empty{display:none}
+.fxcontrols{border:0;min-width:0;padding:0 22px 20px;margin:0}
+.fxcontrols:disabled{opacity:.6}
+.fxmodes{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:14px 0 16px}
+.fxmodes button{font-weight:500;font-size:13px;padding:7px 10px}
+.fxmodes .fxmode[aria-pressed=true],.fxcontrols .fxtag{color:#1b52d9;background:#eef5ff;border-color:#adc9ff}
+.fxcontacts{margin:16px 0;padding:12px 0 0;border-top:1px solid #e6ebf3;font-size:14px}
+.fxcontacts label{display:inline-flex;align-items:center;gap:6px}
+.fxcontacts small,.fxnote{display:block;line-height:1.75;color:#64748b;font-size:13px}
+.fxcontacts small,.fxcontacts .basic{margin-top:9px;width:100%}
+.fxcontrols .fxtag{margin:7px 5px 0 0;padding:6px 9px;font-size:13px}
+.fxnote{background:#f5f8fc;border-radius:9px;padding:11px 14px;margin:15px 0 0}
+.fxcontrols .error{margin-top:12px}
+.stations{grid-template-columns:repeat(5,minmax(0,1fr))}
+.stations>div:nth-child(6){grid-column:1}
+.stations>div small{overflow-wrap:anywhere}
+@media(max-width:1000px){.stations{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:650px){.stations{grid-template-columns:repeat(2,minmax(0,1fr))}.requirementsbox .rowhead{flex-wrap:wrap;gap:10px}.templates{flex-wrap:wrap}.fxcontrols{padding:0 16px 16px}}
+
+.fxselected{font-size:13px;line-height:1.65;color:#3a506f;padding:0 20px 16px;overflow-wrap:anywhere}
+.swatch.contact{background:#2fad8e}
+.swatch.datum{background:#5869d9}
+.fxcontrols .fxtag[data-drop="contact"]{color:#11664e;background:#edf9f4;border-color:#abe6d0}
+.fixturetech{border-top:1px solid #e4ebf5;margin-top:17px;padding-top:15px}
+.fixturetech .rowhead{flex-wrap:wrap;gap:6px}
+.fixturetech .techbuttons{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+#techRead:empty{display:none}
+#techRead{overflow-wrap:anywhere;font-size:13px;color:#385d80;line-height:1.6;margin-top:5px}
+#techRead small{display:block;color:inherit}
+#techRead summary{cursor:pointer;color:#85510c}
+.techoption{border-left:2px solid #d6e5f5;padding-left:10px;margin:6px 0}
+.techoption p{white-space:pre-line;margin:0;color:#30425b}
+.techoption button{font-size:13px}
+.fixturetech .techbuttons button{font-size:13px}
+.fixturetech .techbuttons [hidden]{display:none}
+.fixturetech .techbuttons button:disabled{opacity:.68}
+.requirementsbox #technical{min-height:84px;line-height:1.6;resize:vertical}
+.fxreview label[for="reviseTechnical"]{display:block;margin:14px 0 6px;font-weight:600}
+.fxreview #reviseTechnical{margin:0;min-height:86px}
+.fxtechbody{white-space:pre-wrap;overflow-wrap:anywhere}
+.fxreview [hidden],.fxselected:empty{display:none!important}
+.requirementsbox #brief[rows="2"]{min-height:78px}
+.fxproposal{margin:14px 0 0}
+.fxproposal h4{margin:0;font-size:15px}
+.fxsurface{display:grid;grid-template-columns:6.6em minmax(0,1fr) max-content;gap:8px;align-items:baseline;padding:13px 0;border-bottom:1px solid #e7edf5;font-size:14px;line-height:1.5}
+.fxsurface .swatch{display:inline-block;width:9px;height:9px;margin-right:7px;border-radius:50%}
+.fxsurface small{display:block;color:#667892;margin-top:3px;font-size:12px}
+.fxsurface b{font-weight:600;font-variant-numeric:tabular-nums}
+.fxsurface .fxlook{font:inherit;font-weight:500;color:#235cc7;background:transparent;border:0;padding:0;min-height:0;text-align:left;white-space:normal}
+.fxsurface .fxlook:hover{text-decoration:underline}
+.fxrest{padding-left:16px;color:#536580;border:0}
+.fxdatum{color:#536580;margin:5px 0;font-size:13px}
+.fxedit{border-top:1px solid #e7edf5;margin-top:8px}
+.fxeditbar{display:flex;gap:12px;justify-content:flex-end;padding-top:8px}
+@media(max-width:540px){.fxsurface{font-size:13px;grid-template-columns:6.4em minmax(0,1fr) max-content;gap:5px}.fxsurface small{font-size:12px}}

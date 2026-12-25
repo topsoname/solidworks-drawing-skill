@@ -1,0 +1,25 @@
+.templates,.matchbuttons,.pairpick span,.paircount{display:flex;align-items:center;gap:8px}
+.requirementsbox .rowhead{flex-wrap:wrap;gap:10px}
+.templates button,.matchbuttons button{font-size:13px;padding:6px 11px}
+.templates button[aria-pressed=true]{background:var(--tint);color:var(--blue);border-color:#9cbcff;font-weight:600}
+#editing:not(:empty){margin-top:12px;color:var(--blue);overflow-wrap:anywhere;font-weight:500}
+textarea{font:inherit;color:inherit;width:100%;resize:vertical;min-height:105px;margin:13px 0 4px;padding:12px 15px;line-height:1.85;border:1px solid #cbd6e7;border-radius:9px;outline:0}
+textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px #2864ea12}
+.requirementsbox small,.briefsummary{font-size:13px}
+.briefsummary{line-height:1.9;margin-top:8px}.briefsummary,.pairpick span,.unmatched b{overflow-wrap:anywhere}
+#spec .drop{padding:24px 12px;margin:16px 0 0;gap:6px;font-size:13px}
+#spec .drop.over{border-color:var(--blue);background:#edf4ff}
+.paircount{color:var(--green);font-size:13px;margin-top:14px}
+.filepair{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:3px 6px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:9px;font-size:13px}
+.filepair.editing{background:#f5f9ff;border-color:#a8c4fa}
+.pairpick{display:grid;gap:3px;min-width:0;border:none;background:none;white-space:normal;text-align:left;justify-content:stretch;padding:0}
+.pairpick span{min-width:0}.pairpick svg{color:var(--blue);flex:none}.filepair small{grid-column:1/-1;padding-left:24px;font-size:12px}
+.filepair.editing [data-edit]{color:var(--blue)}
+#pendingFiles{display:flex;color:#925214;border:0;background:#fff6e5;width:100%;margin-top:12px;font-size:13px;white-space:normal}
+.matchdialog{width:min(590px,95vw);max-height:90dvh;padding:0;border:0;border-radius:14px;color:var(--ink)}
+.matchbody{padding:14px 22px;overflow-y:auto;max-height:52dvh}
+.unmatched{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:13px 0;border-bottom:1px solid var(--line)}
+.unmatched small{display:block;color:var(--warn);font-size:13px;margin-top:3px}
+.unmatched select{grid-column:1/-1;min-width:0;font-size:13px}
+.matchbuttons{justify-content:flex-end;border-top:1px solid var(--line);padding:15px 20px;flex-wrap:wrap}
+@media(max-width:620px){.filepair{grid-template-columns:1fr auto auto}.pairpick{grid-column:1/-1}.filepair small{padding-left:0}.templates{flex-wrap:wrap}.matchbuttons{padding:12px}.matchbuttons button{padding:7px}.requirementsbox textarea{min-height:158px}.pairpick{width:100%}.matchbody{padding:12px 16px}}
