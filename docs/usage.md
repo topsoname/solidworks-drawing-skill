@@ -8,7 +8,7 @@ Windows 命令提示符切换到完整仓库根目录。常用设计入口 `star
 
 | 目的 | 命令 |
 |---|---|
-| 不启动 CAD，运行真实排版循环 | `start.cmd demo` |
+| 不启动 CAD，检查错误孔标注、复核修正结果并运行尺寸链排版 | `start.cmd demo` |
 | 检查安装、模板及依赖 | `start.cmd doctor` |
 | 创建练习件、原生出图、复开和换目录核对 | `start.cmd reproduce` |
 | 对自己的模型做只读提取 | `start.cmd inspect "零件.SLDPRT"` |
@@ -20,7 +20,7 @@ Windows 命令提示符切换到完整仓库根目录。常用设计入口 `star
 | 运行夹具合成用例 | `python fixture.py check` |
 | 核对夹具图框与菜单资源 | `python fixture.py templates --paper 4 3` |
 
-`start.cmd` 和 `process.cmd` 首次启动分别在本机工作区准备独立运行环境，下载失败会重试。未联网的电脑可以用已有环境运行 `python run.py` 和 `python process.py`。也可在联网电脑按 [设计清单](../skills/solidworks-drawing/scripts/packages.json) 和 [工序清单](../skills/solidworks-process-drawing/scripts/packages.json) 下载各自列出的三个原文件，按条目名称保存为 `python.zip`、`numpy.zip` 和 `pywin32.zip`，保留下载内容不解包。在命令提示符中用 `set "SW_DRAWING_PACKAGES=C:\Packages"` 和 `set "SW_PROCESS_PACKAGES=C:\Packages"` 指向对应目录。启动器会检查每个文件的 SHA-256。夹具完整自检、图像检查和 STEP 分析需要下方的完整依赖。
+`start.cmd` 和 `process.cmd` 首次启动分别在本机工作区准备独立运行环境，下载失败会重试。只想试用可双击 `examples\Try.cmd`。演示会优先使用已准备好的设计环境，否则只下载校验 Python 运行包。正式的原生 CAD 命令会单独准备完整环境。未联网的电脑可以用已有环境运行 `python run.py` 和 `python process.py`。也可在联网电脑按 [设计清单](../skills/solidworks-drawing/scripts/packages.json) 和 [工序清单](../skills/solidworks-process-drawing/scripts/packages.json) 下载各自列出的三个原文件，按条目名称保存为 `python.zip`、`numpy.zip` 和 `pywin32.zip`，保留下载内容不解包。在命令提示符中用 `set "SW_DRAWING_PACKAGES=C:\Packages"` 和 `set "SW_PROCESS_PACKAGES=C:\Packages"` 指向对应目录。启动器会检查每个文件的 SHA-256。夹具完整自检、图像检查和 STEP 分析需要下方的完整依赖。
 
 默认设计图按 A0 横向第一角投影。替换模板可运行 `start.cmd setup --template "完整路径.drwdot" --frame "完整路径.slddrt"`。切换安装位置加 `--sw "完整路径\SLDWORKS.exe"`，英文视图名加 `--language en`。设计模板与工艺模板分别配置。
 

@@ -3,6 +3,11 @@ setlocal EnableExtensions DisableDelayedExpansion
 set "SWD_SCRIPTS=%~dp0scripts"
 if not defined SW_DRAWING_HOME set "SW_DRAWING_HOME=%LOCALAPPDATA%\SolidworksDrawing"
 set "SWD_BIN=%SW_DRAWING_HOME%\runtime\cp312-x64-r1"
+set "SWD_DEMO_ONLY="
+if /i "%~1"=="demo" if not exist "%SWD_BIN%\ready-v1" (
+    set "SWD_DEMO_ONLY=1"
+    set "SWD_BIN=%SW_DRAWING_HOME%\runtime\demo-cp312-x64-r1"
+)
 set "SWD_PY=%SWD_BIN%\python.exe"
 if exist "%SWD_BIN%\ready-v1" goto run
 echo Preparing the private Python runtime. First start only.

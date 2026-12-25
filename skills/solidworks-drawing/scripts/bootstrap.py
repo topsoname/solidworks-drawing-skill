@@ -13,6 +13,11 @@ def install():
     bin_dir=Path(sys.executable).resolve().parent
     if not (bin_dir/'python312._pth').is_file() or (bin_dir/'ready-v1').exists():
         raise RuntimeError("Only run through start.cmd in a fresh embedded environment")
+    # The review and layout demo needs only the embedded standard library.
+    # Its marker lives in a separate directory so CAD never reuses a partial install.
+    if os.environ.get('SWD_DEMO_ONLY')=='1':
+        (bin_dir/'ready-v1').write_text('CPython demo only\n',encoding='ascii')
+        return
     packages=json.loads(Path(__file__).with_name("packages.json").read_text("utf8"))
     site=bin_dir/'Lib/site-packages'
     site.mkdir(parents=True,exist_ok=False)

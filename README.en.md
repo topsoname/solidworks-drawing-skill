@@ -1,28 +1,30 @@
 # SOLIDWORKS drawing automation and design review
 
-[简体中文](README.md)　|　**English**　　[Download the project](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip) · [Use with an AI agent](#agent) · [Generate a drawing](#native) · [Web workflow](#web)
+[简体中文](README.md)　|　**English**　　[Download](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip) · [Try without CAD](#try) · [Use an AI agent](#agent) · [Generate a drawing](#native) · [Web workflow](#web)
 
-**Give an AI agent your model, assembly context and engineering requirements. Generate and review drawings for the people who will build and inspect the part.**
+**Give an AI agent your model, assembly context and engineering requirements. Generate drawings to your standards and reuse what you learn from each review.**
 
-A housing has two shoulders. The inspection fixture locates against the inner one. The model shows both, but the inspection setup tells you which one matters. Teach the agent that rule once. On the next housing, it can identify the contact face again and check the datum order and the geometric tolerances that reference it.
+A housing has two shoulders. The inspection fixture locates against the inner one. Teach the agent to use the shoulder that touches the fixture as the orientation datum. On the next housing in that family, the agent can identify the contact face again and check the datum order and the geometric tolerances that reference it.
 
-This open-source project combines three **AI agent skills**, a native SOLIDWORKS drawing engine and a web workstation. Start with 3D-to-2D drafting and automatic dimensioning, or review an existing drawing for missing features, incorrect callouts and hard-to-read dimensions.
+This open-source project combines three **AI agent skills**, a native SOLIDWORKS drawing engine and a web workstation. Start with 3D-to-2D drafting and automatic dimensioning, or check an existing drawing for missing features, incorrect callouts and hard-to-read dimensions.
 
 [![A plate in 3D and its annotated front view. Five 6.6 mm holes share a callout and the 86 mm pitch circle has its own dimension.](docs/practice.svg)](#native)
 
-Selected dimensions of the [public practice part](skills/solidworks-drawing/scripts/engine/sample_part.py), illustrated. Run `start.cmd reproduce` to generate the actual `.SLDPRT` and `.SLDDRW` locally and inspect the references yourself.
+This sketch shows selected dimensions of the [public practice part](skills/solidworks-drawing/scripts/engine/sample_part.py). Run `start.cmd reproduce` to generate the actual `.SLDPRT` and `.SLDDRW` locally and inspect the references yourself.
 
 [![Windows install and regression tests](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml/badge.svg?branch=main)](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml)　[Developed with SOLIDWORKS 2021 x64](docs/usage.md) · [MIT](LICENSE) · [Author on Bilibili](https://space.bilibili.com/1786140213)
 
 ## Choose the drawing you need
 
-| Deliverable | What you supply | What the skill handles |
+| Deliverable | First step | What the skill checks |
 |---|---|---|
-| [Product design drawing](skills/solidworks-drawing/SKILL.md) | Part, assembly if available, functional and inspection requirements | Datum selection, dimension chains, fits, GD&T, hole patterns and surface finish |
-| [Machining operation drawing](skills/solidworks-process-drawing/SKILL.md) | Incoming stock, finished part information, operation sequence and allowances | Geometry and dimensions at this stage, including what to leave for later operations |
-| [Jig and fixture component drawing](skills/solidworks-fixture-drawing/SKILL.md) | Active machining configuration, mounting and contact faces, shop rules | Hole tables or dimension chains, including back-side counterbores with live Hole Wizard variables in the table |
+| [Product design](skills/solidworks-drawing/SKILL.md) | [Start a new drawing](#agent) with a part and optional assembly, or [review a drawing](#audit) with its matching part | Functional and inspection datums, dimension chains, fits, GD&T, hole patterns and surface finish |
+| [Machining operation](skills/solidworks-process-drawing/SKILL.md) | [Inspect a finished part for rough turning](#rough) or use the [web workflow](#web) for turning and plate cutting | Stock, allowances, dimensions at this stage and features left for later operations |
+| [Jig or fixture component](skills/solidworks-fixture-drawing/SKILL.md) | Select 夹具 in the [web interface](#web), load the part and check the machining configuration, mounting face and base plate origin | Native hole tables with back-side counterbore variables for plates, dimension chains from shared datums for blocks |
 
-All three skills work with an AI agent. **The web interface currently covers rough turning, plate cutting and fixture components.** Use the design skill or command line for product drawings and design review.
+If **the fixture locates the product**, use the product design skill. If **the fixture is the part you want drawn**, use the fixture skill. All three skills work with an AI agent.
+
+The current web interface covers rough turning, plate cutting and fixtures. The offline demo and default local review mode both export job specifications. [Enable workers](#workers) for drawing dispatch.
 
 ## How one review helps with the next part
 
@@ -34,28 +36,63 @@ All three skills work with an AI agent. **The web interface currently covers rou
 <a id="agent"></a>
 ## Give an AI agent a real task
 
-[Download and extract the repository](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip). Open its root in an agent that can read local files and run commands. Ask it to start with [AGENTS.md](AGENTS.md). Adapt the filenames and inspection setup in this example.
+[Download and extract the repository](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip). Open its root in Codex or another agent that can read local files and run commands. Ask it to start with [AGENTS.md](AGENTS.md). Copy the task below and adapt the filenames and inspection setup.
 
-> Use `$solidworks-drawing` to create a design drawing for `Housing.SLDPRT` in `Unit.SLDASM`. The fixture supports the mounting face, locates against the inner shoulder and centers on the main bore. Inspect first without editing. Identify the faces and axis, propose the datum order and flag precision decisions I need to make. After confirmation, create the drawing. Check for missing holes, through versus blind features and pitch circle dimensions. Verify references and readability after rebuilding. Return the part, drawing and any unresolved items.
-
-For a read-only review, supply the part and its existing drawing and ask the agent to leave both untouched. To install the skills permanently, copy all three folders in [skills](skills) into your agent's skills directory as siblings. The fixture skill shares the design skill's geometry engine. [Agent index](llms.txt) · [Local rule format](skills/solidworks-drawing/references/local-rules.md)
-
-## Try two checks without SOLIDWORKS
-
-Run these commands in the project root with Python 3.12. Both use only the standard library.
-
-```sh
-python examples/check_holes.py
-python run.py demo
+```text
+Use $solidworks-drawing to draw Housing.SLDPRT in the context of Unit.SLDASM.
+The fixture supports the mounting face, locates against the inner shoulder
+and centers on the main bore. Inspect first without editing. Identify the
+faces and axis, propose the datum order and flag precision decisions for me.
+After confirmation, generate the drawing. Check hole counts, through versus
+blind features and pitch circles. Verify references and readability after
+rebuilding. Return the part, the drawing and any unresolved items.
 ```
 
-- **Are all three tapped holes called out correctly?** The [review example](examples/check_holes.py) omits the third hole and calls the other two tapped through. The checker flags both mismatches and the missing hole. The revised proposal groups three Ø4.2 through pilots with M5 threads only 8.5 mm deep. A second check returns `remaining_issues: []`.
-- **Can three dimensions share one chain?** The [layout example](skills/solidworks-drawing/scripts/loop_example.py) passes three staggered dimensions to the production layout algorithm. The number of connected endpoints goes from 0 to 2. Neither exercise writes a CAD file.
+<details>
+<summary>Copy a prompt for a read-only review, a fixture base plate or a rough-turning job</summary>
+
+```text
+Use $solidworks-drawing to review Housing.SLDDRW against Housing.SLDPRT.
+Check each opening on the solid against the drawing. Flag missing or duplicate
+callouts, tap depths, pilot terminations and pitch circle dimensions.
+Give the view, feature and evidence for each issue. Leave both files untouched.
+```
+
+```text
+Use $solidworks-fixture-drawing to draw the fixture base plate Base.SLDPRT.
+Check the machining configuration, mounting face and hole table origin.
+Exclude suppressed holes. In the native table's size cell, identify back-side
+counterbores before the counterbore symbol and retain the model variables.
+```
+
+```text
+Use $solidworks-process-drawing to prepare a rough-turning drawing from
+Part.SLDPRT and Part.SLDDRW. Check the incoming stock, setup and approved
+allowances. Identify features left for later and flag ambiguous dimensions.
+After confirmation, generate the in-process model and drawing.
+```
+
+</details>
+
+To install the skills permanently, copy all three folders in [skills](skills) into your agent's skills directory as siblings. The fixture skill shares the design skill's geometry engine. [Agent index](llms.txt) · [Local rule format](skills/solidworks-drawing/references/local-rules.md)
+
+<a id="try"></a>
+## Try it without SOLIDWORKS
+
+- **Explore the interface.** [Download the offline demo](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip), extract it and open `index.html`. Change an allowance, pick a mounting face and download a sample order.
+- **Run the drawing checks.** On Windows x64, extract the full project and double-click `examples\Try.cmd`. The first launch downloads a separate runtime. If you already have Python 3.12, run `python run.py demo` at the project root with just the standard library.
+
+| Exercise | Expected result |
+|---|---|
+| [Three M5 holes, only two called out, both marked tapped through](skills/solidworks-drawing/scripts/hole_example.py) | The checker flags a missing hole and two incorrect thread depths. Regrouping the physical holes gives three Ø4.2 through pilots with M5 threads only 8.5 mm deep. The second review reports zero remaining issues. |
+| [Three staggered dimensions](skills/solidworks-drawing/scripts/loop_example.py) | The layout engine aligns them into a single dimension chain. The number of shared endpoints goes from 0 to 2. |
+
+Both exercises use synthetic data in memory. For a JSON record of the original issues, proposal and remaining issues, run [`python examples/check_holes.py`](examples/check_holes.py).
 
 <a id="native"></a>
 ## Generate your first SOLIDWORKS drawing
 
-Use Windows x64, a licensed installation of SOLIDWORKS and the [complete project](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip). Open **Command Prompt** at the project root. The first launch downloads and verifies a separate Python runtime. The exercise runs without a web server or an AI account.
+Use Windows x64, a licensed installation of SOLIDWORKS and the [complete project](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip). Open **Command Prompt** at the project root. The first launch downloads and verifies a separate Python runtime. The exercise runs without a web server or an AI account. **If your SOLIDWORKS view names are in English, run `start.cmd setup --language en` first.**
 
 ```bat
 start.cmd doctor
@@ -66,9 +103,18 @@ start.cmd reproduce
 
 **Open the result.** Can you identify all five Ø6.6 holes from one callout? Does the Ø86 pitch circle have a separate diameter dimension? Do the views and annotations still reference the supplied part after reopening? [See what the exercise checks](skills/solidworks-drawing/scripts/run.py).
 
-The native workflow was developed with **SOLIDWORKS 2021 x64**. The exercise uses a landscape A0 first-angle template. For English view names, run `start.cmd setup --language en` before generating the drawing. Other releases may require configuration or code changes. [Template and path settings](docs/usage.md)
+The native workflow was developed with **SOLIDWORKS 2021 x64**. The exercise uses a landscape A0 first-angle template. Other releases may require configuration or code changes. [Template and path settings](docs/usage.md)
 
-### Use your own design part
+<a id="audit"></a>
+### Review an existing drawing without editing
+
+Supply the matching part and drawing. The command prints the report path and returns exit code `3` if it finds outstanding issues. Give the agent the inspection setup or assembly information to assess the choice of datums.
+
+```bat
+start.cmd audit "Housing.SLDPRT" "Housing.SLDDRW"
+```
+
+### Create a product drawing from your own part
 
 Read the local rules and inspect without editing. Omit `--assembly` and its argument for a standalone part.
 
@@ -77,23 +123,38 @@ start.cmd rules
 start.cmd inspect "Housing.SLDPRT" --assembly "Unit.SLDASM"
 ```
 
-Use the [design skill](skills/solidworks-drawing/SKILL.md) to confirm and save the part-specific decisions before running `draw`. To review an existing drawing, run `audit` separately with the actual paths to its matching part and drawing.
+Use the [design skill](skills/solidworks-drawing/SKILL.md) to confirm and save the part-specific decisions before running `draw`. A result marked 工艺待审 still requires engineering review.
 
 ```bat
 start.cmd draw "Housing.SLDPRT" --assembly "Unit.SLDASM" --out "output"
-start.cmd audit "Housing.SLDPRT" "Housing.SLDDRW"
 ```
 
-A result marked 工艺待审 still requires engineering review.
+<details>
+<summary>Only have a STEP file, or need to check a fit?</summary>
+
+- With the optional OCP package installed, run `python run.py step "Part.step"` for [read-only inspection of a single solid](skills/solidworks-drawing/references/local-rules.md#只读预判-step). Check bores, steps and slots. Native drawing references must be established again on the SOLIDWORKS part.
+- For an already specified fit, `python run.py fit 40 H7/g6` [calculates hole and shaft limits and clearance](skills/solidworks-drawing/scripts/engine/fit_standard.py). The example size and fit are illustrative. Choose the fit from the design requirements.
+
+</details>
+
+<a id="rough"></a>
+### Start a rough-turning job from a finished part
+
+Use `process.cmd` from the repository root to check the operation rules and inspect the finished part without editing. Omit `--finished` and its argument for a model-only command-line inspection. Continue with the [operation skill](skills/solidworks-process-drawing/SKILL.md) to verify stock, setup and allowances.
+
+```bat
+process.cmd rules
+process.cmd rough "Part.SLDPRT" --finished "Part.SLDDRW"
+```
 
 <a id="web"></a>
 ## Web workflow
 
-**Try it offline first.** [Download the demo ZIP](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip), extract it and open `index.html`, or open `docs/index.html` in the project. Choose 粗车 (rough turning), expand 外圆 (outside diameter) and change the allowance per side from 1.5 to 2 mm. The finished diameter stays at Ø148 while the rough diameter changes from Ø151 to Ø152. Switch to 夹具 (fixture) and pick a mounting face.
+**Try it offline first.** [Download the demo ZIP](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip), extract it and open `index.html`, or open `docs/index.html` in the project. Choose 粗车 (rough turning), expand 外圆 (outside diameter) and change the allowance per side from 1.5 to 2 mm. The finished diameter stays at Ø148 while the rough diameter changes from Ø151 to Ø152. Choose 夹具 (fixture) to pick a mounting face on a locator block. See the [fixture rules](skills/solidworks-fixture-drawing/SKILL.md) for native base plate hole tables and back-side counterbores.
 
 [![Select a flange face on the left and check the radial allowance and rough diameter on the right](docs/workstation-preview.png)](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip)
 
-The demo uses [three synthetic parts](docs/demo.mjs) for face selection, editing and sample order downloads. Install the local workstation below to inspect your own CAD files. It downloads confirmed orders by default. [Enable workers](#workers) for drawing jobs.
+The offline demo uses [three synthetic parts](docs/demo.mjs). To read your own CAD files, follow the steps below on a workstation with SOLIDWORKS.
 
 The web interface currently uses Chinese. The button labels below match the screen.
 

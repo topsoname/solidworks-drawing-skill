@@ -2,7 +2,7 @@
 
 同一仓库保留三个独立 Skill。先识别任务对象，再读相应规则。设计与工艺的本机目录、审批和回归测试分开。
 
-Choose by **what the user wants drawn**. Read the relevant Skill first. Use commands below from the repository root. A design review can be read-only. Start with `python examples/check_holes.py` for a synthetic review or `python run.py demo` for layout, both without CAD.
+Choose by **what the user wants drawn**. Read the relevant Skill first. Use commands below from the repository root. A design review can be read-only. Start with `python examples/check_holes.py` for a JSON hole review or `python run.py demo` for the hole and layout examples, both without CAD.
 
 | 交付对象 / Deliverable | Skill | 仓库入口 / Entry point |
 |---|---|---|

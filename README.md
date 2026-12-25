@@ -1,12 +1,12 @@
 # SOLIDWORKS 自动出图与工程图审查
 
-**简体中文**　|　[English](README.en.md)　　[下载完整项目](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip) · [交给 AI 使用](#agent) · [生成第一张图](#native) · [网页操作](#web)
+**简体中文**　|　[English](README.en.md)　　[下载完整项目](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip) · [免 CAD 试用](#try) · [交给 AI 使用](#agent) · [生成第一张图](#native) · [网页操作](#web)
 
-**让 AI 根据模型、装配关系和你的工程要求，生成符合设计、加工和检验需要的图纸。**
+**输入三维模型、装配关系和工程要求，AI 按你的标准出图、审图，把这次评审的经验用到下一件。**
 
-同一个箱体有两侧挡肩，检具只靠内侧定位。模型能告诉你两面在哪里，工程师知道哪一面决定精度。把这条规则告诉 AI，它就能在新零件上重新找出接触面，核对基准顺序和引用它的形位公差。换一套检具，还可以换一套规则。
+比如，箱体有内外两道挡肩，检具只靠内挡肩定位。你可以教 AI 用检具实际接触的面作定向基准。换一个同系列箱体，它会重新找接触面，核对基准顺序和引用这个基准的形位公差。
 
-项目提供三套 **AI Agent Skills**、SOLIDWORKS 原生出图程序和一个网页工作站。可以从三维转二维开始，也可以拿一张已有的工程图，先查漏标、错标和难读的地方。
+项目提供三套开源 **AI Agent Skills**、SOLIDWORKS 原生出图程序和网页工作站。可以从三维转二维开始，也可以审查已有工程图，找出漏标、错标和难读的地方。
 
 [![从三维板件到二维标注。五个直径 6.6 的孔合标，直径 86 的分布圆单独量取](docs/practice.svg)](#native)
 
@@ -16,13 +16,15 @@
 
 ## 选对出图入口
 
-| 交付对象 | 你提供的依据 | AI 和程序重点处理 |
+| 图种 | 从哪里开始 | 重点解决什么 |
 |---|---|---|
-| [产品设计图](skills/solidworks-drawing/SKILL.md) | 零件、可用的装配体、功能与检验要求 | 从配合和装夹关系推导基准，核对尺寸链、配合、形位公差、孔系和粗糙度 |
-| [工序图](skills/solidworks-process-drawing/SKILL.md) | 来料、成品资料、工序路线与余量 | 还原本序加工后的形状和尺寸，区分本序要加工的特征和留给后序的特征 |
-| [工装夹具零件图](skills/solidworks-fixture-drawing/SKILL.md) | 加工配置、安装与接触面、车间制图要求 | 识别有效孔系，按工艺选孔表或尺寸链。背面沉孔可以在原生孔表中保留孔向导变量 |
+| [设计图](skills/solidworks-drawing/SKILL.md) | 用零件和相关装配体[出新图](#agent)，或用零件和已有工程图[只读审图](#audit) | 按功能和装夹关系确定基准，核对尺寸链、配合、形位公差、孔系和粗糙度 |
+| [工序图](skills/solidworks-process-drawing/SKILL.md) | 用成品模型和工程图[预检粗车](#rough)，或在[网页](#web)选粗车、板材下料 | 根据来料、路线和余量确定本序尺寸，分清哪些特征留到后序 |
+| [夹具图](skills/solidworks-fixture-drawing/SKILL.md) | [网页选夹具](#web)，上传零件并核对加工配置与安装面。底板再确认孔表原点 | 底板使用原生孔表，背面沉孔保留孔向导变量。块件按统一基准排尺寸链 |
 
-三套 Skill 可以直接交给 AI 使用。**网页目前开放粗车、板材下料和夹具**，设计出图和设计审查从设计 Skill 或命令行进入。
+检具用来定位产品时，选**设计图**。要画检具本身时，选**夹具图**。三套 Skill 都可交给 AI 使用。
+
+网页目前开放粗车、板材下料和夹具。离线演示和默认本机预检都只下载工单，网页出图需要[启用正式工位](#workers)。
 
 ## 一次评审，怎样用到下一件？
 
@@ -32,25 +34,54 @@
 4. **把经验变成可复用的判断。** 已确认的规则按产品系列和检验方式保存在本机。新件重新识别几何。反复出现的问题可以写进[自动修正程序](skills/solidworks-drawing/scripts/engine/drawing_loop.py)和[回归用例](tests/engine)，让下一次评审少花时间。
 
 <a id="agent"></a>
-## 把一个设计任务交给 AI
+## 把出图任务交给 AI
 
-[下载并解压仓库](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip)，在能读取本地文件、运行命令的 AI 工具里打开项目根目录。让它从 [AGENTS.md](AGENTS.md) 选择 Skill。把下面的文件名和检验条件换成你的实际情况。
+[下载并解压仓库](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip)，用 Codex 等能读取本地文件、运行命令的 AI 工具打开项目根目录。让它从 [AGENTS.md](AGENTS.md) 选择 Skill。可以直接复制下面的任务，把文件名和检验条件换成你的实际情况。
 
-> 请使用 `$solidworks-drawing` 为 `Housing.SLDPRT` 出设计图，装配关系见 `Unit.SLDASM`。检具用安装面支承、内挡肩定向、主孔定心。先只读分析，指出本件对应的面和轴线，列出基准顺序和需要我确认的精度要求。确认后出图，按实体复核漏孔、通盲和分布圆，再检查重建后的关联和读图清晰度。交付配套模型与工程图，单列未解决项。
-
-只想审图时，给出模型和已有工程图，说明「只读审查，不修改文件」。长期安装时将 [skills](skills) 下的三个目录一起复制到工具的技能目录，保留同级关系。夹具入口会调用设计入口中的公共几何引擎。[AI 入口索引](llms.txt) · [本机规则格式](skills/solidworks-drawing/references/local-rules.md)
-
-## 没有 SOLIDWORKS，先试两个判断
-
-在完整项目根目录用 Python 3.12 运行，无需安装第三方包。
-
-```sh
-python examples/check_holes.py
-python run.py demo
+```text
+请使用 $solidworks-drawing 为 Housing.SLDPRT 出设计图，装配关系见 Unit.SLDASM。
+检具用安装面支承、内挡肩定向、主孔定心。先只读分析，指出对应的面和轴线，
+列出基准顺序和需要我确认的精度要求。确认后出图，按实体核对孔数、通盲和分布圆。
+检查重建后的关联和读图清晰度。交付配套模型与工程图，单列未解决项。
 ```
 
-- **这组三个孔标对了吗？** [审图示例](examples/check_holes.py)故意漏掉第三孔，还把前两个孔标成攻通。检查程序会找出漏孔与两处不符。根据独立孔清单重新分组后，三个孔的 Φ4.2 底孔贯穿，M5 牙深仍为 8.5 mm。再次检查得到 `remaining_issues: []`。
-- **三段尺寸能排成一条链吗？** [排版示例](skills/solidworks-drawing/scripts/loop_example.py)把三段错层尺寸交给实际排版程序，连续接点从 0 变为 2。两个例子都在内存中运行，不写 CAD 文件。
+<details>
+<summary>复制其他任务示例　只读审图、夹具底板、粗车图</summary>
+
+```text
+用 $solidworks-drawing 只读审查 Housing.SLDDRW 和 Housing.SLDPRT。
+从模型孔口逐个反查图纸，检查漏标、重复、牙深、底孔通盲和分布圆。
+按视图给出具体位置和依据，不修改文件。
+```
+
+```text
+用 $solidworks-fixture-drawing 为 Base.SLDPRT 出夹具底板图。
+按实际加工配置核对安装面与孔表原点，跳过压制孔。
+用原生孔表，只在背面沉孔的大小栏内把“背面”放在沉孔符号前，保留模型变量。
+```
+
+```text
+用 $solidworks-process-drawing 根据 Part.SLDPRT 和 Part.SLDDRW 准备粗车图。
+先按来料、装夹和已确认的余量核对本序轮廓，列出留给后序的特征。
+有歧义的尺寸指出原因，确认后生成本序模型和工程图。
+```
+
+</details>
+
+长期安装时将 [skills](skills) 下的三个目录一起复制到工具的技能目录，保留同级关系。夹具入口会调用设计入口中的公共几何引擎。[AI 入口索引](llms.txt) · [本机规则格式](skills/solidworks-drawing/references/local-rules.md)
+
+<a id="try"></a>
+## 不装 SOLIDWORKS 也能试
+
+- **想试操作界面**　[下载离线网页](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip)，解压后打开 `index.html`。可以改余量、选安装面、下载示例工单。
+- **想看程序怎么审图**　解压完整项目，在 Windows x64 上双击 `examples\Try.cmd`。首次需要联网准备独立运行环境，电脑无需预装 Python。已有 Python 3.12 的用户在项目根目录执行 `python run.py demo` 即可，只用标准库。
+
+| 练习 | 应该看到的结果 |
+|---|---|
+| [三个 M5 孔，只标了两个，还写成攻通](skills/solidworks-drawing/scripts/hole_example.py) | 识别出漏掉的第三孔和两处螺纹深度错误。按独立孔清单重新分组后，三个 Φ4.2 底孔贯穿，M5 牙深仍为 8.5 mm，复核余项为 0 |
+| [三段错层尺寸](skills/solidworks-drawing/scripts/loop_example.py) | 排版程序把三段尺寸接成一条链，连续接点从 0 变为 2 |
+
+两项练习使用虚构数据，不打开 CAD。开发者可运行 `python examples/check_holes.py` 获取[结构化审图结果](examples/check_holes.py)，包括原标注问题、修正建议及复核余项。
 
 <a id="native"></a>
 ## 在 SOLIDWORKS 里生成第一张图
@@ -68,32 +99,56 @@ start.cmd reproduce
 
 原生程序基于 **SOLIDWORKS 2021 x64** 开发。设计练习使用横向 A0 第一角投影，可以使用软件随附的对应模板。其他版本可按环境调整。[安装路径、模板和英文视图名设置](docs/usage.md)
 
-### 换成自己的零件
+<a id="audit"></a>
+### 已有工程图，只读审查
 
-先读取已有规则并只读分析。没有装配体时省去 `--assembly` 和后面的文件名。
+把文件名替换成实际配套的零件和图纸。命令会打印报告路径，有待处理项时返回代码 `3`。若要判断检具定位是否正确，还要给 AI 装夹条件或装配依据。
+
+```bat
+start.cmd audit "Housing.SLDPRT" "Housing.SLDDRW"
+```
+
+### 用自己的模型新建产品设计图
+
+先查看本机规则，再只读分析。没有装配体时，省去 `--assembly` 及其后的文件名。
 
 ```bat
 start.cmd rules
 start.cmd inspect "Housing.SLDPRT" --assembly "Unit.SLDASM"
 ```
 
-按[首次确认流程](skills/solidworks-drawing/AGENTS.md#首次使用先确认本件方案)在 Skill 中确认并保存本件方案后，再执行出图。也可以单独用 `audit` 审查已有图纸。
+让 AI 按[首次确认流程](skills/solidworks-drawing/AGENTS.md#首次使用先确认本件方案)提出本件方案，经你确认并保存后再出图。标为「工艺待审」的结果仍需工程师确认。
 
 ```bat
 start.cmd draw "Housing.SLDPRT" --assembly "Unit.SLDASM" --out "output"
-start.cmd audit "Housing.SLDPRT" "Housing.SLDDRW"
 ```
 
-`audit` 的两个路径应指向实际配套的模型和工程图。标为「工艺待审」的结果仍需工程师确认。
+<details>
+<summary>手头只有 STEP，或只想复算一组配合？</summary>
+
+- 安装可选的 OCP 后，运行 `python run.py step "Part.step"` [只读分析单实体 STEP](skills/solidworks-drawing/references/local-rules.md#只读预判-step)，预查孔、台阶和槽。正式出图时需用原生零件重新绑定实际几何。
+- 已经指定配合代号时，可用 `python run.py fit 40 H7/g6` [复算孔轴极限尺寸和间隙](skills/solidworks-drawing/scripts/engine/fit_standard.py)。直径和代号是虚构示例，实际配合由设计要求确定。
+
+</details>
+
+<a id="rough"></a>
+### 从成品准备粗车图
+
+在仓库根目录用 `process.cmd` 查看工序规则、只读核对成品资料。没有本版成品图时，命令行预检可省去 `--finished` 及其后的路径。后续按[工序 Skill](skills/solidworks-process-drawing/SKILL.md)核实来料、装夹与余量。
+
+```bat
+process.cmd rules
+process.cmd rough "Part.SLDPRT" --finished "Part.SLDDRW"
+```
 
 <a id="web"></a>
 ## 网页操作流程
 
-**先在浏览器里试用**　[下载离线演示 ZIP](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip)，解压后打开 `index.html`，或直接打开完整项目中的 `docs/index.html`。选择「粗车」，把外圆单边余量从 1.5 改成 2 mm。成品外径 Φ148 不变，粗车直径从 Φ151 变为 Φ152。切换到「夹具」可以改选安装面。
+**先在浏览器里试用**　[下载离线演示 ZIP](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip)，解压后打开 `index.html`，或直接打开完整项目中的 `docs/index.html`。选择「粗车」，把外圆单边余量从 1.5 改成 2 mm。成品外径 Φ148 不变，粗车直径从 Φ151 变为 Φ152。「夹具」示例是一件定位块，可以改选安装面。底板的原生孔表与背面沉孔见[夹具规则](skills/solidworks-fixture-drawing/SKILL.md)。
 
 [![粗车样例。左侧点选法兰外圆，右侧核对单边余量和粗车直径](docs/workstation-preview.png)](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip)
 
-离线演示使用[代码生成的三个样件](docs/demo.mjs)，可选面、修改要求、下载示例工单。要读取自己的文件，请继续安装本机工作站。默认模式可以下载确认工单，生成图纸需另行[启用正式工位](#workers)。
+离线演示使用[三个虚构样件](docs/demo.mjs)。要读取自己的文件，请在装有 SOLIDWORKS 的电脑上继续下面的步骤。
 
 ### 1　安装并登录
 

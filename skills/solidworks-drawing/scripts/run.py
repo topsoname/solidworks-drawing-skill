@@ -145,7 +145,7 @@ def reproduce(out=None):
 def parse(argv):
     parser=argparse.ArgumentParser(description='把 SLDPRT 拖到 start.cmd，或使用以下命令')
     p=parser.add_subparsers(dest='action')
-    p.add_parser('demo',help='离线演示，使用真实排版循环，不需要 CAD')
+    p.add_parser('demo',help='演示孔标注审查和尺寸链排版，不需要 CAD')
     p.add_parser('doctor',help='检查运行环境，不启动 CAD').add_argument('--sample',action='store_true')
     p.add_parser('reproduce',help='创建虚拟零件，原生出图，双复开和独立审查').add_argument('--out',type=Path)
     q=p.add_parser('setup',help='保存本机配置。单项传 - 恢复自动选择')

@@ -24,6 +24,19 @@ class ReadabilityTests(unittest.TestCase):
         self.assertAlmostEqual(angle["diameter"], 76, 5)
         self.assertTrue(angle["uniform"])
 
+    def test_readme_review(self):
+        from hole_example import compare
+        result = compare()
+        self.assertCountEqual(result["draft_issues"], [
+            ["missing", "s3"], ["layer_mismatch", 1, "s1"], ["layer_mismatch", 1, "s2"]])
+        callout, = result["proposed_callouts"]
+        self.assertEqual(callout["count"], 3)
+        self.assertEqual(callout["bore"], dict(diameter=4.2, end="through"))
+        self.assertEqual(callout["thread"], dict(size="M5", end="partial", depth=8.5))
+        self.assertEqual(result["pitch_circle_mm"], 76)
+        self.assertFalse(result["remaining_issues"])
+        self.assertFalse(result["manufacturing_approved"])
+
     def test_missed_hole(self):
         c = self.example["callouts"][0]
         c["members"].pop()
