@@ -318,3 +318,20 @@ test('预检模式可全天下载逐件工单，不派单、不扣额度、票�
   assert.equal(env.db.active().length,0);
   assert.throws(()=>env.portal.submit(saved,body),status(409));
 });
+
+test('本机预检不消耗绘图工位，公开安装的工位编号不能当作会话链接',t=>{
+  const env=lab(t,{limit:1});
+  const {cfg,portal}=env;
+  for(const mode of ['prepare','local']){
+    cfg.workerMode=mode;
+    const state=portal.status(admin);
+    assert.equal(state.stations.length,8);
+    assert.ok(state.stations.every(slot=>!Object.hasOwn(slot,'id')));
+    assert.equal(state.quota.free,mode==='prepare'?5:1);
+    assert.equal(state.quota.fixtureFree,3);
+    assert.equal(portal.status(user).stations,undefined);
+    assert.equal(portal.jobView({owner:user.id,part:{},spec:{},thread:uid(1)},admin).thread,undefined);
+  }
+  delete cfg.workerMode;
+  assert.equal(portal.status(admin).stations[0].id,uid(1));
+});

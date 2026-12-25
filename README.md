@@ -19,7 +19,7 @@
 | [直接体验网页](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/index.html) | 下载 HTML，用新版浏览器打开 | 三种虚构件，可旋转、选面、改要求、下载示例工单 |
 | [生成第一张工程图](#native) | 完整项目、Windows x64、已授权的 SOLIDWORKS | 自动建练习件，得到原生 `.SLDPRT` 和 `.SLDDRW` |
 | [用自己的文件做预检](#web) | 再装 Python 3.12、Node.js 24 | 登录工作站，读模型、核对工艺、下载确认单 |
-| [网页派单出图](workstation/README.md#启用正式工位) | 配置自己的工艺模板、材料库、签署信息和已登录的 Codex | 分配工位，验收后从任务管理下载模型、工程图和预览 |
+| [网页派单出图](#workers) | 配置自己的工艺模板、材料库、签署信息和已登录的 Codex | 分配工位，验收后从任务管理下载模型、工程图和预览 |
 
 **离线试一遍**　打开 `docs/index.html`，选择「粗车」，展开外圆，把单边余量从 1.5 改成 2 mm。成品外径 Φ148，粗车直径随之从 Φ151 变成 Φ152。切换到「夹具」试着改选安装面。离线版从选面开始，使用[代码生成的样件](docs/demo.mjs)。
 
@@ -100,6 +100,17 @@ start.cmd draw "part.SLDPRT" --out "output"
 
 先只读分析，再按[首次确认流程](skills/solidworks-drawing/AGENTS.md#首次使用先确认本件方案)明确加工范围、检验装夹、基准和精度。规则保存在本机。同类件重新识别实际要素，遇到例外再核对。标有「工艺待审」的文件须经工程师复核。
 
+<a id="workers"></a>
+## 启用网页派单
+
+正式工位能以运行账号的权限执行生成的代码，并通过所配置的模型服务处理任务资料。请在获授权的专用 Windows 账号下使用。先按[模板清单](workstation/README.md#启用正式工位)配置 `workstation-data\forms.json`，接入本机模板、材料库、人员与日期预设。登录自己的 Codex，替换下面的路径并重启工作站。
+
+```bat
+.venv\Scripts\python.exe workstation\setup.py --codex "C:\Tools\codex.exe" --enable-codex-workers --accept-local-execution
+```
+
+恢复本机预检时，运行 `.venv\Scripts\python.exe workstation\setup.py --prepare` 后重启。默认服务只监听本机。
+
 ## 源码与复现
 
 | 从哪里开始 | 代码和规则 |
@@ -110,6 +121,8 @@ start.cmd draw "part.SLDPRT" --out "output"
 | 工位和交付 | [调度](workstation/lib/scheduler.mjs) · [CAD 会话](workstation/cad) · [交付校核](workstation/lib/native.mjs) · [安装与排错](workstation/README.md) |
 | 开发与验证 | [工作方法](AGENTS.md) · [制图图解](skills/solidworks-drawing/references/drawing-guide.docx) · [本机复现](docs/usage.md) · [Windows 测试](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml) |
 
-GitHub 的 Windows 测试覆盖公开依赖、规则、安装和登录。原生工程图需在有 SOLIDWORKS 的电脑上验证。欢迎用虚构件提交可复现的问题或改进。
+GitHub 的 Windows 测试覆盖启动、安装、登录、网页表单和离线工单下载。在已装好工作站和 SOLIDWORKS 的电脑上，运行 `.venv\Scripts\python.exe tools\check_native.py`，即可用临时样件核对出图、六个通孔、模型引用、预览和工作站读回。[复现步骤](docs/usage.md#复现网页和原生读回)
+
+欢迎用虚构件提交可复现的问题或改进。
 
 本项目使用内部保密资料训练。

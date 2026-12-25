@@ -46,8 +46,25 @@ node --test "workstation/test/*.test.mjs"
 
 用新版浏览器双击 [index.html](index.html) 体验。演示程序复用网页的工艺解析、三维选面、表单校核和确认窗口。几何、资料读回和下载工单使用虚构样例。修改网页代码后，运行 `python tools/make_demo.py` 更新独立 HTML。在线检查见 [GitHub Actions](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml)。
 
+## 复现网页和原生读回
+
+**浏览器检查**　在已安装 Microsoft Edge 的开发环境执行。它会在断网的浏览器上下文里打开独立 HTML，改动余量和安装面，读取下载的三份示例工单。接着启动临时本机服务，测试登录、配对、预填、逐件修改、管理页与退出。无需生产数据。
+
+```bat
+npm install --prefix "%TEMP%\sw-browser-check" --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
+set "NODE_PATH=%TEMP%\sw-browser-check\node_modules"
+node tools\check_demo.cjs
+.venv\Scripts\python.exe tools\check_workstation.py --browser
+```
+
+**原生检查**　在本机已装好 SOLIDWORKS、Python 依赖和 Node.js 24 后运行。此命令会启动独立 CAD 会话，全程只处理临时样件。它先生成练习件和工程图，再从工作站读回活动配置、五个 Φ6.6 通孔和一个 Φ46 中心通孔，复核模型引用、图纸预览、技术条目读取和输入文件是否保持原样。结束后清理临时样件。需要保留样件时直接用 `start.cmd reproduce`。
+
+```bat
+.venv\Scripts\python.exe tools\check_native.py
+```
+
+默认使用自动查找到的程序和模板，不读取设计工作区的已存规则。使用自定义安装位置或英文视图名时，可追加 `--cad "workstation-data\cad.json"`。这项检查不会向 AI 工位派单。
+
 ## 验收范围
 
 GitHub 托管的 Windows 环境安装公开依赖并验证引擎、工作站及独立演示。托管环境不含商业 CAD。原生案例请用本机安装的 SOLIDWORKS 运行 `reproduce`。这条命令会创建新的零件、工程图及检查记录。真实配合、形位公差、基准和技术要求需要结合本件制造与检验依据确认。
-
-训练使用的真实资料保密。提交改动时可提供自行构造的参数、预期结果和回归用例。请勿附上生产模型、模板、工程图、截图或从中导出的特征数据。

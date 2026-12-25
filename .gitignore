@@ -54,3 +54,4 @@ workstation/.local/
 !docs/web-face.png
 !docs/web-confirm.png
 !tools/check_demo.cjs
+!tools/check_web.cjs

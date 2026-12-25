@@ -156,8 +156,12 @@ export class Monitor{
   }
   admin(){
     const q=this.state.quota;
-    $('#view').innerHTML='<div class="title"><h1>工位管理</h1></div><section class="card section"><div class="rowhead"><h3>固定出图工位</h3><div class="limits">粗加并发上限 <select id="limit" class="basic">'+[1,2,3,4,5].map(i=>'<option '+(i===q.parallel?'selected':'')+'>'+i+'</option>').join('')+'</select></div></div><p>粗加 5 个工位，夹具 3 个工位。每个工位一次画一张，开画 60 分钟自动停止。预检、出图和验收统一调度 SOLIDWORKS，最多保留 2 个实例，同时读写 2 件。</p><div class="stations"></div></section><div class="adminbottom">'+this.view.quota()+'<div class="card section"><h3>任务与文件</h3><p>局域网内使用账号登录。按每个账号、每张图计数，预检不消耗出图次数。非提交时段也能查看图纸和填写评价。</p><p>每件资料单独保存，包含原始零件、粗加用成品图、工艺输入单、任务状态与验收通过的结果。</p><p>工位只执行本件出图和复核，不改程序与模板。</p></div></div>';
-    $('#limit').disabled=!this.state.ready;
+    $('#view').innerHTML='<div class="title"><h1>工位管理</h1></div><section class="card section"><div class="rowhead"><h3>固定出图工位</h3><div class="limits">粗加并发上限 <select id="limit" class="basic">'+[1,2,3,4,5].map(i=>'<option '+(i===q.parallel?'selected':'')+'>'+i+'</option>').join('')+'</select></div></div><p id="slotInfo">粗加 5 个工位，夹具 3 个工位。每个工位一次画一张，开画 60 分钟自动停止。预检、出图和验收统一调度 SOLIDWORKS，最多保留 2 个实例，同时读写 2 件。</p><div class="stations"></div></section><div class="adminbottom">'+this.view.quota()+'<div class="card section"><h3>任务与文件</h3><p>使用本机分配的账号登录。按每个账号、每张图计数，预检不消耗出图次数。非提交时段也能查看图纸和填写评价。</p><p>每件资料单独保存，包含原始零件、粗加用成品图、工艺输入单、任务状态与验收通过的结果。</p><p>工位只执行本件出图和复核，不改程序与模板。</p></div></div>';
+    if(q.prepareOnly){
+      $('.limits').style.display='none';
+      $('#slotInfo').textContent='本机预检仅下载确认工单。开启正式工位后，才会使用下面的工位出图。';
+    }
+    $('#limit').disabled=!this.state.ready||q.prepareOnly;
     $('#limit').onchange=async e=>{
       const el=e.target;el.disabled=true;
       try{await api('admin/limit',{limit:+el.value});await this.view.refresh();toast('并发上限已保存');}
@@ -168,7 +172,7 @@ export class Monitor{
   stations(){
     if(!$('.stations'))return;
     const states={external:'会话占用',starting:'准备中',drawing:'正在出图',checking:'复核中',publishing:'存放中',idle:'空闲',disabled:'未启用',closing:'释放中',stopping:'正在停止'};
-    $('.stations').innerHTML=(this.state.stations||[1,2,3,4,5].map(no=>({no}))).map(w=>'<div><b>'+(w.group==='fixture'?'夹具 0'+(w.no-5):'粗加 0'+w.no)+' 号工位</b><p class="stationstate '+(w.state==='idle'?'free':'')+'">'+esc(states[w.state]||'等待接入')+'</p><small>'+esc([w.drawing||w.user,w.progress].filter(Boolean).join(' · '))+'</small>'+(w.deadline?left(w.deadline):'')+(w.id?'<a href="codex://threads/'+encodeURIComponent(w.id)+'">查看分支 '+icon('right',14)+'</a>':'')+'</div>').join('');
+    $('.stations').innerHTML=(this.state.stations||[1,2,3,4,5].map(no=>({no}))).map(w=>'<div><b>'+(w.group==='fixture'?'夹具 0'+(w.no-5):'粗加 0'+w.no)+' 号工位</b><p class="stationstate '+(w.state==='idle'?'free':'')+'">'+esc(this.state.quota.prepareOnly?'仅预检':states[w.state]||'等待接入')+'</p><small>'+esc([w.drawing||w.user,w.progress].filter(Boolean).join(' · '))+'</small>'+(w.deadline?left(w.deadline):'')+(w.id?'<a href="codex://threads/'+encodeURIComponent(w.id)+'">查看分支 '+icon('right',14)+'</a>':'')+'</div>').join('');
     this.clock();
   }
 }

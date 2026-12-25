@@ -15,24 +15,32 @@ from urllib.request import build_opener, HTTPCookieProcessor, Request, ProxyHand
 repo=Path(__file__).resolve().parents[1]
 
 
-def smoke():
+def workspace(base):
+    site=base/'workstation'
+    def ignore(directory, names):
+        return {n for n in names if n in {'__pycache__','frozen','jobs','node_modules','runtime','references','.git'}
+                or not (Path(directory)/n).is_dir() and not n.endswith(('.py','.ps1','.md','.mjs','.svg','.css','.html','.cmd','.example.json'))}
+    shutil.copytree(repo/'workstation',site,ignore=ignore)
+    # Only public sources. No settings, user accounts or company files.
+    home=base/'data'
+    for skill in ['solidworks-drawing','solidworks-process-drawing','solidworks-fixture-drawing']:
+        for f in (repo/'skills'/skill).rglob('*'):
+            if (not f.is_file() or f.is_symlink() or f.suffix not in {'.py','.md','.ps1','.cmd','.cs','.psm1'} and
+                f.name!='packages.json' and not f.name.endswith('.example.json')):continue
+            dest=base/f.relative_to(repo)
+            dest.parent.mkdir(exist_ok=True,parents=True)
+            shutil.copyfile(f,dest)
+    env=dict(os.environ,DRAWING_PORTAL_HOME=str(home),PYTHONUTF8='1',PYTHONDONTWRITEBYTECODE='1',
+             PYTHONNOUSERSITE='1',SW_DRAWING_HOME=str(base/'design'),SW_FIXTURE_HOME=str(base/'fixture'),
+             SW_PROCESS_HOME=str(base/'process'))
+    env.pop('PYTHONPATH',None)
+    return site,home,env
+
+
+def smoke(browser=False):
     with tempfile.TemporaryDirectory(prefix='sw-portal-') as path:
         base=Path(path).resolve()
-        site=base/'workstation'
-        def ignore(directory, names):
-            return {n for n in names if n in {'__pycache__','frozen','jobs','node_modules','runtime','references','.git'}
-                    or not (Path(directory)/n).is_dir() and not n.endswith(('.py','.ps1','.md','.mjs','.svg','.css','.html','.cmd','.example.json'))}
-        shutil.copytree(repo/'workstation',site,ignore=ignore)
-        # Only public sources. No settings, user accounts or company files.
-        home=base/'data'
-        for skill in ['solidworks-drawing','solidworks-process-drawing','solidworks-fixture-drawing']:
-            for f in (repo/'skills'/skill).rglob('*'):
-                if (not f.is_file() or f.is_symlink() or f.suffix not in {'.py','.md','.ps1','.cmd','.cs','.psm1'} and
-                    f.name!='packages.json' and not f.name.endswith('.example.json')):continue
-                dest=base/f.relative_to(repo)
-                dest.parent.mkdir(exist_ok=True,parents=True)
-                shutil.copyfile(f,dest)
-        env=dict(os.environ,DRAWING_PORTAL_HOME=str(home),PYTHONUTF8='1',PYTHONDONTWRITEBYTECODE='1')
+        site,home,env=workspace(base)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0))
             port=sock.getsockname()[1]
@@ -89,6 +97,9 @@ import operations,drawingsw,turnjob,target,trial_native,inspect_stage
             assert fetch('/api/fixture-technical',dict(text=sample))['text']==sample
             assert fetch('/api/me')['fixtureTechnical']==sample
             assert fetch('/api/logout',{})['ok']
+            if browser:
+                subprocess.run(['node',str(repo/'tools/check_web.cjs')],env=env,check=True,timeout=90,
+                    input=json.dumps(dict(origin=origin,name=name,password=password)).encode('utf8'))
             print('Clean install, repeat setup, native module imports, local login, 5+3 slots and fixture preferences OK')
         finally:
             if server.poll() is None:
@@ -97,4 +108,4 @@ import operations,drawingsw,turnjob,target,trial_native,inspect_stage
 
 
 if __name__=='__main__':
-    smoke()
+    smoke('--browser' in sys.argv)

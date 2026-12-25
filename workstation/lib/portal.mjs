@@ -77,7 +77,7 @@ export class Portal{
       submitter:job.submitter,summary:job.summary,fields:job.fields||[],path:job.output?.path||job.archive||'',
       files:job.output?.files?.map(({name,role,size})=>({name,role,size}))||[],
       canCancel:['starting','drawing','checking'].includes(job.state),canEdit:mine&&!running.includes(job.state),
-      thread:admin?job.thread:undefined
+      thread:admin&&!['prepare','local'].includes(this.cfg.workerMode)?job.thread:undefined
     };
     if(full)Object.assign(response,{basis:job.basis,metrics:job.metrics,history:this.db.history(job.id),order:order(job),intake:job.intake,item:job.item});
     return response;
@@ -90,12 +90,16 @@ export class Portal{
   status(user) {
     const jobs=user.role==='admin'?this.db.listAll():this.db.list(user.id);
     const q=this.quota(user),stations=this.scheduler.slots();
-    q.free=Math.min(q.free,this.scheduler.free(false,stations).length);
-    q.fixtureFree=this.cfg.fixturePool?Math.min(q.fixtureFree,this.scheduler.free(true,stations).length):0;
     q.fixtureCount=this.cfg.fixturePool?.workers?.length||0;
+    // Local preflight never occupies a drawing worker. Limit by intake size only.
+    q.free=q.prepareOnly?5:Math.min(q.free,this.scheduler.free(false,stations).length);
+    q.fixtureFree=q.prepareOnly?q.fixtureCount:this.cfg.fixturePool?Math.min(q.fixtureFree,this.scheduler.free(true,stations).length):0;
+    // Public slots reserve capacity, not previously saved conversations.
+    const showLinks=!['prepare','local'].includes(this.cfg.workerMode);
+    const visible=showLinks?stations:stations.map(({id,...slot})=>slot);
     return {ready:this.ready,quota:q,jobs:jobs.map(j=>this.jobView(j,user)),drafts:this.db.listDrafts(user.id).map(brief),
       inbox:user.role==='admin'?this.db.feedbackCounts(user):undefined,
-      stations:user.role==='admin'?stations:undefined};
+      stations:user.role==='admin'?visible:undefined};
   }
   create(user,body){
     check(body&&typeof body==='object'&&!Array.isArray(body),'请选择出图原件');

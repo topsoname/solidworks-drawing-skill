@@ -123,6 +123,8 @@ To restore local review mode, run `.venv\Scripts\python.exe workstation\setup.py
 | Dispatch and delivery | [Scheduler](workstation/lib/scheduler.mjs) · [CAD sessions](workstation/cad) · [Delivery checks](workstation/lib/native.mjs) · [Setup and troubleshooting](workstation/README.md) |
 | Development | [Working method](AGENTS.md) · [Illustrated guide](skills/solidworks-drawing/references/drawing-guide.docx) · [Local commands](docs/usage.md) · [Windows tests](https://github.com/topsoname/solidworks-drawing-skill/actions/workflows/clean-install.yml) |
 
-GitHub-hosted Windows tests cover public dependencies, rule checks, installation and sign-in. Native drawing generation requires a machine with SOLIDWORKS. Contributions with reproducible synthetic examples are welcome.
+GitHub-hosted Windows tests cover public dependencies, rule checks, installation, browser interactions and sample downloads. After installing the workstation and SOLIDWORKS, run `.venv\Scripts\python.exe tools\check_native.py`. This local check creates a temporary drawing and verifies six through holes, model references, the preview and the workstation readers. It does not dispatch a job.
+
+Contributions with reproducible synthetic examples are welcome.
 
 Training used confidential internal materials.

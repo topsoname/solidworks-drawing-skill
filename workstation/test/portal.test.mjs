@@ -241,3 +241,30 @@ test('资料提交前保持草稿，拆批后源文件、预览和修改值对�
   assert.equal(db.quota(owner,at).used,2);
   assert.equal(db.job(first.id).part.id,d.parts[0].id);
 });
+
+test('公开版新建独立工位会话，只读取本地登录状态和本件目录',async()=>{
+  for (const group of ['rough','fixture']){
+    const settings={workerMode:'local',group};
+    const calls=[];
+    const rpc=async(method,params)=>{
+      calls.push(method);
+      if(method==='account/read')return {account:{type:'local'}};
+      assert.equal(method,'thread/start');
+      assert.equal(params.cwd,resolve('.'));
+      assert.equal(params.ephemeral,true);
+      assert.equal(params.developerInstructions.includes('夹具图工作分支'),group==='fixture');
+      assert.ok(!params.threadId&&!params.projectId);
+      return {thread:{id:group+'-example'},cwd:params.cwd,approvalPolicy:params.approvalPolicy,
+              sandbox:{type:'dangerFullAccess'}};
+    };
+    const probe=new Agent(settings,'.');
+    probe.init=async()=>{};
+    probe.rpc=rpc;
+    assert.equal(await probe.check(),true);
+    const job=new Agent(settings,'.');
+    job.init=async()=>{};
+    job.rpc=rpc;
+    assert.equal(await job.resume('slot-1','example'),group+'-example');
+    assert.deepEqual(calls,['account/read','thread/start']);
+  }
+});

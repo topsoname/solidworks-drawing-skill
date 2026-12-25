@@ -82,4 +82,7 @@ jobs:
           New-Item -Path $env:DRAWING_TEST_ROOT -ItemType Directory -Force | Out-Null
           node --test 'test/*.test.mjs'
       - name: Install and log in without CAD, company templates or an existing account
-        run: python tools/check_workstation.py
+        shell: pwsh
+        run: |
+          $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'demo-browser/node_modules'
+          python tools/check_workstation.py --browser
