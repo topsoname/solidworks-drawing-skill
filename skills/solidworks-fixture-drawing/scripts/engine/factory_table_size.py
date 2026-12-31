@@ -7,22 +7,45 @@ def _require(test, why):
         raise ValueError(why)
 
 
-def counterbore_text(raw, *, rear=True):
-    """Protect every Hole Wizard variable and symbol, including the depth termination."""
+# The default 2021 blind counterbore uses hw-diam/hw-depth. Some
+# installations spell out the hole fields. Do not borrow another layer's depth.
+_BLIND = {
+    '<hw-diam>': '<hw-depth>',
+    '<hw-holedia>': '<hw-holedepth>',
+}
+_THROUGH = {'<hw-thruholedia>', '<hw-holedia>', '<hw-diam>'}
+
+
+def counterbore_text(raw, *, rear=True, kind=None):
+    """Validate both paragraphs before changing only the counterbore prefix."""
     _require(isinstance(rear, bool), '需由实体核实沉孔所在面')
-    _require(isinstance(raw, str) and raw.count('<HOLE-SPOT>') == 1, '未识别到唯一沉孔段')
-    lower = raw.lower()
-    parts = raw.split('<HOLE-SPOT>')
-    _require('<hw-cbdia>' in parts[1].lower() and '<hw-cbdepth>' in parts[1].lower()
-             and '<HOLE-DEPTH>' in parts[1], '沉孔直径或深度未关联模型')
-    _require(re.search(r'<hw-(?:thruholedia|holedia|tapdrldia|thrutapdrldia)>', parts[0], re.I)
-             and ('<hw-thru>' in lower or '<HOLE-DEPTH>' in parts[0]), '底孔标注未关联模型')
-    _require(re.search(r'(?:\r\n|\r|\n)[ \t]*(?:背面|反面)?[ \t]*$',parts[0]),
-             '核实沉孔行起始位置')
-    _require(raw.count('背面') + raw.count('反面') <= 1, '重复方向标识')
-    base = re.sub(r'(?:背面|反面)[ \t]*$', '',parts[0])
-    _require('背面' not in base+parts[1] and '反面' not in base+parts[1], '方向标记不在沉孔前')
-    return base+('背面' if rear else '')+'<HOLE-SPOT>'+parts[1]
+    _require(isinstance(raw, str), '缺少大小格原文')
+    lines = re.split(r'(\r\n|\r|\n)', raw)
+    _require(len(lines)==3, '底孔和沉孔须各有一行原生标注')
+    pilot, newline, spot = lines
+    first = re.fullmatch(
+        r'[ \t]*<MOD-DIAM>[ \t]*(<hw-[a-z]+>)[ \t]*(?:(<HOLE-DEPTH>)[ \t]*)?(<hw-[a-z]+>)[ \t]*',
+        pilot, re.I)
+    _require(first, '底孔直径、终止或深度必须使用对应的原生变量')
+    diameter, marker, end = first.groups()
+    diameter, end = diameter.lower(), end.lower()
+    if marker:
+        _require(_BLIND.get(diameter)==end, '底孔直径和盲孔深度变量不匹配')
+        actual = 'blind_cb'
+    else:
+        _require(diameter in _THROUGH and end=='<hw-thru>', '底孔缺少贯通变量')
+        actual = 'cb'
+    _require(kind is None or kind==actual, '底孔终止变量与当前实体不符')
+    # A rear view in 2021 can regenerate a single far-side label on rebuild.
+    if '远端' in spot:
+        _require(rear and spot.count('远端')==1 and spot.rstrip().endswith('远端'),
+                 '远端标记重复、位置错误或与进刀面冲突')
+    second = re.fullmatch(
+        r'([ \t]*)(?:(?:背面|反面)[ \t]*)?'
+        r'(<HOLE-SPOT>[ \t]*<MOD-DIAM>[ \t]*<hw-cbdia>[ \t]*<HOLE-DEPTH>[ \t]*<hw-cbdepth>(?:[ \t]+远端)?[ \t]*)',
+        spot, re.I)
+    _require(second, '沉孔行的方向、直径或深度变量不符')
+    return pilot+newline+second[1]+('背面' if rear else '')+second[2]
 
 
 def size_groups(rows, anchors, rear_by_tag):
@@ -61,8 +84,10 @@ def table_sides(pack, by_tag, view):
     by_rim={}
     for g in pack['groups']:
         if g.get('table') and g['view']==view:
-            if g.get('cb'):
-                _require(isinstance(g.get('reverse'),bool) and g.get('cb_depth',0)>0,'未完成沉孔分层')
+            if g.get('cb') or g.get('kind') in ('cb','blind_cb'):
+                _require(g.get('kind') in ('cb','blind_cb') and (g.get('cb') or 0)>0
+                         and isinstance(g.get('reverse'),bool) and (g.get('cb_depth') or 0)>0,
+                         '未完成沉孔分层')
             for rim in g['rims']:
                 _require(rim not in by_rim,'同一孔口属于多个孔组')
                 by_rim[rim]=bool(g.get('cb') and g['reverse'])

@@ -57,7 +57,8 @@ def execute(argv=None):
     elif a.cmd=='check':
         _vision()
         import fixture_regression
-        out={'passed':fixture_regression.suite()}
+        out={'passed':fixture_regression.suite(),
+             'scope':'夹具合成用例，含孔表变量、显示值和方向检查。未打开 CAD 或验收实际工程图。'}
     elif a.cmd=='plan':
         from factory_job import preflight
         out=preflight(json.loads(a.file.read_text('utf-8-sig')))
