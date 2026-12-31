@@ -108,6 +108,15 @@ start.cmd reproduce
 
 原生程序基于 **SOLIDWORKS 2021 x64** 开发。设计练习使用横向 A0 第一角投影，可以使用软件随附的对应模板。其他版本可按环境调整。[安装路径、模板和英文视图名设置](docs/usage.md)
 
+还可以试两种[原生孔系练习](skills/solidworks-drawing/references/native-practice.md)。下面两条命令会各建一套零件和工程图。
+
+```bat
+start.cmd reproduce --case flange
+start.cmd reproduce --case interrupted
+```
+
+法兰练习除 8 个孔和分布圆外，还核对外径、中心孔和厚度。缺位孔练习有 6 个理论位置、5 个实孔，可检查缺位处是否被误标为均布。审图报告的 `scope.checked` 列出本次检查的范围，`sizes` 为空表示未执行该类外形尺寸检查。专项检查通过后，配合、公差和技术条件仍需按产品要求审定。
+
 <a id="audit"></a>
 ### 已有工程图，只读审查
 
@@ -223,6 +232,8 @@ process.cmd rough "Part.SLDPRT" --finished "Part.SLDDRW"
 .venv\Scripts\python.exe workstation\setup.py --check-forms
 .venv\Scripts\python.exe workstation\setup.py --codex "C:\Tools\codex.exe" --enable-codex-workers --accept-local-execution
 ```
+
+先运行第一条命令，按提示补齐缺失资源，再执行第二条。图框文件命名、属性页和人员预设见[工作站说明](workstation/README.md#启用正式工位)。公开包不带生产档案，实际来料可随单填写，也可[配置本地历史工艺卡](workstation/README.md#可选的历史工艺卡)。
 
 恢复本机预检时，运行 `.venv\Scripts\python.exe workstation\setup.py --prepare` 后重启。默认服务只监听本机。
 

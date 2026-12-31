@@ -114,6 +114,15 @@ The sample is named `Practice-…_工艺待审.SLDDRW`. The suffix means “pend
 
 The native workflow was developed with **SOLIDWORKS 2021 x64**. The exercise uses a landscape A0 first-angle template. Other releases may require configuration or code changes. [Template and path settings](docs/usage.md)
 
+Try two more [native exercises](skills/solidworks-drawing/references/native-practice.md). Each command creates a separate part and drawing.
+
+```bat
+start.cmd reproduce --case flange
+start.cmd reproduce --case interrupted
+```
+
+The flange exercise checks the outside diameter, center bore and thickness as well as eight holes and their pitch circle. The interrupted pattern has five holes at six possible positions. Check that the missing position does not produce an equally spaced callout. In the audit report, `scope.checked` lists the checks performed. An empty `sizes` list means the outline check did not run. Review fits, tolerances and technical requirements separately.
+
 <a id="audit"></a>
 ### Review an existing drawing without editing
 
@@ -231,6 +240,8 @@ After installing the workstation, configure `workstation-data\forms.json` using 
 .venv\Scripts\python.exe workstation\setup.py --check-forms
 .venv\Scripts\python.exe workstation\setup.py --codex "C:\Tools\codex.exe" --enable-codex-workers --accept-local-execution
 ```
+
+Run the first command and resolve missing resources before enabling workers. The public package ships without production records. Specify the actual stock on each job or [add approved local process cards](workstation/README.md#可选的历史工艺卡).
 
 To restore local review mode, run `.venv\Scripts\python.exe workstation\setup.py --prepare` and restart. The default server listens on the loopback address.
 
