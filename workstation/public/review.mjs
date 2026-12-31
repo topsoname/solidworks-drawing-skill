@@ -3,8 +3,9 @@ import {renderFixture,fixtureFocus,chooseFixture,fixtureSummary} from './fixture
 import {api,esc,$,$$,toast} from './app.mjs';
 import {icon} from './art.mjs';
 import {types,methods,isFixture,isPlate,blankInfoError,validMaterial} from './spec.mjs';
-import {applySteps,stepPlan,suggest,choices,amount,planErrors,outlineSize,humanTarget,families,usesStock,plateOrigin,sideModes,turningCuts} from './plan.mjs';
+import {applySteps,stepPlan,suggest,choices,amount,planErrors,outlineSize,humanTarget,families,usesStock,plateOrigin,sideModes,turningCuts,plateCuts,roughnessLabel} from './plan.mjs';
 import {detectProcess,parseBrief} from './instructions.mjs';
+import {intentVersion} from './process-intent.mjs';
 import {MeshView} from './mesh.mjs';
 import {unsupportedRetainedFace} from './blank-info.mjs';
 
@@ -79,7 +80,8 @@ function reviewItem(p,o,item,i){
   const base=plate?plateOrigin[o.origin]:p.rows.find(r=>r.kind==='end'&&String(r.id)===o.datum);
   const preset=plate?base:[base.title,base.label,'面 '+(base.id+1)].filter(Boolean).join(' · ');
   const process=plate?['板厚 '+s.stock+' mm','含调整量的成品厚度 '+Number((+s.thickness + +s.adjustment).toFixed(4))+' mm']:
-    [s.level?'调质 '+s.level:'本序无调质','Ra '+s.ra,radii[o.radius],sideModes[o.outline]];
+    [s.level?'调质 '+s.level:'本序无调质',radii[o.radius],sideModes[o.outline]];
+  process.push(roughnessLabel(s),item.plate?.summary);
   const groups=new Map();
   for(const r of p.rows){
     const q=o.picks[r.id],label=methods[q.mode]+(usesStock(q.mode)?'（单边 '+q.allow+' mm）':'');
@@ -148,7 +150,7 @@ export class Review{
     if(!this.unsaved)return;
     this.unsaved=false;
     const d=this.intake;
-    this.saving=api(this.base+'/save',{revision:d.revision,plans:this.plans,selected:this.checked})
+    this.saving=api(this.base+'/save',{revision:d.revision,plans:this.plans,selected:this.checked,intentVersion})
       .then(result=>{d.revision=result.revision;})
       .catch(e=>{this.unsaved=true;throw e;})
       .finally(()=>{this.saving=null;});
@@ -265,7 +267,8 @@ export class Review{
     const preset=[base||'选择基准',plate?(s.stock?'板厚 '+s.stock+' mm':'板厚待定'):({R3:'深台阶 R3',keep:'保留大圆角',sharp:'不另加圆角'}[o.radius])];
     const editStock=changeSize||plate&&p.block.length||!s.material;
     const info='<div class="reviewintro"><div class="rowhead"><h3>核对加工面</h3><small>'+types[s.type]+' · '+esc(s.level||p.finishNotes||'单位 mm')+'</small></div>'+
-      '<p class="outline" id="outline">'+esc(outlineSize(p,s,o))+'</p>'+blank+
+      '<p class="outline" id="outline">'+esc(outlineSize(p,s,o))+'</p>'+
+      '<p id="cutScope">'+esc([roughnessLabel(s),plateCuts(p,o)?.summary].filter(Boolean).join(' · '))+'</p>'+blank+
       (flags.length?'<div class="alerts">'+flags.map(x=>'<div class="'+(p.block.includes(x)?'warn':'')+'">'+icon('info',15)+esc(x)+'</div>').join('')+'</div>':'')+
       requirements+(p.brokenOuter?'<label class="selector"><span>本序外形</span><select class="basic" data-option="outline">'+opt('','选择处理方式','')+list(sideModes,o.outline)+'</select></label>':'')+
       '<details class="preset" '+(this.expanded.has('preset')||editStock||e.datum||e.origin||!base?'open':'')+'><summary><span>'+esc(preset.join(' · '))+'</span><b>修改</b></summary>'+
@@ -405,6 +408,7 @@ export class Review{
     this.show=false;this.remember(350);
     this.mesh?.paint();
     $('#outline').textContent=outlineSize(this.part,this.spec,this.plan);
+    $('#cutScope').textContent=[roughnessLabel(this.spec),plateCuts(this.part,this.plan)?.summary].filter(Boolean).join(' · ');
     this.bar();
   }
   bar(){

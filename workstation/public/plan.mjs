@@ -1,6 +1,7 @@
 import {stockIssue} from './blank-info.mjs';
 import {fixturePlan,fixtureErrors} from './fixture.mjs';
 import {smallStepLimit} from './instructions.mjs';
+import {surfaceNames} from './process-intent.mjs';
 import {isPlate,round,numeric,own,axes,methods} from './spec.mjs';
 export const families = {
   outer:'外圆',inner:'内孔',end:'端面与台阶',side:'外侧平面',taper:'锥面',fillet:'圆角',bevel:'倒角与斜面',
@@ -213,6 +214,57 @@ export function turningCuts(part,plan){
   const lands=orderedLands(part,plan,cuts);
   return {version:1,datumFace:datum?datum.id+1:null,origin,cuts,outer,inner,grooves,...(lands?{lands}:{})};
 }
+
+export function roughnessLabel(spec){
+  const label=(k,v)=>'Ra'+(spec.raLimits?.[k]?'≤':' ')+v;
+  const items=Object.entries(spec.raBySurface||{}).map(([k,v])=>surfaceNames[k]+label(k,v));
+  if(spec.ra)items.push((items.length?'其余加工面':'')+label('all',spec.ra));
+  return items.join('、');
+}
+
+// One-based face numbers everywhere outside the editor. Keep the initial
+// proposal separate: a submitter may have deliberately changed one cut.
+export function plateCuts(part,plan){
+  if(!isPlate(part.spec))return;
+  const holes=[],cutFaces=[],deferFaces=[];
+  for(const r of part.rows){
+    const mode=plan.picks[r.id]?.mode,face=r.id+1;
+    if(mode==='laser')cutFaces.push(face);
+    if(mode==='later')deferFaces.push(face);
+    if(r.kind==='hole')holes.push({face,diameter:r.diameter,center:r.center,mode});
+  }
+  const cut=holes.filter(h=>h.mode==='laser').length;
+  const summary=holes.length?'普通通孔 '+holes.length+' 个，本序切割 '+cut+' 个，留后序 '+(holes.length-cut)+' 个':'无普通通孔';
+  return {version:1,axis:part.axis,thickness:+part.spec.stock,cutFaces,deferFaces,holes,summary};
+}
+export function processOrder(part,plan){
+  const spec=part.spec,confirmed={...spec},plate=plateCuts(part,plan);
+  const amounts={outer:new Set(),inner:new Set(),end:new Set()};
+  const faces=part.rows.map(r=>{
+    const q=plan.picks[r.id],group=r.kind==='taper'?r.inside?'inner':'outer':r.kind;
+    if(!plate&&Object.hasOwn(amounts,group)&&q.mode!=='later')
+      amounts[group].add(usesStock(q.mode)?String(+q.allow):q.mode);
+    return {face:r.id+1,kind:r.kind,name:r.title,location:r.label,action:methods[q.mode],
+      allowance:q.allow===''?null:+q.allow,target:humanTarget(r,q,part),mode:q.mode};
+  });
+  if(plate){
+    const modes=new Set(plate.holes.map(h=>h.mode));
+    confirmed.holes=modes.size===1?modes.has('laser')?'through':'later':'select';
+  }else{
+    // Never hand a default allowance to the worker for an exact, omitted
+    // or mixed family. In those cases only the face entries can describe it.
+    for(const [kind,vals] of Object.entries(amounts)){
+      // Legacy structured records can be partial extracts. Preserve their
+      // original family settings when they contain no rows for that family.
+      if(!part.intentVersion&&!part.request?.text&&!part.rows.some(r=>r.kind===kind||r.kind==='taper'&&
+          (r.inside?'inner':'outer')===kind))continue;
+      const [v]=vals;
+      if(vals.size===1&&Number.isFinite(+v))confirmed[kind]=v;
+      else delete confirmed[kind];
+    }
+  }
+  return {confirmed,faces,...(plate?{plate}:{}),...(part.turnScope?{turning:turningCuts(part,plan)}:{})};
+}
 export function newPlan(part,spec) {
   if(spec.type==='fixture')return fixturePlan(part);
   const picks={};
@@ -336,18 +388,23 @@ export function suggest(part) {
       const override=part.faceRules?.[row.id]??req.bySurface?.[kind];
       if(['outer','inner','end'].includes(kind)){
         if(override==='exact'){mode='exact';allow='';}
-        else if(override==='skip'){mode=row.kind==='end'&&row.boundary?'cast':'later';allow='';}
+        else if(override==='cast'||override==='skip'){
+          mode=override==='cast'||row.kind==='end'&&row.boundary?'cast':'later';allow='';
+        }
         else if(override||req.surfaces.includes(kind)){
           mode=row.kind==='taper'?'straight':'rough';
           allow=String(override||s[kind]);
         }
       }
-      if(row.kind==='inner'&&mode==='rough'&&row.diameter<=2*Number(allow)) {mode='later';allow='';}
+      if(row.kind==='inner'&&mode==='rough'&&row.diameter<=2*Number(allow)&&part.faceRules?.[row.id]==null){
+        mode='later';allow='';
+      }
       if(part.blankFacts?.finishedIds?.includes(row.id)&&part.faceRules?.[row.id]==null){
         mode='cast';allow='';
       }
     }else{
-      mode=row.kind==='skin'?'stock':row.kind==='detail'||row.kind==='hole'&&part.holes==='later'?'later':'laser';
+      mode=row.kind==='skin'?'stock':row.kind==='detail'?'later':
+        part.faceRules?.[row.id]??part.plateRules?.[row.kind]??(row.kind==='hole'?part.holes||'laser':'laser');
       allow='';
     }
     p.picks[row.id]={mode,allow};

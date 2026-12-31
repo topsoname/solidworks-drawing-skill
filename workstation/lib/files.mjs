@@ -9,8 +9,8 @@ import {createHash} from 'node:crypto';
 import {Transform} from 'node:stream';
 import {Problem,check} from './access.mjs';
 import {uid,localTime,phrases} from './store.mjs';
-import {blanks,types,methods,heat,isPlate,isFixture,stem,work,requestSummary} from '../public/spec.mjs';
-import {stepPlan,deferredIds,turningCuts,humanTarget,sideModes,plateOrigin} from '../public/plan.mjs';
+import {blanks,types,heat,isPlate,isFixture,stem,work,requestSummary} from '../public/spec.mjs';
+import {stepPlan,deferredIds,processOrder,roughnessLabel,sideModes,plateOrigin} from '../public/plan.mjs';
 
 export const inputDir=(home,id)=>join(home,'intakes',id);
 export const sourceDir=(home,input,i)=>join(inputDir(home,input.sourceId||input.id),'source',String(input.itemMap?.[i]??i));
@@ -126,17 +126,15 @@ export function order(job){
     ...(job.originalBlankMode&&job.originalBlankMode!==p.request?.blankMode?{originalBlankMode:job.originalBlankMode}:{}),
     ...(job.originalBlankInfo&&job.originalBlankInfo!==p.request?.blankInfo?
       {originalBlankInfo:job.originalBlankInfo}:{}),
-    modelDimensions:p.extent,axis:p.axis,center:p.center,units:'mm',initial:p.request,confirmed:s,notes:p.hints,
+    modelDimensions:p.extent,axis:p.axis,center:p.center,units:'mm',initial:p.request,notes:p.hints,
     sourcePair:p.sourcePair,sources:p.sources,requirements:p.brief||'',originalText:job.originalText||p.brief||'',
     finalReview:job.finalReview,
-    ...(p.turnScope?{turning:turningCuts(p,plan)}:{}),
+    ...processOrder(p,plan),
     ...(!isPlate(s)&&p.shoulders?.length?{smallSteps:stepPlan(p,plan).map(t=>({
       kind:t.kind,height:t.height,retainFace:t.keep+1,deferFaces:deferredIds(t).map(id=>id+1),deferredFace:t.drop+1,
       transitionFace:t.join+1,target:t.to,description:t.label,...t.stock
     }))}:{}),
-    datum:datum?datum.title:plateOrigin[plan.origin],outline:sideModes[plan.outline]||'',corner:plan.radius,
-    faces:p.rows.map(r=>{const pick=plan.picks[r.id];return {face:r.id+1,kind:r.kind,name:r.title,location:r.label,
-      action:methods[pick.mode],allowance:pick.allow===''?null:+pick.allow,target:humanTarget(r,pick,p),mode:pick.mode};})};
+    datum:datum?datum.title:plateOrigin[plan.origin],outline:sideModes[plan.outline]||'',corner:plan.radius};
 }
 export function inputText(job){
   const o=order(job),s=job.spec;
@@ -168,10 +166,12 @@ export function inputText(job){
     ...(o.originalBlankInfo?['预检前毛坯情况（仅存档，'+(o.blankInfo?'已更新':'已清空')+'）  '+o.originalBlankInfo]:[]),
     '模型外形  '+o.modelDimensions.join(' × ')+'    基准  '+o.datum,
     ...(o.sources||[]).map(f=>'配套原件  '+f.name),
-    o.originalText&&o.originalText!==o.requirements?'最初填写  '+o.originalText:'',
+    o.originalText&&o.originalText!==o.requirements?'最初填写（仅存档）  '+o.originalText:'',
     o.requirements?'本件工艺要求\r\n'+o.requirements:'',
     isPlate(s)?'基础厚度 '+s.thickness+'    调整量 '+s.adjustment+'    本次板厚 '+s.stock:
-      '初选加工面  '+requestSummary(o.initial)+'    Ra '+s.ra,
+      '初选加工面（以最终逐面确认值为准）  '+requestSummary(o.initial),
+    ...(roughnessLabel(o.confirmed)?['本序粗糙度  '+roughnessLabel(o.confirmed)]:[]),
+    ...(o.plate?['下料范围  '+o.plate.summary]:[]),
     o.finalReview?'提交前完整性确认  '+o.submitter+'    '+format(o.finalReview.at):'',
     o.outline?'外形  '+o.outline:'',o.corner?'根部处理  '+({R3:'深台阶 R3，已有大圆角保留',keep:'保留原有大圆角',sharp:'本序不另加圆角'}[o.corner]):'',
     ...(o.turning?.grooves||[]).map(g=>'环槽  '+g.label+'。对应面 '+g.faces.join('、')),

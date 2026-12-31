@@ -169,6 +169,7 @@ export function requestErrors(r) {
 export function requestSummary(r){
   if(isFixture(r))return r.text;
   if(isPlate(r))return '下料板厚 '+(r.stock||'—')+' mm';
-  if(r.bySurface)return r.surfaces.map(k=>work[k]+(r.bySurface[k]==='exact'?'到位':(r.bySurface[k]||'—')+' mm')).join('、');
+  if(r.bySurface)return Object.entries(r.bySurface).map(([k,v])=>work[k]+
+    (v==='exact'?'到位':v==='skip'?'不加工':v==='cast'?'保留毛坯':v+' mm')).join('、')||'按指定直径加工';
   return [r.surfaces.map(k=>work[k]).join('、'),r.allowance==='auto'?'按说明取单边余量':'单边 '+(r.allowance||'—')+' mm'].filter(Boolean).join(' · ');
 }

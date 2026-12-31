@@ -106,8 +106,13 @@ def inspect(api, job):
         info = dict(name=name,format=Path(sheet.GetTemplateName or '').name,
                     properties=list(api.call(sheet.GetProperties2) or ()))
         if job['op']=='verify':
+            if not fixture:
+                from rough_ink import frame_finish
+                info['sheetFinish'] = frame_finish(doc,api.call)
             api.call(doc.EditTemplate)
             try:
+                if not fixture:
+                    info['formatFinish'] = frame_finish(doc,api.call)
                 notes = list(doc.GetFirstView.GetNotes or ())
                 info['links'] = [[str(n.PropertyLinkedText),str(n.GetText)] for n in notes if '$PRP' in str(n.PropertyLinkedText)]
             finally:

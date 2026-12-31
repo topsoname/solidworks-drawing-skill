@@ -2,6 +2,41 @@
 from math import isfinite
 
 
+def frame_finish(doc, call):
+    """Read native finish symbols on the sheet or in its active format.
+
+    SOLIDWORKS exposes template symbols separately from model-view marks.
+    Keep the roughness slot distinct from sampling length and allowance.
+    """
+    result = []
+    try:
+        annotations = call(doc.GetFirstView.GetAnnotations) or ()
+    except Exception:
+        return result
+    for ann in annotations:
+        try:
+            if ann.GetType != 7:
+                continue
+            sym = ann.GetSpecificAnnotation
+            symbol = sym.GetSymbolType
+            values = []
+            for index in (5, 8, 9, 10):
+                try:
+                    text = str(sym.GetText(index) or '').strip()
+                    if text:
+                        values.append(text)
+                except Exception:
+                    continue
+            if not values:
+                display = call(ann.GetDisplayData)
+                if display:
+                    values = [str(display.GetTextAtIndex(i) or '') for i in range(display.GetTextCount)]
+            result.append(dict(symbol=symbol, display=values))
+        except Exception:
+            continue
+    return result
+
+
 def _display(data):
     # Line coordinates in the API are metres. arrow_line_contacts expects
     # segments in paper mm but raw arrow records in metres.

@@ -2,6 +2,7 @@ import {setBlankSummary} from './blank-default.mjs';
 import {blankFacts} from '../public/blank-info.mjs';
 import {roughShoulders} from './rough-shoulders.mjs';
 import { stem, grade, materialName, round, axes, isPlate, drawingId, defaults, validMaterial, numeric, blankInfoError, blankStock } from '../public/spec.mjs';
+import {bindProcessRules} from '../public/process-intent.mjs';
 import {parseBrief,combinedValues,stockChart} from '../public/instructions.mjs';
 const near=(a,b,t=.001)=>Math.abs(a-b)<t;
 const bySize=(a,b)=>b.size-a.size;
@@ -209,7 +210,7 @@ function buildRows(scan,g,plate) {
       }else if(c&&c.side==='inner'&&/螺纹|攻丝|thread|tapped/i.test(f.ft||'')){
         row={...row,kind:'detail',title:'螺纹孔留后序',label:f.ft,allowed:['later']};
       }else if(c&&c.axis===axis&&c.side==='inner'&&c.complete){
-        row={...row,kind:'hole',title:'贯穿孔 Φ'+number(c.diameter),label:'孔心 '+c.center.join('，'),allowed:['laser','later'],diameter:c.diameter};
+        row={...row,kind:'hole',title:'贯穿孔 Φ'+number(c.diameter),label:'孔心 '+c.center.join('，'),allowed:['laser','later'],diameter:c.diameter,center:c.center};
       }else if(/倒角|chamfer/i.test(f.ft)){
         row={...row,kind:'bevel',title:'外形倒角',label:f.ft,allowed:['laser','later']};
       }else{
@@ -222,12 +223,12 @@ function buildRows(scan,g,plate) {
       row={...row,kind:'detail',title:'退刀槽'+(p?'端面':c?'槽底 Φ'+number(c.diameter):code===4005?'根部':'过渡'),label:axis+' '+dims(span)};
     }else if(c&&c.axis===axis&&same(c.center,g.center)){
       const inner=c.side==='inner',partial=!c.complete;
-      row={...row,kind:c.side,diameter:c.diameter,span:c.span,partial,
+      row={...row,kind:c.side,diameter:c.diameter,span:c.span,partial,feature:f.ft||'',
         title:(inner?'内孔':'外圆')+' Φ'+number(c.diameter),
         label:axis+' '+dims(c.span)+(partial?' · 断续面':''),
         allowed:['rough','exact','cast','later']};
     }else if(p?.axis===axis){
-      row={...row,kind:'end',title:(atEnd?'端面':'台阶面')+' '+axis+' = '+number(p.station),
+      row={...row,kind:'end',feature:f.ft||'',title:(atEnd?'端面':'台阶面')+' '+axis+' = '+number(p.station),
         label:(p.sign>0?'正向':'负向')+' · '+number(area)+' mm²',station:p.station,sign:p.sign,
         boundary:atEnd,allowed:atEnd?['rough','exact','cast']:['rough','exact','cast','later']};
     }else if(p&&p.axis!==axis&&[0,3].some(k=>near(p.station,bounds[axes.indexOf(p.axis)+k]))){
@@ -388,7 +389,7 @@ export function resolveIntake(scan,filename,r,correction={},history=()=>[]) {
   const recommended=gradeCode?'2':'1.5';
   if(instructions){
     const by=combinedValues(instructions,!!gradeCode);
-    const surfaces=Object.keys(by).filter(k=>by[k]!=='skip');
+    const surfaces=Object.keys(by).filter(k=>!['skip','cast'].includes(by[k]));
     r={type:r.type,text:r.text,surfaces,stock:instructions.stock||'',allowance:'',bySurface:by};
     if(plate)delete r.bySurface;
   }
@@ -422,7 +423,7 @@ export function resolveIntake(scan,filename,r,correction={},history=()=>[]) {
   }else{
     for(const k of ['outer','inner','end']){
       const val=r.bySurface?.[k]??r.allowance;
-      d[k]=String(val&&val!=='auto'&&!['exact','skip'].includes(val)?val:recommended);
+      d[k]=String(val&&val!=='auto'&&!['exact','skip','cast'].includes(val)?val:recommended);
     }
     d.ra=instructions?.ra||'6.3';
     d.small='select';d.taper='straight';
@@ -446,18 +447,8 @@ export function resolveIntake(scan,filename,r,correction={},history=()=>[]) {
     if(resolved.rows.some(x=>x.kind==='taper'&&r.bySurface?.[x.inside?'inner':'outer']==='exact'))
       resolved.block.push('含锥面的粗车件需要直柱留量，请明确单边余量');
   }
-  const faceRules={};
-  for(const rule of instructions?.overrides||[]){
-    const matches=resolved.rows.filter(x=>['inner','outer','taper'].includes(x.kind)&&near(x.diameter,rule.diameter)&&
-      (!rule.kind||rule.kind===(x.kind==='taper'?(x.inside?'inner':'outer'):x.kind)));
-    if(!matches.length)resolved.block.push('指定的 Φ'+rule.diameter+' 未找到对应回转面，请核对');
-    else if(new Set(matches.map(row=>row.kind)).size>1)resolved.block.push('Φ'+rule.diameter+' 同时对应多个面，请写明内孔或外圆');
-    else for(const row of matches){
-      if(faceRules[row.id]&&faceRules[row.id]!==rule.value)resolved.block.push('Φ'+rule.diameter+' 的局部要求不一致');
-      if(row.kind==='taper'&&rule.value==='exact')resolved.block.push('本序锥面须明确直柱余量');
-      faceRules[row.id]=rule.value;
-    }
-  }
+  resolved.spec=spec;
+  bindProcessRules(resolved,instructions,!!gradeCode);
   if(!plate&&r.blankInfo){
     const stock=resolved.blankFacts=blankFacts(r.blankInfo,resolved.rows);
     for(const id of stock.finishedIds||[]){
@@ -466,7 +457,7 @@ export function resolveIntake(scan,filename,r,correction={},history=()=>[]) {
     }
   }
   resolved.material=spec.material;
-  resolved.finishNotes=hr?'HRC'+hr[1]:tn?'T'+tn[1]:'';
-  return setBlankSummary({...resolved,spec,request:r,brief:input.text||'',temperOverride:correction.temper||'auto',faceRules,
-    holes:instructions?.holes||'laser',sourcePair:scan.sourcePair||null},[],stockBasis);
+  resolved.finishNotes=hr?'HRC'+hr[1]:tn||'';
+  return setBlankSummary({...resolved,spec,request:r,brief:input.text||'',temperOverride:correction.temper||'auto',
+    sourcePair:scan.sourcePair||null},[],stockBasis);
 }

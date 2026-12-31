@@ -7,6 +7,7 @@ import {verifyFixture} from './fixture-verify.mjs';
 import {bindEndBands} from './end-bands.mjs';
 import {deriveTurnScope} from './turn-scope.mjs';
 import {checkTurnProfile} from './turn-verify.mjs';
+import {verifyPlate,verifyFinish} from './process-verify.mjs';
 import {spawn} from 'node:child_process';
 import {join,resolve,basename,dirname} from 'node:path';
 import {readFile,writeFile,mkdir,readdir,lstat,access} from 'node:fs/promises';
@@ -196,6 +197,7 @@ export function verifyResult(job,scan,docs,cfg={},detail={}){
   check(views.length>=2,'缺少本序模型的辅助识别视图');
   const ext=[0,1,2].map(i=>round(scan.bounds[i+3]-scan.bounds[i]));
   if(fixture)return verifyFixture(job,scan,docs,ext,included,dims);
+  detail.finish=verifyFinish(job,scan);
   detail.ink=scan.sheets.flatMap(sh=>(sh.roughInk||[]).map(row=>({sheet:sh.name,...row})));
   const conflicts=detail.ink.flatMap(r=>(r.crossings||[]).map(c=>
     r.sheet+' / '+r.view+' 的 '+c.arrow+' 箭翼与 '+c.line+' 线段相交'));
@@ -204,6 +206,7 @@ export function verifyResult(job,scan,docs,cfg={},detail={}){
   if(plate){
     const expected=p.extent.filter((_,i)=>'XYZ'[i]!==p.axis).concat([+s.stock]).sort((a,b)=>a-b);
     check(expected.every((v,i)=>close(v,ext.slice().sort((a,b)=>a-b)[i])&&included(v)),'下料图的长、宽、厚与板材确认值不一致或未直接标注');
+    detail.plate=verifyPlate(job,scan,dims,included);
   }else{
     const diameters=[],ends=[],required=[];
     for(const r of p.rows){
@@ -211,7 +214,7 @@ export function verifyResult(job,scan,docs,cfg={},detail={}){
       if(v==null)continue;
       if(r.kind==='end'&&r.boundary)ends.push(v);
       if(r.kind==='outer'||r.kind==='taper'&&!r.inside)diameters.push(v);
-      if((r.kind==='taper'&&pick.mode==='straight')||(['inner','outer'].includes(r.kind)&&pick.mode==='rough'&&!r.partial))
+      if((r.kind==='taper'&&pick.mode==='straight')||(['inner','outer'].includes(r.kind)&&['rough','exact'].includes(pick.mode)&&!r.partial))
       {
         check(included(v,true),'缺少本序直径 Φ'+v+' 的关联尺寸');
         required.push({side:r.kind==='inner'||r.inside?'inner':'outer',diameter:v});

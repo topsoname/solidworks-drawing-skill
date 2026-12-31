@@ -1,0 +1,103 @@
+import {check} from './access.mjs';
+import {plateCuts,roughnessLabel} from '../public/plan.mjs';
+
+const close=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<.002;
+const transverse=axis=>[0,1,2].filter(i=>'XYZ'[i]!==axis);
+const key=(p,d)=>[...p,d].map(x=>+x.toFixed(4));
+const show=n=>Number(n.toFixed(4));
+
+// Work in plate coordinates, not the model's world coordinates. A fresh
+// blank can have a different origin, thickness axis and viewing direction.
+function patternFits(wanted,measured,src,target,across){
+  const ab=transverse(src.axis),srcLo=ab.map(i=>src.bounds[i]);
+  const size=ab.map(i=>src.extent[i]);
+  for(const flip of [false,true]){
+    const dest=flip?[...across].reverse():across;
+    if(!dest.every((d,i)=>close(target.bounds[d+3]-target.bounds[d],size[i])))continue;
+    for(const sx of [-1,1])for(const sy of [-1,1]){
+      const rest=measured.map(h=>key(dest.map(j=>h.center[across.indexOf(j)]-target.bounds[j]),h.diameter));
+      const ok=wanted.every(h=>{
+        const v=key(h.center.map((x,j)=>[sx,sy][j]===1?x-srcLo[j]:size[j]-(x-srcLo[j])),h.diameter);
+        const pos=rest.findIndex(p=>v.every((n,k)=>close(n,p[k])));
+        if(pos<0)return false;
+        rest.splice(pos,1);return true;
+      });
+      if(ok&&!rest.length)return true;
+    }
+  }
+  return false;
+}
+function readHoles(scan,i){
+  // A slot end is a partial cylinder even if R is half the hole diameter.
+  // Do not count it or an off-axis tapped pilot as a through hole.
+  const measured=[];
+  for(const group of scan.model.cylindrical_axes||[]){
+    if(group.axis!=='XYZ'[i])continue;
+    for(const wall of group.walls){
+      if(wall.side!=='inner'||!wall.complete||!close(wall.span?.[0],scan.bounds[i])||
+          !close(wall.span?.[1],scan.bounds[i+3]))continue;
+      measured.push({center:group.center,diameter:wall.diameter});
+    }
+  }
+  return measured;
+}
+const az=hs=>hs.map(h=>h.diameter).sort((a,b)=>a-b);
+function compareCounts(want,found){
+  const [a,b]=[az(want),az(found)];
+  return a.length===b.length&&a.every((d,j)=>close(d,b[j]));
+}
+
+export function verifyPlate(job,scan,dims,included){
+  const p=job.part,plan=plateCuts(p,job.plan);
+  const wanted=plan.holes.filter(h=>h.mode==='laser');
+  const axes=[0,1,2].filter(i=>close(scan.bounds[i+3]-scan.bounds[i],plan.thickness));
+  const fits=axes.map(i=>({i,holes:readHoles(scan,i)})).filter(a=>compareCounts(wanted,a.holes));
+  check(fits.length>0,plan.summary+'。复开实测的通孔孔径或数量与逐面工单不一致，请按本序加工面修正，后序孔留实');
+  const valid=h=>h.center?.length===2&&h.center.every(Number.isFinite);
+  const fit=fits.find(({i,holes})=>!wanted.length||!p.bounds||!wanted.every(valid)||!holes.every(valid)||
+    patternFits(wanted,holes,p,scan,transverse('XYZ'[i])));
+  check(fit,'下料通孔的孔心位置与本件确认范围不一致，请从同一定位基准核对');
+  for(const diameter of new Set(az(wanted))){
+    check(included(diameter,true)||dims.some(d=>d.hole_callout&&close(d.model_mm,diameter)&&!d.override&&!d.dangling),
+      '下料图缺少本序通孔 Φ'+show(diameter)+' 的关联尺寸');
+  }
+  for(const d of dims){
+    const label=(d.display||[]).join('').normalize('NFKC').replace(/\s/g,'');
+    if(!/(?:通孔|贯穿|THRU)/i.test(label)||!Number.isFinite(d.model_mm))continue;
+    const count=wanted.filter(h=>close(h.diameter,d.model_mm)).length;
+    const stated=label.match(/(\d+)[×xX*−–—-](?:<MOD-DIAM>|[ΦφØ⌀])/);
+    check(count>0&&(!stated||+stated[1]<=count),
+      '图上通孔标注与本序切割数量不符，留后序的孔不进入本次下料图');
+  }
+  return {axis:'XYZ'[fit.i],measured:fit.holes,summary:plan.summary};
+}
+
+function grades(records){
+  const result=new Set();
+  for(const r of records){
+    if(r.symbol===2)continue;
+    for(const text of r.display||[]){
+      const match=String(text).normalize('NFKC').replace(/\s/g,'').match(/^(?:Ra)?(?:max|≤|<=)?(\d+(?:\.\d+)?)(?:[μu]m)?$/i);
+      if(match&&+match[1]>0)result.add(+match[1]);
+    }
+  }
+  return [...result];
+}
+export function verifyFinish(job,scan){
+  const s=job.spec;
+  if(!s.ra)return;
+  const general=grades(scan.sheets.flatMap(page=>[...page.sheetFinish||[],...page.formatFinish||[]]));
+  const local=grades(scan.finished.marks.filter(m=>m.kind===7&&!m.dangling));
+  const expected=roughnessLabel(s);
+  const out={expected,general,local};
+  // Some formats carry conventional geometry instead of an API-readable
+  // finish symbol. A missing API value alone is not proof of a wrong grade.
+  if(!general.length&&!local.length)return {...out,review:'工位复开目检图框和加工面符号，确认 '+expected};
+  const bySurface=Object.values(s.raBySurface||{}).map(Number);
+  const values=[...general,...local];
+  if(general.length)check(general.includes(+s.ra),'复开图框粗糙度与确认要求不符，应为 '+expected);
+  if(!general.length&&!bySurface.length)
+    check(values.includes(+s.ra),'复开粗糙度与确认要求不符，应为 '+expected);
+  if(bySurface.length)check(bySurface.every(n=>values.includes(n)),'复开未见指定加工面的粗糙度值，请核对 '+expected);
+  return out;
+}

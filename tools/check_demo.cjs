@@ -117,6 +117,29 @@ async function check(page, kind) {
   console.log('Offline demo OK',kind);
 }
 
+// Edit the actual form, never its in-memory plan. Check both what the
+// operator approves and the values downloaded by a downstream consumer.
+async function checkText(page,kind,requirement,verify){
+  await page.click('[data-sample="'+kind+'"]');
+  await page.click('details.requirements summary');
+  await page.fill('#reviseBrief',requirement);
+  await page.click('#applyBrief');
+  await page.waitForSelector('details.requirements:not([open])');
+  await page.check('#blankConfirmed');
+  assert.ok(await page.isEnabled('#place'),await page.innerText('#submitbar'));
+  await page.click('#place');
+  const text=await page.innerText('#finalCheck');
+  assert.ok(text.includes(requirement));
+  await page.check('input.ack');
+  const [file]=await Promise.all([page.waitForEvent('download'),page.click('#finalPlace')]);
+  const [order]=JSON.parse(await readFile(await file.path(),'utf8'));
+  assert.equal(order.request.text,requirement);
+  assert.equal(order.manufacturing.requirements,requirement);
+  for(const f of order.manufacturing.faces)assert.equal(f.mode,order.plan.picks[f.face-1].mode);
+  verify(order.manufacturing,text);
+  await page.waitForSelector('#finalCheck',{state:'detached'});
+  console.log('Offline confirmed',requirement);
+}
 (async()=>{
   const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||'msedge',headless:true});
   try {
@@ -128,6 +151,29 @@ async function check(page, kind) {
     await page.goto(pathToFileURL(path.resolve(__dirname,'../docs/index.html')).href);
     assert.equal(await page.locator('input[type=file],a[href^=http]').count(),0);
     for (const kind of ['disc','plate','fixture'])await check(page,kind);
+    await checkText(page,'plate','板厚8mm，通孔全部留到后序。',(m,text)=>{
+      assert.match(text,/普通通孔 4 个，本序切割 0 个，留后序 4 个/);
+      assert.equal(m.confirmed.holes,'later');
+      assert.deepEqual(m.plate.holes.map(h=>h.mode),Array(4).fill('later'));
+      assert.deepEqual(m.faces.filter(f=>f.kind==='hole').map(f=>f.mode),Array(4).fill('later'));
+    });
+    const mixed='外圆单边留2mm、内孔单边留1mm、两端面单边留0.5mm';
+    await checkText(page,'disc',mixed,(m,text)=>{
+      assert.match(text,/Φ36/);assert.match(text,/总厚 63/);
+      assert.deepEqual(m.turning.inner,[36]);
+      assert.deepEqual([m.confirmed.outer,m.confirmed.inner,m.confirmed.end],['2','1','0.5']);
+      assert.equal(Math.max(...m.turning.cuts.filter(c=>c.kind==='end').map(c=>c.fromDatum)),63);
+    });
+    await checkText(page,'disc',mixed+'，粗糙度Ra≤3.2',(m,text)=>{
+      assert.equal(m.confirmed.ra,'3.2');
+      assert.equal(m.confirmed.raLimits.all,true);
+      assert.match(text,/Ra≤3\.2/);
+    });
+    await checkText(page,'disc','一般单边留1.5mm，仅前凸台Φ80外圆单边留3mm。',(m,text)=>{
+      assert.match(text,/Φ83/);assert.match(text,/Φ86/);
+      assert.deepEqual(m.faces.filter(f=>/凸台/.test(f.name)).map(f=>f.target),['Φ86','Φ83']);
+      assert.equal(m.confirmed.outer,undefined);
+    });
     await page.click('[data-sample="disc"]');
     await page.uncheck('#blankConfirmed');
     await page.check('#editBlank [name=blankMode][value=custom]');

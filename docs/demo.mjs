@@ -1,13 +1,14 @@
 // All dimensions and faces here are synthetic teaching data, in millimetres.
 // No network or file picker. The same Review, MeshView and planning modules run in production.
 import {Review} from 'sw-review';
+import {bindProcessRules} from 'sw-process-intent';
 import {newBrief,parseBrief,combinedValues} from 'sw-instructions';
 import {standardTechnical,technicalItems} from 'sw-fixture-technical';
 import {fixtureDecisions,fixtureText} from 'sw-fixture';
 import {fixtureScope} from 'sw-fixture-hole-scope';
 import {blankFacts} from 'sw-blank-info';
-import {blankInfoError,blankStock,methods,types} from 'sw-spec';
-import {planErrors,stepPlan,deferredIds,turningCuts,humanTarget,plateOrigin} from 'sw-plan';
+import {blankInfoError,blankStock,types} from 'sw-spec';
+import {planErrors,stepPlan,deferredIds,processOrder,plateOrigin} from 'sw-plan';
 import {app} from 'sw-app';
 
 const pi=Math.PI,c=Math.cos,s=Math.sin;
@@ -40,7 +41,7 @@ function make(type,request,patch={}){
     if(info.thermal==='required')throw Error('示例件没有预设调质代号，请在要求中写明调质代号。');
     const temper=/^T\d{3}$/.test(info.thermal),values=combinedValues(info,temper);
     Object.assign(p,{extent:[62,148,148],bounds:[-38,-74,-74,24,74,74],maxDia:148});
-    Object.assign(p.request,{surfaces:Object.keys(values).filter(k=>values[k]!=='skip'),bySurface:values});
+    Object.assign(p.request,{surfaces:Object.keys(values).filter(k=>!['skip','cast'].includes(values[k])),bySurface:values});
     Object.assign(p.spec,{heat:temper?'temper':'none',level:temper?info.thermal:'',ra:info.ra||'6.3',small:'later',taper:'straight',
       outer:'1.5',inner:'1.5',end:'1.5',...Object.fromEntries(Object.entries(values).filter(([k,v])=>Number.isFinite(+v)))});
     const at=(x,r,t)=>[x,r*c(t),r*s(t)];
@@ -89,16 +90,6 @@ function make(type,request,patch={}){
         hole(bore(-9,i),bore(10,i),bore(10,i+1),bore(-9,i+1));
       }
     }
-    p.faceRules={};
-    for(const rule of info.overrides){
-      const matches=rows.filter(r=>['outer','inner'].includes(r.kind)&&
-        (!rule.kind||r.kind===rule.kind)&&r.diameter===rule.diameter);
-      if(!matches.length)throw Error('示例法兰上找不到对应加工面 Φ'+rule.diameter);
-      for(const row of matches){
-        if(p.faceRules[row.id]!=null&&p.faceRules[row.id]!==rule.value)throw Error('同一面的余量要求不一致。');
-        p.faceRules[row.id]=rule.value;
-      }
-    }
     const stock=request.blankMode==='default'?'圆钢 Φ160 × 72 mm':request.blankInfo;
     p.blankSummary=(request.blankMode==='default'?'默认毛坯':'自填毛坯')+' · '+stock;
     p.blankFacts=blankFacts(stock,rows);
@@ -113,7 +104,7 @@ function make(type,request,patch={}){
     }else{
       const stock=blankStock(request)||(info.stock==='auto'?String(T):info.stock);
       p.holes=info.holes;
-      Object.assign(p.spec,{blank:'sheet',thickness:T,adjustment:0,stock,holes:p.holes==='later'?'later':'through',corners:'drawn'});
+      Object.assign(p.spec,{blank:'sheet',thickness:T,adjustment:0,stock,holes:'select',corners:'select'});
       p.blankSummary=(request.blankMode==='default'?'默认毛坯':'自填毛坯')+' · '+p.material+' 板厚 '+stock+' mm';
     }
     const surface=(title,normal,box,area,kind='outline')=>face(title,kind,{
@@ -127,7 +118,7 @@ function make(type,request,patch={}){
       const x=L/4+(i%2)*L/2,y=B/4+Math.floor(i/2)*B/2,r=fx?(entry?6:5):8,id=rows.length;
       rows[entry].area-=pi*r*r;
       if(!fx)rows[1].area-=pi*r*r;
-      const hole=face((fx?'盲孔 ':'通孔 ')+(i+1),'hole',{label:'Φ'+r*2,diameter:r*2,surface:4002,
+      const hole=face((fx?'盲孔 ':'通孔 ')+(i+1),'hole',{label:'Φ'+r*2,diameter:r*2,center:[x,y],surface:4002,
         area:2*pi*r*depth,allowed:['laser','later'],mountable:false,box:[x-r,y-r,Math.min(start,end),x+r,y+r,Math.max(start,end)]});
       let floor;
       if(fx){
@@ -157,6 +148,7 @@ function make(type,request,patch={}){
     for(const y of [0,B])surface(y?'后侧面':'前侧面',[0,y?1:-1,0],[0,y,0,L,y,T],L*T)(
       [0,y,0],[L,y,0],[L,y,T],[0,y,T]);
   }
+  if(!fx)bindProcessRules(p,info,p.spec.heat==='temper');
   const bytes=new ArrayBuffer(4+facets.reduce((n,t)=>n+8+4*t.length,0));
   new Uint8Array(bytes).set(new TextEncoder().encode('RPM1'));let off=4;
   facets.forEach((a,id)=>{new Uint32Array(bytes,off,2).set([id,a.length]);off+=8;
@@ -190,23 +182,10 @@ function confirmation(p,plan){
       technicalItems:technicalItems(p.request.technical),confirmed};
   }
   const datum=p.rows.find(r=>String(r.id)===plan.datum);
-  const faces=p.rows.map(r=>{
-    const pick=plan.picks[r.id];
-    return {face:r.id+1,kind:r.kind,name:r.title,location:r.label,action:methods[pick.mode],
-      allowance:pick.allow===''?null:+pick.allow,target:humanTarget(r,pick,p),mode:pick.mode};
-  });
-  const confirmed={...p.spec};
-  if(kind==='disc'){
-    for(const group of ['inner','outer','end']){
-      const amounts=new Set(faces.filter(f=>f.kind===group&&f.mode==='rough').map(f=>f.allowance));
-      if(amounts.size===1)confirmed[group]=String([...amounts][0]);
-      else delete confirmed[group]; // mixed and exact cuts are specified per face
-    }
-  }
   return {...common,roughNumber:p.outputId,roughVersion:'00',axis:p.axis,center:p.center,
     blankMode:p.request.blankMode,blankInfo:p.request.blankInfo,blankConfirmed:plan.blankConfirmed,
-    blankSummary:p.blankSummary,blankFacts:p.blankFacts,confirmed,datum:datum?datum.title:plateOrigin[plan.origin],
-    corner:plan.radius,faces,...(kind==='disc'?{turning:turningCuts(p,plan),
+    blankSummary:p.blankSummary,blankFacts:p.blankFacts,...processOrder(p,plan),datum:datum?datum.title:plateOrigin[plan.origin],
+    corner:plan.radius,...(kind==='disc'?{
       smallSteps:stepPlan(p,plan).map(t=>({kind:t.kind,height:t.height,retainFace:t.keep+1,
         deferFaces:deferredIds(t).map(id=>id+1),deferredFace:t.drop+1,transitionFace:t.join+1,
         target:t.to,description:t.label,...t.stock}))}:{})};
@@ -236,7 +215,7 @@ globalThis.sampleRequest=async (url,data)=>{
     const ticket=job.id+'-'+revision,code=p.id+'-'+revision;
     approval={ticket,code,order:{demo:true,dispatched:false,request:structuredClone(p.request),plan,manufacturing}};
     return {revision,prepareOnly:true,ticket,items:[{index:0,code,files,blankMode,blankInfo,blankSummary,
-      turning,holeScope:manufacturing.confirmed.holeScope}]};
+      turning,plate:manufacturing.plate,holeScope:manufacturing.confirmed.holeScope}]};
   }
   if(action==='submit'){
     if(!approval||data.ticket!==approval.ticket||data.complete!==true||data.acknowledged?.length!==1||

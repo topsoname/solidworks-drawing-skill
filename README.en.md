@@ -170,6 +170,8 @@ process.cmd rough "Part.SLDPRT" --finished "Part.SLDDRW"
 
 **Try it offline first.** [Download the demo ZIP](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip), extract it and open `index.html`, or open `docs/index.html` in the project. Choose 粗车 (rough turning), expand 外圆 (outside diameter) and change the allowance per side from 1.5 to 2 mm. The finished diameter stays at Ø148 while the rough diameter changes from Ø151 to Ø152. Choose 夹具 (fixture) to pick a mounting face on a locator block. See the [fixture rules](skills/solidworks-fixture-drawing/SKILL.md) for native base plate hole tables and back-side counterbores.
 
+To try different allowances, replace the text under 本件工艺要求 with `外圆单边留2、内孔单边留1、两端面单边留0.5，粗糙度Ra≤3.2`. This leaves 2 mm per side on the outside, 1 mm on the bore and 0.5 mm on each end. Apply the change and look for a 36 mm bore, 63 mm overall thickness and Ra ≤ 3.2 on the confirmation screen. [More Chinese examples](workstation/README.md#intent) cover equal-diameter lands and holes deferred to a later operation.
+
 [![Select a flange face on the left and check the radial allowance and rough diameter on the right](docs/workstation-preview.png)](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip)
 
 The offline demo uses [three synthetic parts](docs/demo.mjs). To read your own CAD files, follow the steps below on a workstation with SOLIDWORKS.

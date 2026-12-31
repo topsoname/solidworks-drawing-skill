@@ -1,6 +1,7 @@
 import {bindEndBands} from './end-bands.mjs';
 import {buildHoleSides,fixtureScope} from './fixture-scope.mjs';
-import {applySteps,applyRouteDefaults,turningCuts} from '../public/plan.mjs';
+import {applySteps,applyRouteDefaults,turningCuts,plateCuts,suggest} from '../public/plan.mjs';
+import {intentVersion} from '../public/process-intent.mjs';
 import {readFeedback} from './feedback-upload.mjs';
 import {readTechnicalUpload} from './fixture-technical-reader.mjs';
 import {technicalBody,technicalError} from '../public/fixture-technical.mjs';
@@ -22,6 +23,14 @@ const read=async p=>JSON.parse((await readFile(p,'utf8')).replace(/^\uFEFF/,''))
 const brief=d=>({id:d.id,created:d.created,state:d.state,updated:d.updated,progress:d.progress||'',spec:d.spec,reason:d.reason||'',
   pairs:d.pairs.map(({title})=>title),count:d.pairs.length,revision:d.revision||0});
 const detail=d=>({...brief(d),parts:d.parts||[],saved:d.saved||null,selected:d.selected||null,jobs:d.jobs||[]});
+// Tie the proof to the exact process data visible at confirmation. The
+// snapshot remains in memory and never trusts resubmitted client fields.
+function processSnapshot(d,index){
+  const p=d.parts[index];
+  if(isFixture(p.spec))return;
+  return JSON.stringify([p.request,p.brief,p.spec,p.faceRules,p.plateRules,p.holes,d.saved[index],
+    isPlate(p.spec)&&plateCuts(p,d.saved[index])]);
+}
 function canonicalRequest(r){
   if(!r)return r;
   const error=blankInfoError(r,true);
@@ -203,16 +212,28 @@ export class Portal{
         check(row.config===p.config&&row.geometryKey===p.geometryKey&&row.faces?.length===p.rows.length,
           '夹具配置或模型已变化，请重新预检',409);
         p.holeSides=buildHoleSides(row,p);
-      }else if(!isPlate(p.spec)&&!p.turnScope&&p.sources?.length===2&&p.request&&this.native.recheck){
+      }else if((!isPlate(p.spec)&&!p.turnScope||p.request?.text&&p.intentVersion!==intentVersion)&&
+               p.sources?.length===2&&p.request&&this.native.recheck){
         const next=await this.native.recheck(d,i,p.request,{material:p.spec.material,temper:p.temperOverride});
-        check(!next.invalid&&next.turnScope&&p.id===next.id&&p.rev===next.rev&&p.config===next.config&&
+        if(next.invalid&&p.request.text){
+          // Keep the editable original and its mesh when the old parser
+          // accepted a now ambiguous instruction. Revising it rechecks locally.
+          p.block=[...new Set([...p.block,...next.block])];
+          continue;
+        }
+        check(!next.invalid&&(isPlate(p.spec)||next.turnScope)&&p.id===next.id&&p.rev===next.rev&&p.config===next.config&&
           next.sources.every((s,k)=>s.digest===p.sources[k]?.digest)&&next.rows.length===p.rows.length,
           '资料已变化，请重新预检',409);
         const saved=d.saved?.[i];
         if(saved?.picks){
-          const byId=new Map(p.rows.map(r=>[r.id,r]));
+          const byId=new Map(p.rows.map(r=>[r.id,r])),before=suggest(p),after=suggest(next);
           for(const r of next.rows){
             const prev=byId.get(r.id),q=saved.picks[r.id];
+            // Migrate auto-filled choices only. Keep explicit edits such as
+            // an original face marked as incoming stock by the submitter.
+            const old=before.picks[r.id];
+            if(old&&q?.mode===old.mode&&Number(q.allow)===Number(old.allow))
+              saved.picks[r.id]={...after.picks[r.id]};
             if(prev?.kind==='end'&&r.kind==='hole'&&q?.mode==='rough'&&Number(q.allow)===Number(p.spec.end))
               saved.picks[r.id]={mode:'later',allow:''};
           }
@@ -242,6 +263,10 @@ export class Portal{
         check(plan,'夹具配置或选面无效，请重新核对');
         return plan;
       }
+      // A tab left open through an upgrade can still submit an old
+      // suggestion. Require the new editor only for an actual migration.
+      if(derived&&p.intentVersion===intentVersion&&d.parts[i]?.intentVersion!==intentVersion&&p.request?.text)
+        check(body.intentVersion===intentVersion,'工艺预检已更新，请刷新后继续原草稿，无需重新上传',409);
       check(v&&typeof v==='object'&&v.picks&&typeof v.picks==='object'&&!Array.isArray(v.picks),'面选择无效');
       check(v.blankConfirmed===undefined||typeof v.blankConfirmed==='boolean','毛坯确认须单独勾选',422);
       const out={picks:{},confirmed:false,reviewed:false,blankConfirmed:v.blankConfirmed===true};
@@ -272,6 +297,8 @@ export class Portal{
       if(!d.selected[i])return null;
       const pair=d.pairs[i],plan=d.saved[i];
       check(!p.invalid&&plan,'本件尚未通过预检');
+      if(!isFixture(p.spec)&&p.request?.text&&p.sources?.length===2)
+        check(p.intentVersion===intentVersion,'工艺要求已更新，请重新打开原草稿核对加工面',409);
       if(isFixture(p.spec)){
         const source=d.files[pair.part];
         check(pair.drawing===null&&isFixture(pair.spec||d.spec)&&p.sources?.length===1&&
@@ -284,9 +311,10 @@ export class Portal{
       const e=planErrors(verified,p,p.spec);
       check(!Object.keys(e).length,(p.id||p.name)+' · '+Object.values(e)[0],422,{item:i,...e});
       const scope=isFixture(p.spec)?fixtureScope(p,verified).summary:'';
-      const turning=turningCuts(p,verified);
+      const turning=turningCuts(p,verified),plate=plateCuts(p,verified);
       items.push({index:i,code:uid(),files:[pair.part,pair.drawing].filter(Number.isInteger).map(v=>d.files[v].name),
         ...(turning?{turning}:{}),
+        ...(plate?{plate}:{}),
         ...(scope?{holeScope:scope}:{}),
         ...(!isFixture(p.spec)?{blankMode:p.request.blankMode,blankSummary:p.blankSummary,blankConfirmed:true,
           ...(isPlate(p.spec)?{stock:p.spec.stock}:{}),...(p.request.blankInfo?{blankInfo:p.request.blankInfo}:{})}:{})});
@@ -294,7 +322,8 @@ export class Portal{
     });
     const now=Date.now(),ticket=uid(),revision=d.revision;
     for(const [id,v]of this.proofs)if(v.expires<=now||v.id===d.id)this.proofs.delete(id);
-    this.proofs.set(ticket,{id:d.id,owner:d.owner,revision,plans,items,expires:now+600000});
+    const snapshot=items.map(({index})=>processSnapshot(d,index));
+    this.proofs.set(ticket,{id:d.id,owner:d.owner,revision,plans,items,snapshot,expires:now+600000});
     return {ticket,revision,items,...(this.cfg.workerMode==='prepare'?{prepareOnly:true}:{})};
   }
   submit(d,body){
@@ -305,7 +334,7 @@ export class Portal{
     check(token&&token.owner===d.owner&&token.id===d.id&&token.revision===d.revision&&token.expires>Date.now(),
       '请重新打开提交前确认，逐件核对最新要求',409);
     checkDrawingOrder(d,token.plans);
-    for(const item of token.items){
+    for(const [pos,item] of token.items.entries()){
       const p=d.parts[item.index];
       check(JSON.stringify(item.turning)===JSON.stringify(turningCuts(p,token.plans[item.index])),
         '本序加工面已更新，请再次核对加工范围',409);
@@ -315,6 +344,7 @@ export class Portal{
       if(!isFixture(p.spec))check(item.blankMode===p.request.blankMode&&item.blankInfo===p.request.blankInfo&&
         item.blankSummary===p.blankSummary&&(!isPlate(p.spec)||item.stock===p.spec.stock),
         '毛坯信息已更新，请重新核对后提交',409);
+      check(token.snapshot[pos]===processSnapshot(d,item.index),'加工要求或逐面选择已更新，请重新核对后提交',409);
     }
     check(body.complete===true&&Array.isArray(body.acknowledged)&&body.acknowledged.length===token.items.length&&
       token.items.every((v,i)=>v.code===body.acknowledged[i])&&Object.keys(body).every(k=>['ticket','complete','revision','acknowledged'].includes(k)),
@@ -386,7 +416,7 @@ export class Portal{
     const fresh=this.db.intake(record.id,record.owner);
     auditVersion(fresh,body.revision);
     fresh.parts[i]=part;
-    const sameRows=stockEdit&&!part.invalid&&part.rows.length===old.rows.length&&
+    const sameRows=stockEdit&&!part.invalid&&old.intentVersion===part.intentVersion&&part.rows.length===old.rows.length&&
       part.rows.every((r,j)=>r.id===old.rows[j].id&&r.kind===old.rows[j].kind);
     if(fresh.saved&&!sameRows)fresh.saved[i]=null;
     if(!fixture&&fresh.saved?.[i])fresh.saved[i].blankConfirmed=false;

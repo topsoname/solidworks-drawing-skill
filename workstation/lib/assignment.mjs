@@ -41,6 +41,10 @@ export async function prepare(cfg,home,input,job) {
     '核对工艺输入单.txt。input 内为成品原始三维模型与配套工程图各一份。order.faces 面序号从 1 开始，rows.id、picks 键和 scan.faces.j 从 0 开始。按模型轴向、直径和台阶核实，不能只按面序号。使用本件的材料、余量、基准和工序。逐面调整以最终确认的 faces 为准。粗车结合几何选择盘类或轴类的异件参考图。调质按工单，激光下料结合板厚与两板面不加工要求。',
     '仅读 '+join(cfg.station,'frozen','process')+' 内的 SKILL.md、适用的制图规则.md 及 rules.json 和下列冻结的出图资源。按粗加或下料对应的异件样图决定视图。先完成尽可能少的二维视图，再在空处放小轴测，空间不足自动缩小。按规定母图和真剖切、视图原生约束、原生中心线与尺寸、轴向同侧同基准、紧凑间距、同组圆角合标、拥挤尺寸外箭或共点、实际字形避让。整体最大外形尺寸必标。已表达的车制大孔不写通孔。粗加锥段按工单改直柱。技术要求优先右下。原生载入 A4 工艺 ME 模板和同套图纸格式与文档属性，紧凑不清时改 A3。重新指定冻结图框路径后原生 ReloadTemplate。标题使用工单的工艺图号，版本 00，模板人员与本机新建日期。',
     ...(!isPlate(job.spec)?['本厂粗车小台阶按实际相邻面的单边高差判断，径向取直径差的一半，轴向取同向端面高差。小于或等于 '+smallStepLimit+' mm 时合并留料，按 smallSteps 和逐面要求延伸较大外圆、较小内孔或靠外端面，粗车实体不切出这些台阶，图上不画对应轮廓、不标其直径或深度。保留其他同值尺寸，复开核实连续轮廓和最大外形。不得把一般留量、薄壁、短轴段或无关的同值面当成小台阶。']:[]),
+    '按 order.confirmed 和 order.faces 的最终选择执行。initial 和 originalText 仅记录预检前来源，不从原文字再次分配余量。粗糙度按 confirmed.ra 和分面 raBySurface 执行，raLimits 对应上限，复开逐项核对原生符号和实际图面。',
+    ...(isPlate(job.spec)?[
+      '按 order.plate.cutFaces 切割，deferFaces 留实不切。逐项核对 plate.holes 中的孔心、直径和本序数量。留后序的通孔在本序模型和图上都不制孔、不标孔，开口槽和外形倒角按各自的面处理。'
+    ]:[]),
     ...(!isPlate(job.spec)?[
       '粗车按本件已确认的毛坯、turning 和实际加工面核对。合并台阶后，实际单边余量 remainingPerSideMm 已包含正常留量及额外留量，不能再加一遍。检查合并处连续性与相邻环面，按保留面确定本序尺寸。',
       '单视图粗车图缺少轴测时，可在本件 draw.py 中用 rough_iso.repair(api,station,source) 处理 work 内已关闭的本序图纸和模型副本。核对返回的 portable 候选件后，才写入 output。'

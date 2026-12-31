@@ -164,6 +164,8 @@ process.cmd rough "Part.SLDPRT" --finished "Part.SLDDRW"
 
 **先在浏览器里试用**　[下载离线演示 ZIP](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip)，解压后打开 `index.html`，或直接打开完整项目中的 `docs/index.html`。选择「粗车」，把外圆单边余量从 1.5 改成 2 mm。成品外径 Φ148 不变，粗车直径从 Φ151 变为 Φ152。「夹具」示例是一件定位块，可以改选安装面。底板的原生孔表与背面沉孔见[夹具规则](skills/solidworks-fixture-drawing/SKILL.md)。
 
+想试分面留量，把「本件工艺要求」改为「外圆单边留2、内孔单边留1、两端面单边留0.5，粗糙度Ra≤3.2」。应用后，确认单应显示内孔 Φ36、总厚 63 和 Ra≤3.2。[另试同径凸台和通孔留后序](workstation/README.md#intent)。
+
 [![粗车样例。左侧点选法兰外圆，右侧核对单边余量和粗车直径](docs/workstation-preview.png)](https://github.com/topsoname/solidworks-drawing-skill/raw/refs/heads/main/docs/offline-demo.zip)
 
 离线演示使用[三个虚构样件](docs/demo.mjs)。要读取自己的文件，请在装有 SOLIDWORKS 的电脑上继续下面的步骤。
