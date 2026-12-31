@@ -121,7 +121,10 @@ def ring_intent(records):
     for c in records['rings']:
         if len(c['members'])!=len(set(c['members'])):raise ValueError('圆周阵列出现重复项')
         if not c['diameter'] or c['max_radial_error']>.002:raise ValueError('分布圆不成立')
-        yield dict(diameter=c['diameter'],center=c['center'],normal=c['axis'],support=c.get('support',[]),members=[int(v[1:])for v in c['members']],even=c['even'])
+        ring = dict(diameter=c['diameter'],center=c['center'],normal=c['axis'],support=c.get('support',[]),members=[int(v[1:])for v in c['members']],even=c['even'])
+        if c.get('evidence') == 'simple_holes_adjacent_axis_one_gap':
+            ring['vacant_angle'] = c['unoccupied_angles'][0]
+        yield ring
 def verify_inventory(physical,records,covered,ring_dims):
     """以生产实物的集合做差集，不能只复查已写入的标注。"""
     def sig(c):

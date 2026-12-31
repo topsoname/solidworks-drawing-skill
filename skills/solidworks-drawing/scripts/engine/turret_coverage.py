@@ -338,14 +338,16 @@ def _rings(model):
                 evidence = None
                 if native and max(map(len,native)) >= 3:
                     evidence = 'native_circular_pattern'
-                elif (near and len(members)>=5 and len(full)==len(members) and angle_data['even']
+                elif (near and len(members)>=5 and len(full)==len(members)
+                      and (angle_data['even'] or len(angle_data.get('unoccupied_angles',()))==1)
                       and len({h['plane'] for h in members})==1 and members[0]['plane'] is not None
                       and len({round(h['diameter'],4) for h in members})==1
                       and all(h['end_condition']==1 and model.features.get(h['feature'])=='SketchHole'
                               and not h.get('thread') for h in members)):
-                    # 多个独立简单通孔。需同平面、同径、全等分且有真实相邻轴。
+                    # 多个独立简单通孔。同平面同径且有真实相邻轴。仅接受完整等分或唯一缺位。
                     # 四角等距安装孔也能恰好共圆，不用此分支推断四角阵列。
-                    evidence = 'simple_holes_adjacent_axis_and_equal_pitch'
+                    evidence = ('simple_holes_adjacent_axis_and_equal_pitch' if angle_data['even']
+                                else 'simple_holes_adjacent_axis_one_gap')
                 elif near and any(len(g)>=3 for g in full):
                     evidence = 'complete_wizard_and_adjacent_axis'
                 elif (near and len(full)>=2 and min(map(len,full))>=2

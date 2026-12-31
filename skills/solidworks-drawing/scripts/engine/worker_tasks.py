@@ -23,7 +23,7 @@ def perform(name,req,api):
     actual_paths=[]
     if action=="sample":
         from sample_part import generate
-        report.update(generate(req['output'],api))
+        report.update(generate(req['output'],api,req.get('case','plate')))
     elif action=="inspect":
         from shop_rules import brief
         part=Path(req['part']).resolve(strict=True)

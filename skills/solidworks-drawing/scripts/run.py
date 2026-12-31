@@ -106,29 +106,32 @@ def result(job):
     return 3 if job['draft'] else 4 if tm['within_target'] is False else 0
 
 
-def reproduce(out=None):
+def reproduce(out=None,case='plate'):
     from desktop_tasks import owned_session,run_task
     from turret_cli import run
-    sample_diameter=6.6
+    from sample_part import EXPECTED, verify_readback
+    count,sample_diameter,pitch,_,_=EXPECTED[case]
     from zipfile import ZipFile
     key='Practice-'+uuid4().hex[:8]
     model=ROOT/'sample'/(key+'.SLDPRT')
     target=Path(out) if out else ROOT/'examples'/key
     started=time.perf_counter()
     with owned_session() as owner:
-        _,part=run_task('sample',owner=owner,output=str(model))
+        _,part=run_task('sample',owner=owner,output=str(model),case=case)
         job=run(model,out=target,session=owner)
         info=ROOT/'history/runs'/job['key']
         plan=json.loads((info/'plan.json').read_text('utf8'))
         inv=plan['inventory']
-        ensure(inv['holes']==part['openings'] and inv['rings']==1 and
+        ensure(inv['holes']==part['openings']==count and inv['rings']==1 and
                not any(inv[k] for k in ('absent','duplicates','rings_left','rings_extra')),
                '示例孔系覆盖不完整')
         ensure(len(plan['groups'])==1 and len(plan['groups'][0][1])==inv['holes'],
-               '需要对整组等分孔合标')
+               '需要对整组同规格孔合标')
         dims=plan['dimensions']
         ensure(all(sum(kind=='d' and abs(value-d)<.001 for _,_,kind,value in dims)==1
-                   for d in [sample_diameter,part['pitch_mm']]),'孔径或分布圆未独立量取')
+                   for d in [sample_diameter,pitch]),'孔径或分布圆未独立量取')
+        for name in ('saved.json','portable.json'):
+            verified=verify_readback(case,json.loads((info/name).read_text('utf8')))
         ensure(plan['loop']['stop']=='stable' and not plan['loop']['remaining'],'排版仍有待处理项')
         with ZipFile(job['archive']) as package:
             ensure(len(package.namelist())==2 and not package.testzip(),'交付包内容或校验失败')
@@ -138,7 +141,8 @@ def reproduce(out=None):
                f'独立读回还有待确认问题，请查看 {report}')
     print(f"已生成并复核虚拟零件。含启动、出图、复开和审查共 {time.perf_counter()-started:.1f} 秒。")
     print(job['drawing'])
-    print('仅供练习。未核准生产工艺。')
+    print(case, json.dumps(verified,ensure_ascii=False))
+    print('仅核验练习件孔系与原生引用。外形、配合及工艺仍需审核。')
     return 0
 
 
@@ -147,7 +151,9 @@ def parse(argv):
     p=parser.add_subparsers(dest='action')
     p.add_parser('demo',help='演示孔标注审查和尺寸链排版，不需要 CAD')
     p.add_parser('doctor',help='检查运行环境，不启动 CAD').add_argument('--sample',action='store_true')
-    p.add_parser('reproduce',help='创建虚拟零件，原生出图，双复开和独立审查').add_argument('--out',type=Path)
+    sample=p.add_parser('reproduce',help='创建虚拟零件，原生出图，双复开和独立审查')
+    sample.add_argument('--out',type=Path)
+    sample.add_argument('--case',choices=('plate','flange','interrupted'),default='plate')
     q=p.add_parser('setup',help='保存本机配置。单项传 - 恢复自动选择')
     q.add_argument('--sw',dest='solidworks')
     for name in ('template','part-template','frame','standard','plan','language'):
@@ -293,7 +299,7 @@ def execute(argv=None):
         return 0
     if cmd=='reproduce':
         if doctor(sample=True):return 2
-        return reproduce(args.out)
+        return reproduce(args.out,args.case)
     if cmd in ('draw','loop'):
         from turret_cli import run
         from contextlib import nullcontext
