@@ -92,38 +92,108 @@ process.stdout.write(await accountHash(value,process.argv[1]));"""
     print('请现在保管好密码，重新安装不会重新显示。')
 
 
-def setup_forms(settings, enabling):
-    profile=read(DATA/'forms.json')
-    root=Path(profile['root']).expanduser().resolve()
-    menu=Path(profile.get('menu') or root).expanduser().resolve()
+def form_resources(profile, strict):
+    """Resolve the exact defaults used by both authoring and acceptance, without writing files."""
+    import xml.etree.ElementTree as ET
+    require(isinstance(profile,dict),'forms.json 须为对象，请参照 resources/forms.example.json')
+    def path(key):
+        value=profile.get(key)
+        require(isinstance(value,str) and value.strip(),'请在 forms.json 填写 '+key)
+        return Path(value).expanduser().resolve()
+
+    root=path('root')
+    menu=path('menu') if profile.get('menu') else root
     pattern=profile.get('pattern','A{size}ME')
-    require(pattern.count('{size}')==1 and not any(c in pattern.replace('{size}','') for c in '{}\\/:'),
-            '图幅文件名应包含一个 {size}')
+    require(isinstance(pattern,str) and pattern.count('{size}')==1 and
+            not any(c in pattern.replace('{size}','') for c in '{}\\/:*?"<>|'),
+            'forms.json 的 pattern 必须含一个 {size}，不带路径或扩展名，例如 A{size}Shop')
     standard=profile.get('standard','drawing.sldstd')
-    require(Path(standard).name==standard and standard.lower().endswith('.sldstd'),'请核实文档属性文件名')
-    settings['formats']=[pattern.format(size=i)+'.slddrt' for i in range(5)]
+    require(isinstance(standard,str) and Path(standard).name==standard and standard.lower().endswith('.sldstd'),
+            '请在 forms.json 的 standard 填写 .sldstd 文件名')
+    formats=[pattern.format(size=i)+'.slddrt' for i in range(5)]
     tab=menu/'自定义属性/工艺图属性.drwprp'
     if not tab.is_file():
         tab=root/'自定义属性/工程图属性.drwprp'
-    people={k:str((profile.get('people') or {}).get(k) or '').strip() for k in ROLES}
+    defaults=profile.get('people') or {}
+    require(isinstance(defaults,dict),'请按示例将 forms.json 的 people 填为人员字段和默认值')
+    people={k:str(defaults.get(k) or '').strip() for k in ROLES}
+    required={}
+    for n in (4,3):
+        stem=pattern.format(size=n)
+        doc=root/'文件模板'/(stem+'.drwdot')
+        frame=root/'图纸格式'/formats[n]
+        required[doc]='文件模板或 pattern'
+        required[frame]='图纸格式或 pattern'
+        local=menu/'工艺图纸'/(stem+'.DRWDOT')
+        linked=menu/'图纸格式'/formats[n]
+        if (local.is_file() and linked.is_file() and doc.is_file() and frame.is_file()
+                and local.stat().st_mtime_ns>=doc.stat().st_mtime_ns and linked.stat().st_mtime_ns>=frame.stat().st_mtime_ns):
+            required[local]='夹具菜单模板'
+            required[linked]='夹具菜单图框'
+            required[menu/'文档属性'/standard]='同步夹具菜单的文档属性'
+    required.update({root/'文档属性'/standard:'standard',tab:'自定义属性',path('part_template'):'part_template',path('material'):'material'})
+    if strict:
+        errors=[]
+        for file,label in required.items():
+            try:
+                with file.open('rb') as stream:
+                    if stream.read(1):
+                        continue
+            except OSError:
+                pass
+            errors.append(label+'  '+str(file))
+        require(not errors,'以下资源缺失、为空或不可读。请按实际文件名修正 forms.json 或补回文件。\n'+'\n'.join(errors))
     if tab.is_file():
-        import xml.etree.ElementTree as ET
-        for item in ET.parse(tab).iter('Control'):
-            k=item.get('PropName')
-            if k in ROLES and not people[k]:
-                people[k]=(item.get('DefaultValue') or '').strip()
+        try:
+            controls=ET.parse(tab)
+        except (OSError,ET.ParseError,LookupError,ValueError) as e:
+            if strict:
+                raise SystemExit('无法读取工程图属性页，请检查 .drwprp 和编码  '+str(tab)+'  '+str(e)) from e
+        else:
+            for item in controls.iter('Control'):
+                k=item.get('PropName')
+                if k in ROLES and not people[k]:
+                    people[k]=(item.get('DefaultValue') or '').strip()
+    if strict:
+        missing=[k for k in ROLES if not people[k]]
+        require(not missing,'请在属性页 DefaultValue 或 forms.json 的 people 补齐 '+'、'.join(missing))
+    fixture=dict(shared=str(root),menu=str(menu),pattern=pattern,standard=standard)
+    process={**profile,'root':str(root),'menu':str(menu),'tab':tab.name,'properties':str(tab),
+             'people':people,'pattern':pattern,'standard':standard,
+             'part_template':str(path('part_template')),'material':str(path('material'))}
+    return formats,people,fixture,process
+
+
+def resolve_forms(strict):
+    try:
+        return form_resources(read(DATA/'forms.json'),strict)
+    except (OSError,ValueError,TypeError) as exc:
+        raise SystemExit('请检查 '+str(DATA/'forms.json')+' 和本地资源  '+str(exc)) from exc
+
+
+def setup_forms(settings,enabling):
+    formats,people,fixture,process=resolve_forms(enabling)
     if enabling:
-        for n in (4,3):
-            stem=pattern.format(size=n)
-            for file in (root/'文件模板'/(stem+'.drwdot'),root/'图纸格式'/(stem+'.slddrt'),
-                         root/'文档属性'/standard,tab,Path(profile['part_template']),Path(profile['material'])):
-                require(file.is_file(),'请在 '+str(DATA/'forms.json')+' 指定可用的本地图纸资源，缺少 '+str(file))
-        require(all(people.values()),'请先在本机属性页或 forms.json 中配置实际签署人员')
         require(Path(settings['codex']).is_file(),'请用 --codex 指定已登录的本机 Codex 可执行文件')
-    settings['people']=people
-    put(FROZEN/'fixture/process-menu.json',dict(shared=str(root),menu=str(menu),pattern=pattern,standard=standard))
-    put(FROZEN/'forms/profile.json',{**profile,'root':str(root),'menu':str(menu),'tab':tab.name,
-                                    'properties':str(tab),'people':people,'pattern':pattern,'standard':standard})
+    settings.update(formats=formats,people=people)
+    put(FROZEN/'fixture/process-menu.json',fixture)
+    put(FROZEN/'forms/profile.json',process)
+
+
+def check_forms(installed):
+    formats,people,fixture,process=resolve_forms(True)
+    if installed:
+        settings=read(DATA/'settings.json')
+        require(settings.get('workerMode')=='local' and Path(settings['codex']).is_file(),
+                '请核实正式工位模式和 Codex 路径')
+        require(settings.get('formats')==formats and settings.get('people')==people and
+                read(FROZEN/'fixture/process-menu.json')==fixture and
+                read(FROZEN/'forms/profile.json')==process,
+                '本机图框或人员配置已更新，请停止服务、重跑 setup.py 后重启')
+        print(json.dumps(dict(formats=formats,people=people),ensure_ascii=False))
+    else:
+        print('静态检查通过。A4、A3 图纸格式  '+formats[4]+'  '+formats[3])
+        print('已核对文件可读性及四项人员默认值。图签链接和原生载入仍须在 SOLIDWORKS 核实。')
 
 
 def enable(args,cfg):
@@ -149,9 +219,17 @@ def main():
     parser.add_argument('--codex')
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument('--prepare',action='store_true')
+    mode.add_argument('--check-forms',action='store_true',help='只读检查 A4、A3 图框、材料库和人员默认值')
+    mode.add_argument('--check-installed',action='store_true',help='核对当前配置与工作副本')
     mode.add_argument('--enable-codex-workers',action='store_true')
     parser.add_argument('--accept-local-execution',action='store_true')
     args=parser.parse_args()
+    if args.check_forms or args.check_installed:
+        try:
+            check_forms(args.check_installed)
+        except (OSError,ValueError,KeyError) as exc:
+            raise SystemExit('请检查本机工作站资源并重跑 setup.py  '+str(exc)) from exc
+        return
     node=shutil.which('node')
     require(node and int(subprocess.check_output([node,'-p','process.versions.node.split(".")[0]'],text=True))>=24,
             '需要 Node.js 24 或更高版本。请安装后重新打开终端。')

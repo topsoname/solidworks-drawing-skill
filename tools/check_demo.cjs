@@ -8,27 +8,65 @@ const {pathToFileURL} = require('node:url');
 async function check(page, kind) {
   await page.click('[data-sample="'+kind+'"]');
   await page.waitForSelector('canvas');
-  await page.waitForFunction(()=>document.querySelector('canvas')?.width>0);
+  await page.waitForFunction(()=>document.querySelector('canvas')?.width>0&&document.querySelector('#modelmsg')?.hidden);
+  const ready=page.locator('#place'),blank=page.locator('#blankConfirmed');
+  if(kind!=='fixture'){
+    assert.ok(await blank.isChecked());
+    assert.ok(await ready.isEnabled());
+  }
   if (kind === 'disc') {
     assert.match(await page.innerText('#outline'), /151/);
     await page.fill('[data-amount="outer"]', '2');
     assert.match(await page.innerText('#outline'), /152/);
+    assert.ok(!await blank.isChecked());
+    assert.ok(await ready.isDisabled());
+    await blank.check();
+  }
+  if(kind==='plate'){
+    await blank.uncheck();
+    assert.ok(await ready.isDisabled());
+    await page.check('#editBlank [name=blankMode][value=custom]');
+    await page.fill('#reviseBlankInfo','10');
+    await page.click('#applyBlank');
+    assert.ok(!await blank.isChecked());
+    await blank.check();
   }
   let selected;
   if (kind === 'fixture') {
+    assert.equal(await blank.count(),0);
+    await ready.click();
+    assert.match(await page.innerText('#finalCheck'),/本序孔范围[\s\S]*面 2（Φ12）/);
+    await page.click('#returnEdit');
+    await page.waitForSelector('#finalCheck',{state:'detached'});
     if (await page.isVisible('#fxEdit')) await page.click('#fxEdit');
     const faces=page.locator('#fxMount');
     const options=await faces.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value).filter(v=>/^\d+$/.test(v)));
     const original=await faces.inputValue();
     const target=options.find(v=>v!==original);
     assert.ok(target);
+    const side=options.find(v=>v!==original&&v!==target);
+    assert.ok(side);
+    await faces.selectOption(side);
+    assert.ok(await ready.isDisabled());
+    assert.match(await page.innerText('#submitbar'),/实测有 0 个孔口/);
     selected=Number(target);
     await faces.selectOption(target);
     if (await page.isVisible('#fxDone')) await page.click('#fxDone');
   }
+  assert.ok(await ready.isEnabled(),await page.innerText('.layout'));
   await page.click('#place');
+  const text=await page.innerText('#finalCheck');
+  if(kind==='disc'){
+    assert.match(text,/默认毛坯.*Φ160 × 72/);
+    assert.match(text,/本序外圆[\s\S]*Φ152/);
+    assert.match(text,/本序内孔[\s\S]*Φ35/);
+    assert.match(text,/实际单边共 3\.5 mm/);
+  }
+  if(kind==='plate')assert.match(text,/自填毛坯.*板厚 10 mm/);
+  if(kind==='fixture')assert.match(text,/本序孔范围[\s\S]*面 1（Φ10）/);
   const submit=page.locator('#finalPlace');
   assert.ok(await submit.isDisabled());
+  assert.equal(await page.locator('input.ack').count(),1);
   await page.locator('input.ack').check();
   const [file]=await Promise.all([page.waitForEvent('download'),submit.click()]);
   const orders=JSON.parse(await readFile(await file.path(),'utf8'));
@@ -37,8 +75,44 @@ async function check(page, kind) {
   assert.equal(order.demo,true);
   assert.equal(order.dispatched,false);
   assert.equal(order.request.type,kind==='disc'?'turn':kind);
-  if(kind==='disc')assert.ok(Object.values(order.plan.picks).some(p=>Number(p.allow)===2));
-  if(kind==='fixture')assert.equal(order.plan.mount,selected);
+  const m=order.manufacturing;
+  assert.equal(m.files.length,kind==='fixture'?1:2);
+  assert.equal(m.units,'mm');
+  if(kind!=='fixture'){
+    assert.equal(m.blankConfirmed,true);
+    assert.equal(order.plan.blankConfirmed,true);
+    assert.equal(order.request.blankMode,m.blankMode);
+    assert.ok(text.includes(m.blankSummary));
+  }
+  if(kind==='disc'){
+    assert.ok(Object.values(order.plan.picks).some(p=>Number(p.allow)===2));
+    assert.equal(m.blankMode,'default');
+    assert.equal(m.blankFacts.outerMm,160);
+    assert.deepEqual(m.turning.outer,[66,84,152]);
+    assert.deepEqual(m.turning.inner,[35]);
+    assert.deepEqual(m.turning.lands.map(t=>t.diameter),[66,84,152,84,35]);
+    assert.equal(m.smallSteps.length,1);
+    const [s]=m.smallSteps;
+    assert.deepEqual([s.normalPerSideMm,s.extraFromStepMm,s.remainingPerSideMm],[1.5,2,3.5]);
+    assert.ok(text.includes(s.description));
+    for(const id of s.deferFaces)assert.equal(m.faces[id-1].mode,'later');
+    assert.equal(m.faces[s.retainFace-1].mode,'rough');
+  }
+  if(kind==='plate'){
+    assert.equal(m.blankMode,'custom');
+    assert.equal(m.blankInfo,'板厚 10 mm');
+    assert.equal(Number(m.confirmed.stock),10);
+    assert.equal(m.faces.filter(f=>f.kind==='hole'&&f.mode==='laser').length,4);
+  }
+  if(kind==='fixture'){
+    assert.equal(order.plan.mount,selected);
+    assert.equal(m.confirmed.mount.face,selected+1);
+    assert.equal(m.blankMode,undefined);
+    assert.ok(text.includes(m.confirmed.holeScope));
+    assert.deepEqual(m.confirmed.deferredHoles.map(h=>h.entryFace),[1,1]);
+    assert.ok(m.confirmed.deferredHoles.every(h=>h.xyz[2]===0&&h.wallFaces.length===1));
+    assert.ok(m.technicalItems.length>0);
+  }
   await page.waitForSelector('#finalCheck',{state:'detached'});
   console.log('Offline demo OK',kind);
 }
@@ -49,10 +123,34 @@ async function check(page, kind) {
     const page=await browser.newPage({offline:true,viewport:{width:1360,height:950}});
     page.setDefaultTimeout(10000);
     const errors=[];
-    page.on('pageerror',e=>errors.push(e.message));
+    page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
     page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push('Network request from offline HTML');});
     await page.goto(pathToFileURL(path.resolve(__dirname,'../docs/index.html')).href);
+    assert.equal(await page.locator('input[type=file],a[href^=http]').count(),0);
     for (const kind of ['disc','plate','fixture'])await check(page,kind);
+    await page.click('[data-sample="disc"]');
+    await page.uncheck('#blankConfirmed');
+    await page.check('#editBlank [name=blankMode][value=custom]');
+    await page.fill('#reviseBlankInfo','圆钢 Φ150 × 72 mm');
+    await page.click('#applyBlank');
+    assert.match(await page.innerText('#blankConflict'),/Φ150 小于本序所需 Φ151/);
+    assert.ok(await page.isDisabled('#place'));
+    await page.fill('#reviseBlankInfo','圆钢 Φ155 × 72 mm');
+    await page.click('#applyBlank');
+    await page.check('#blankConfirmed');
+    await page.click('#place');
+    assert.match(await page.innerText('#finalCheck'),/自填毛坯.*Φ155/);
+    assert.ok(await page.isDisabled('#finalPlace'));
+    await page.click('#returnEdit');
+    await page.waitForSelector('#finalCheck',{state:'detached'});
+    await page.uncheck('#blankConfirmed');
+    await page.check('#editBlank [name=blankMode][value=default]');
+    await page.click('#applyBlank');
+    await page.check('#blankConfirmed');
+    await page.click('#place');
+    assert.match(await page.innerText('#finalCheck'),/默认毛坯.*Φ160/);
+    assert.doesNotMatch(await page.innerText('#finalCheck'),/Φ155/);
+    console.log('Offline demo OK blank conflict and correction');
     assert.deepEqual(errors,[]);
   } finally {
     await browser.close();

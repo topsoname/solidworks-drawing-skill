@@ -147,6 +147,74 @@ def table_records(doc):
     return values
 
 
+def _hole_circles(ann,geometry):
+    # Keep the actual model circle. The proof reader normalizes the axis
+    # sign, so the opening side must come from the adjacent planar face.
+    from turret_proof import _targets
+    edges=_targets(ann,geometry)
+    circles=[]
+    for edge in edges:
+        if edge[0]!='edge' or edge[1][0]!='circle':
+            continue
+        _,center,axis,radius,sweep=edge[1][:5]
+        normals=[f[4] for f in edge[2] if f[0]=='face' and f[1]==4001]
+        circles.append(dict(center=center,radius=radius,axis=axis,sweep=sweep,
+                            normal=normals[0] if len(normals)==1 else None))
+    return circles
+
+
+def _hole_evidence(doc,drawing,call):
+    """Associate independently reopened native hole annotations with their edges."""
+    from drawing_review import _active,_activate,_sheet_views
+    from turret_proof import _Geometry,_numbers
+    current=_active(doc)
+    pages=list(call(doc.GetSheetNames))
+    views={(v['sheet'],v['name']):v for v in drawing['views']}
+    ensure(len(views)==len(drawing['views']),'同一图纸页中存在重名视图')
+    pending={}
+    for mark in drawing['marks']:
+        if not mark.get('hole_callout'):
+            continue
+        key=(mark['sheet'],mark['view'],mark['name'])
+        ensure(all(key) and key not in pending,'原生孔标缺少图纸页、视图或唯一名称')
+        pending[key]=mark
+    updates=[]
+    try:
+        for sheet in pages:
+            _activate(doc,sheet)
+            # A hole table on any sheet takes the existing table-only route.
+            # Leave its rows, labels and acceptance rules completely untouched.
+            if any(tb.HoleTable is not None for tb in doc.GetFirstView.GetTableAnnotations or ()):
+                return False
+            for name,view in _sheet_views(doc,sheet).items():
+                record=views.pop((sheet,name),None)
+                ensure(record is not None,'工程图复核时视图与原生视图清单不符')
+                transform=view.ModelToViewTransform.ArrayData
+                ensure(len(transform)>=13 and transform[12]>0,'孔标所在视图缺少有效的变换矩阵')
+                matrix=_numbers(transform[:13],8)
+                normal=[matrix[i] for i in (2,5,8)]
+                updates.append((record,dict(viewNormal=normal)))
+                if not any((s,v)==(sheet,name) for s,v,_ in pending):
+                    continue
+                geom=_Geometry(name,call)
+                geom.owner=view
+                geom.matrix=matrix
+                geom.scale=geom.matrix[12]
+                for ann in call(view.GetAnnotations) or ():
+                    if ann.GetType!=4 or not ann.GetSpecificAnnotation.IsHoleCallout:
+                        continue
+                    key=(sheet,name,ann.GetName)
+                    mark=pending.pop(key,None)
+                    ensure(mark is not None,'原生孔标名称或所属视图在复核时发生变化')
+                    updates.append((mark,dict(viewNormal=normal,circles=_hole_circles(ann,geom))))
+        ensure(not views and not pending and pages==list(call(doc.GetSheetNames)),'未能逐页核对原生孔标的视图及挂接位置')
+    finally:
+        _activate(doc,current)
+    for record,values in updates:
+        record.update(values)
+    return True
+
+
 def verify(api,job,model,part,doc):
     from process_source import _drawing,summarize
     load_fixture()
@@ -158,4 +226,6 @@ def verify(api,job,model,part,doc):
                             material=str(model.MaterialIdName or '')),drawing)
     evidence['fixture']=True
     evidence['tables']=table_records(doc)
+    if not evidence['tables'] and _hole_evidence(doc,drawing,api.call):
+        evidence['fixtureHoleEvidence']=1
     return evidence

@@ -28,11 +28,17 @@ function fixture(t){
     rmSync(home,{recursive:true,force:true});
   });
   const db=connect();
-  const parts=[{outputId:'W11'},{outputId:'W22'},{outputId:'W33'}];
-  const pairs=parts.map((p,i)=>({part:2*i,drawing:2*i+1,title:p.outputId}));
-  const d=db.newIntake(owner.id,{submitter:owner.name,pairs,parts},at);
-  db.saveIntake(d.id,{state:'ready'});
-  const [complete,active,failed]=db.admit(d.id,owner.id,[{},{},{}],at);
+  const [complete,active,failed]=['W11','W22','W33'].map(outputId=>{
+    const spec={type:'shaft',stock:'',surfaces:['outer','end'],allowance:'2',blankMode:'default'};
+    const parts=[{outputId,request:spec,spec:{type:'shaft',material:'DEMO-10'}}];
+    const pairs=[{part:0,drawing:1,title:outputId,spec}];
+    const files=['SLDPRT','SLDDRW'].map(ext=>({name:outputId+'.'+ext,size:120}));
+    const d=db.newIntake(owner.id,{submitter:owner.name,spec,files,pairs,parts},at);
+    db.saveIntake(d.id,{state:'ready'});
+    const [job]=db.admit(d.id,owner.id,[{confirmed:true,reviewed:true,blankConfirmed:true}],at);
+    return job;
+  });
+  assert.equal(new Set([complete.intake,active.intake,failed.intake]).size,3);
   db.move(complete.id,'starting',{state:'complete',output:{path:home,files:[1,2,3,4]}},at+200);
   db.move(failed.id,'starting',{state:'failed'},at+300);
   return {db,connect,reopen:()=>{stores.pop().close();return connect();},id:complete.id,active:active.id,failed:failed.id};

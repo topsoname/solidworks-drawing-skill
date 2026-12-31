@@ -1,4 +1,5 @@
 import {technicalItems} from '../public/fixture-technical.mjs';
+import {fixtureScope} from './fixture-scope.mjs';
 import {fixtureDecisions,fixtureText} from '../public/fixture.mjs';
 import {join,resolve,basename,extname} from 'node:path';
 import {createReadStream,createWriteStream,constants} from 'node:fs';
@@ -9,7 +10,7 @@ import {Transform} from 'node:stream';
 import {Problem,check} from './access.mjs';
 import {uid,localTime,phrases} from './store.mjs';
 import {blanks,types,methods,heat,isPlate,isFixture,stem,work,requestSummary} from '../public/spec.mjs';
-import {stepPlan,humanTarget,sideModes,plateOrigin} from '../public/plan.mjs';
+import {stepPlan,deferredIds,turningCuts,humanTarget,sideModes,plateOrigin} from '../public/plan.mjs';
 
 export const inputDir=(home,id)=>join(home,'intakes',id);
 export const sourceDir=(home,input,i)=>join(inputDir(home,input.sourceId||input.id),'source',String(input.itemMap?.[i]??i));
@@ -96,6 +97,15 @@ function fixtureCopies(job,copies){
 async function storedFile(path,expected){
   return (await regular(path)).size===expected.size&&await hash(path)===expected.digest;
 }
+function fixtureOrderScope(part,plan){
+  const choices=fixtureDecisions(part,plan);
+  const {omitted,summary}=fixtureScope(part,plan);
+  if(omitted.length){
+    choices.holeScope=summary;
+    choices.deferredHoles=omitted.map(h=>({entryFace:h.entry+1,wallFaces:h.faces.map(id=>id+1),xyz:h.xyz}));
+  }
+  return choices;
+}
 export function order(job){
   const {part:p,plan,spec:s}=job;
   if(isFixture(s))return {task:job.id,created:format(job.created),submitter:job.submitter,kind:'fixture',process:types[s.type],
@@ -104,16 +114,25 @@ export function order(job){
     ...(p.request?.technical!==undefined?{technicalItems:technicalItems(p.request.technical)}:{}),
     ...(job.originalTechnical!==undefined&&job.originalTechnical!==p.request?.technical?
       {originalTechnicalItems:technicalItems(job.originalTechnical)}:{}),
-    confirmed:fixtureDecisions(p,plan)};
+    confirmed:fixtureOrderScope(p,plan)};
   const datum=p.rows.find(r=>String(r.id)===plan.datum);
   return {task:job.id,created:format(job.created),submitter:job.submitter,process:types[s.type],
     number:p.id,version:p.rev,name:p.name,configuration:p.config,roughNumber:p.outputId,roughVersion:'00',
     material:s.material,blank:blanks[s.blank]||'按实际毛坯',heat:heat[s.heat]+(s.level?' '+s.level:''),finishRequirement:p.finishNotes,
+    ...(p.request?.blankMode?{blankMode:p.request.blankMode,blankConfirmed:plan.blankConfirmed===true}:{}),
+    ...(p.blankSummary?{blankSummary:p.blankSummary}:{}),
+    ...(p.blankFacts?{blankFacts:p.blankFacts}:{}),
+    ...(p.request?.blankInfo?{blankInfo:p.request.blankInfo}:{}),
+    ...(job.originalBlankMode&&job.originalBlankMode!==p.request?.blankMode?{originalBlankMode:job.originalBlankMode}:{}),
+    ...(job.originalBlankInfo&&job.originalBlankInfo!==p.request?.blankInfo?
+      {originalBlankInfo:job.originalBlankInfo}:{}),
     modelDimensions:p.extent,axis:p.axis,center:p.center,units:'mm',initial:p.request,confirmed:s,notes:p.hints,
     sourcePair:p.sourcePair,sources:p.sources,requirements:p.brief||'',originalText:job.originalText||p.brief||'',
     finalReview:job.finalReview,
+    ...(p.turnScope?{turning:turningCuts(p,plan)}:{}),
     ...(!isPlate(s)&&p.shoulders?.length?{smallSteps:stepPlan(p,plan).map(t=>({
-      kind:t.kind,height:t.height,retainFace:t.keep+1,deferFaces:[t.drop+1,t.join+1],target:t.to,description:t.label
+      kind:t.kind,height:t.height,retainFace:t.keep+1,deferFaces:deferredIds(t).map(id=>id+1),deferredFace:t.drop+1,
+      transitionFace:t.join+1,target:t.to,description:t.label,...t.stock
     }))}:{}),
     datum:datum?datum.title:plateOrigin[plan.origin],outline:sideModes[plan.outline]||'',corner:plan.radius,
     faces:p.rows.map(r=>{const pick=plan.picks[r.id];return {face:r.id+1,kind:r.kind,name:r.title,location:r.label,
@@ -132,6 +151,7 @@ export function inputText(job){
       '图类  工装图 · '+c.category,'安装面  '+(c.mount?describe(c.mount):'无'),
       ...(c.contacts.length||c.noContact?['主要接触面  '+(c.contacts.map(describe).join('、')||'无')]:[]),
       '定位基准  '+c.datum+' '+c.datumFaces.map(describe).join('、'),'加工范围  '+c.machining,'孔  '+c.holes,
+      ...(c.holeScope?['本序孔范围  '+c.holeScope]:[]),
       '','本件最终要求',o.requirements,...tech,'','提交前完整性核对  '+(o.finalReview?.verified?'已确认':'未确认'),...original,''].join('\r\n');
   }
   const data=['粗加工工艺输入单','单位  mm','',
@@ -140,6 +160,12 @@ export function inputText(job){
     '提交人  '+o.submitter+'    提交时间 '+o.created+'（北京时间）',
     '任务号  '+o.task,'模型配置  '+o.configuration,
     '材料  '+o.material+'    毛坯  '+o.blank+'    '+o.heat,
+    ...(o.blankMode?['毛坯选择  '+(o.blankMode==='default'?'使用默认毛坯':'自行填写毛坯'),
+      '毛坯单独确认  '+(o.blankConfirmed?'已确认':'未确认')]:[]),
+    ...(o.blankSummary?['毛坯复核  '+o.blankSummary]:[]),
+    ...(o.blankInfo?['毛坯情况  '+o.blankInfo]:[]),
+    ...(o.originalBlankMode?['预检前毛坯选择（仅存档）  '+(o.originalBlankMode==='default'?'使用默认毛坯':'自行填写毛坯')]:[]),
+    ...(o.originalBlankInfo?['预检前毛坯情况（仅存档，'+(o.blankInfo?'已更新':'已清空')+'）  '+o.originalBlankInfo]:[]),
     '模型外形  '+o.modelDimensions.join(' × ')+'    基准  '+o.datum,
     ...(o.sources||[]).map(f=>'配套原件  '+f.name),
     o.originalText&&o.originalText!==o.requirements?'最初填写  '+o.originalText:'',
@@ -148,7 +174,9 @@ export function inputText(job){
       '初选加工面  '+requestSummary(o.initial)+'    Ra '+s.ra,
     o.finalReview?'提交前完整性确认  '+o.submitter+'    '+format(o.finalReview.at):'',
     o.outline?'外形  '+o.outline:'',o.corner?'根部处理  '+({R3:'深台阶 R3，已有大圆角保留',keep:'保留原有大圆角',sharp:'本序不另加圆角'}[o.corner]):'',
+    ...(o.turning?.grooves||[]).map(g=>'环槽  '+g.label+'。对应面 '+g.faces.join('、')),
     ...(o.smallSteps||[]).map(t=>'台阶合并  '+t.description+'。保留面 '+t.retainFace+'，面 '+t.deferFaces.join('、')+' 留后序，粗车模型与图不留此台阶。'),
+    ...(o.smallSteps?.length?['实际单边余量已含正常留量和台阶多留量，仅作复核，不重复加量，不在粗加图另标。']:[]),
     ...o.notes.map(n=>'核对  '+n),'','本次确认的逐面要求','面序号  |  模型位置  |  加工方式  |  单边余量  |  结果',
     ...o.faces.map(r=>[r.face,r.name+' '+r.location,r.action,r.allowance??'—',r.target].join('  |  ')),
     '','逐面要求已由提交人在网站确认。坐标为该配置下模型坐标。'];

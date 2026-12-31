@@ -37,6 +37,70 @@ def workspace(base):
     return site,home,env
 
 
+def check_forms(site,home,env):
+    """Only the disposable checkout is used. No CAD or agent is launched."""
+    root=home/'sample forms'
+    def save(path,body='fixture'):
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(body,encoding='utf8')
+    def check(ok):
+        q=subprocess.run([sys.executable,'-B','-Xutf8','setup.py','--check-forms'],cwd=site,
+                         env=env,capture_output=True,encoding='utf8',timeout=25)
+        assert (q.returncode==0)==ok,(q.stdout,q.stderr)
+        return q.stdout+q.stderr
+    config=json.loads((home/'forms.json').read_text('utf8'))
+    config.update(root=str(root),pattern='Studio-A{size}',material=str(root/'demo.sldmat'),
+                  part_template=str(root/'blank.prtdot'))
+    save(home/'forms.json',json.dumps(config))
+    assert 'Studio-A3' in check(False)
+    for n in (3,4):
+        save(root/'图纸格式'/f'Studio-A{n}.slddrt')
+        save(root/'文件模板'/f'Studio-A{n}.drwdot')
+    save(root/'文档属性'/config['standard'])
+    save(Path(config['material']))
+    save(Path(config['part_template']))
+    tab=root/'自定义属性/工程图属性.drwprp'
+    save(tab,'<Controls/>')
+    assert '批准人员' in check(False)
+    save(tab,'<Controls>'+''.join(f'<Control PropName="{k}" DefaultValue="Example" />'
+                                 for k in config['people'])+'</Controls>')
+    assert 'Studio-A4.slddrt' in check(True)
+    # Build only the local resource metadata. The disposable server is already stopped.
+    code="""import json,sys,setup
+s=setup.read(setup.DATA/'settings.json')
+s.update(workerMode='local',codex=sys.executable)
+setup.setup_forms(s,True)
+setup.put(setup.DATA/'settings.json',s)
+"""
+    subprocess.run([sys.executable,'-B','-Xutf8','-c',code],cwd=site,env=env,check=True,timeout=20)
+    test="""import assert from 'node:assert/strict';
+import {readFile,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {checkForms} from './lib/form-check.mjs';
+const home=process.env.DRAWING_PORTAL_HOME;
+const cfg=JSON.parse(await readFile(join(home,'settings.json'),'utf8'));
+const path=join(home,'forms.json');
+const original=await readFile(path,'utf8');
+const next=JSON.parse(original);
+assert.equal(cfg.formats[4],'Studio-A4.slddrt');
+await checkForms(cfg,home);
+const log=console.error;
+console.error=()=>{};
+try{
+  next.people['设计人员']='Changed';
+  await writeFile(path,JSON.stringify(next));
+  await assert.rejects(checkForms(cfg,home),e=>e.status===503&&!e.message.includes(home));
+  await checkForms({...cfg,workerMode:'prepare'},home);
+  await writeFile(path,original);
+  const stale={...cfg,people:{}};
+  await assert.rejects(checkForms(stale,home),e=>e.status===503);
+  await checkForms(cfg,home);
+}finally{ console.error=log; }
+"""
+    subprocess.run(['node','--input-type=module'],input=test.encode(),cwd=site,env=env,check=True,timeout=70)
+    print('Custom sheet names, missing resources, sign-off fields and stale configuration OK')
+
+
 def smoke(browser=False):
     with tempfile.TemporaryDirectory(prefix='sw-portal-') as path:
         base=Path(path).resolve()
@@ -62,7 +126,8 @@ def smoke(browser=False):
         assert (site/'frozen/process/scripts/engine/worker_tasks.py').is_file()
         if os.name=='nt':
             code="""import sys;sys.path.insert(0,'cad');import bridge;bridge.install()
-import fixture_source,portal_worker
+import fixture_source,portal_worker,rough_iso,rough_ink
+from annotation_ink import arrow_line_contacts
 with fixture_source.fixture_scope():
     import factory_table_pm,factory_profile,factory_holes,fixture_native
     assert fixture_source.template_name(factory_profile) is None
@@ -105,6 +170,7 @@ import operations,drawingsw,turnjob,target,trial_native,inspect_stage
             if server.poll() is None:
                 server.terminate()
                 server.wait(timeout=15)
+        check_forms(site,home,env)
 
 
 if __name__=='__main__':

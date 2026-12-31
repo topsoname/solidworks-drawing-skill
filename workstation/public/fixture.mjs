@@ -3,6 +3,7 @@ import {parseBrief} from './instructions.mjs';
 import {grade} from './spec.mjs';
 import {requireContact,briefForPart,surfaceDefaults} from './fixture-profile.mjs';
 import {suggestFaces,isRecessFloor} from './fixture-suggest.mjs';
+import {fixtureScope} from './fixture-hole-scope.mjs';
 export {requireContact, suggestFaces, isRecessFloor};
 export const fixtureText=(p,role=p.role)=>briefForPart(p.brief,p.name,role);
 export const fixtures={base:'底板',pier:'墩子',block:'块件',other:'通用夹具'};
@@ -73,7 +74,10 @@ function weldError(raw,part){
   if(omitted&&positive.length&&!/(?:其他|其余|除外|仅|只|外侧|内侧|正面|背面|面\d+)/.test(raw))return '本件同时要求标焊和不标焊，请核对适用部位';
   if((!part.weld||omitted)&&!positive.length)return '';
   const form=/角焊|对接焊|坡口焊|塞焊|槽焊|点焊|缝焊|堆焊|焊脚|焊缝形式(?:为|:|=)?(?:V|U|X|K|I|Y)型?/i.test(raw);
-  const size=/(?:焊脚|焊缝高度|焊深|熔深|坡口|焊缝尺寸|焊接尺寸|角焊缝|焊缝|焊点|焊脚高度|[az])(?:为|=|:|尺寸)?(?:[1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)|全熔透|焊缝(?:按|取)模型|焊缝尺寸按模型|(?:不标|省略)(?:焊脚|焊缝尺寸)/i.test(raw);
+  // Ra is a surface finish. Only a standalone a or z specifies a weld size.
+  // A drawing can explicitly delegate that size to the welding procedure.
+  const byProcedure=/(?:焊脚(?:尺寸)?|焊缝尺寸|焊接尺寸)(?:(?:及|和|、)(?:施焊|焊接|焊缝)范围)?(?:均)?(?:按|依照|执行)(?:已批准的)?(?:焊接工艺(?:卡|规程)?|WPS)/i.test(raw);
+  const size=byProcedure||/(?:焊脚|焊缝高度|焊深|熔深|坡口|焊缝尺寸|焊接尺寸|角焊缝|焊缝|焊点|焊脚高度|(?:^|[^A-Za-z0-9])[az])(?:为|=|:|尺寸)?(?:[1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)|全熔透|焊缝(?:按|取)模型|焊缝尺寸按模型|(?:不标|省略)(?:焊脚|焊缝尺寸)/i.test(raw);
   const place=/接头|接缝|拼接|交接|周边|周围|四周|双侧|两侧|单侧|全周|所有|全部|每处|各处|面\d+|连接处|焊接部位|焊缝按模型/.test(raw);
   if(!form||!size||!place)return '请在工艺要求中写明焊接部位、形式和尺寸，若不标焊缝请写明';
   if(/断续焊|间断焊/.test(raw)&&(!/(?:段长|焊长|每段|长度|长)(?:为|:|=)?\d+/.test(raw)||!/(?:间距|节距|段距|间隔)(?:为|:|=)?\d+/.test(raw)))
@@ -122,6 +126,10 @@ export function fixtureErrors(o,p) {
   const {error:roughness}=surfaceValues(info,o),weld=weldError(raw+'\n'+(p.request?.technical||'').normalize('NFKC').replace(/[ \t]/g,''),p);
   if(roughness)e.text=roughness;
   if(weld)e.weld=weld;
+  if(!e.mount&&!e.text&&!e.role){
+    const scope=fixtureScope(p,o);
+    if(scope.error)e.text=scope.error;
+  }
   if(o.confirmed!==true||o.reviewed!==true)e.confirm='请在提交前核对本件要求';
   return e;
 }

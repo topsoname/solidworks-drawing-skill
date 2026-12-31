@@ -2,10 +2,11 @@ import {resumeFixture} from './fixture.mjs';
 import {renderFixture,fixtureFocus,chooseFixture,fixtureSummary} from './fixture-review.mjs';
 import {api,esc,$,$$,toast} from './app.mjs';
 import {icon} from './art.mjs';
-import {types,methods,isFixture,isPlate,numeric,validMaterial} from './spec.mjs';
-import {applySteps,stepPlan,suggest,choices,amount,planErrors,outlineSize,humanTarget,families,usesStock,plateOrigin,sideModes} from './plan.mjs';
+import {types,methods,isFixture,isPlate,blankInfoError,validMaterial} from './spec.mjs';
+import {applySteps,stepPlan,suggest,choices,amount,planErrors,outlineSize,humanTarget,families,usesStock,plateOrigin,sideModes,turningCuts} from './plan.mjs';
 import {detectProcess,parseBrief} from './instructions.mjs';
 import {MeshView} from './mesh.mjs';
+import {unsupportedRetainedFace} from './blank-info.mjs';
 
 const opt=(v,t,active)=>'<option value="'+esc(v)+'" '+(String(v)===String(active)?'selected':'')+'>'+esc(t)+'</option>';
 const list=(vals,active)=>Object.entries(vals).map(([v,t])=>opt(v,t,active)).join('');
@@ -15,11 +16,63 @@ const point=(part,row,p)=>humanTarget(row,p.picks[row.id],part);
 const member=(rows,k)=>rows.filter(r=>r.kind===k);
 const renderTitle=r=>'<b>'+esc(r.title)+'</b><small>'+esc(r.label)+'</small>';
 const groupCounts=(rows,p)=>unique(rows.map(r=>p.picks[r.id].mode)).map(m=>[m,rows.filter(r=>p.picks[r.id].mode===m).length]);
-const unconfirmed=plan=>({...plan,confirmed:false,reviewed:false});
+const unconfirmed=(plan,fixture=false)=>({...plan,confirmed:false,reviewed:false,...(fixture?{}:{blankConfirmed:false})});
 const pendingErrors=(o,p)=>planErrors({...o,confirmed:true,reviewed:true},p,p.spec);
 const radii={R3:'深台阶 R3，保留大圆角',keep:'保留已有大圆角',sharp:'本序不增加圆角'};
-const original=p=>({text:p.brief||p.request?.text||'',stock:p.spec.stock||'',material:''});
+export const blankData=r=>r?.blankMode==='default'?{blankMode:'default'}:
+  r?.blankMode==='custom'?{blankMode:'custom',blankInfo:(r.blankInfo||'').trim()}:{};
+export function clearBlank(r){delete r.blankMode;delete r.blankInfo;}
+const plateValue=r=>(r.blankInfo||'').match(/^板厚\s*(.*?)\s*mm$/i)?.[1]||'';
+export const blankProblem=r=>blankInfoError(r,true);
+export const blankField=id=>'<div class="blankchoice" role="group" aria-label="毛坯情况">'+
+  '<div class="blankmodes"><strong>毛坯情况 <em>必选</em></strong>'+
+  '<label><input type="radio" name="blankMode" value="default" required autocomplete="off">使用默认毛坯</label>'+
+  '<label><input type="radio" name="blankMode" value="custom" required autocomplete="off"><span class="customname"></span></label></div>'+
+  '<small class="blankhint">按本件资料和同类工序选用，特殊来料请自填。</small>'+
+  '<div class="blankline" hidden><input type="text" class="basic" id="'+id+'" autocomplete="off" maxlength="200"><span>mm</span></div>'+
+  '<div class="error blankerror" role="alert"></div></div>';
+export function syncBlank(id,r,type,changed){
+  const field=$('#'+id);
+  if(!field)return;
+  const box=field.closest('.blankchoice'),plate=type==='plate';
+  const group=plate?'plate':'turn';
+  if(box.dataset.group&&box.dataset.group!==group)clearBlank(r);
+  box.dataset.group=group;
+  if(r.blankMode==null)r.blankMode=r.blankInfo?.trim()?'custom':'default';
+  const custom=r.blankMode==='custom';
+  $('.customname',box).textContent=plate?'指定板厚':'自行填写';
+  $('.blankhint',box).hidden=custom;
+  $('.blankline',box).hidden=!custom;
+  $('.blankline span',box).hidden=!plate;
+  field.disabled=!custom;
+  field.required=custom;
+  field.inputMode=plate?'decimal':'text';
+  field.setAttribute('aria-label',plate?'指定板厚（mm）':'实际毛坯情况');
+  field.placeholder=plate?'输入实际可用板厚':'如 实心棒料 Φ290×95，或已有底孔、需保留的面';
+  field.value=custom?(plate?plateValue(r):r.blankInfo||''):'';
+  $$('input[type="radio"]',box).forEach(b=>{
+    b.checked=b.value===r.blankMode;
+    b.onchange=()=>{
+      if(!b.checked)return;
+      r.blankMode=b.value;
+      if(b.value==='default')delete r.blankInfo;
+      syncBlank(id,r,type,changed);changed();
+      if(b.value==='custom')field.focus();
+    };
+  });
+  field.oninput=()=>{
+    const value=field.value.trim();
+    r.blankInfo=plate?'板厚 '+value+' mm':value;changed();
+  };
+}
+const original=p=>({text:p.request?.text||p.brief||'',material:'',...blankData(p.request)});
 const line=(title,value)=>'<div><dt>'+esc(title)+'</dt><dd>'+esc(value)+'</dd></div>';
+function cutSummary(c){
+  if(!c)return '';
+  return [['本序外圆',c.outer],['本序内孔',c.inner]].filter(([,ds])=>ds.length)
+    .map(([title,ds])=>line(title,ds.map(d=>'Φ'+d).join('、'))).join('')+
+    c.grooves.map(g=>line('环槽',g.label)).join('');
+}
 function reviewItem(p,o,item,i){
   if(isFixture(p.spec))return fixtureSummary(p,o,item,i);
   const s=p.spec,plate=isPlate(s);
@@ -43,14 +96,16 @@ function reviewItem(p,o,item,i){
     });
     return line(families[kind],texts.join('，'));
   }).join('');
-  const requirement=original(p).text;
+  const {text:requirement}=original(p);
   const files=item.files.map(name=>'<span>'+esc(name)+'</span>').join('');
   return '<article class="finalitem"><div class="rowhead"><h3>'+esc([p.name,p.outputId].filter(Boolean).join(' · '))+'</h3>'+
     '<button class="flat" data-return="'+item.index+'">修改本件</button></div>'+
     '<div class="checkfiles">'+files+'</div>'+
     (requirement?'<div class="checktext"><b>本件工艺要求</b><p>'+esc(requirement)+'</p></div>':'')+
     '<h4>实际提交内容</h4><dl class="checklist">'+line('工序',types[s.type]+' · '+s.material)+line('外形',outlineSize(p,s,o)+' mm')+
-    line('定位基准',preset)+line(plate?'下料':'粗车',process.filter(Boolean).join(' · '))+stepPlan(p,o).map(t=>line('台阶合并',t.label)).join('')+picked+'</dl>'+
+    line('毛坯情况',p.blankSummary)+
+    line('定位基准',preset)+line(plate?'下料':'粗车',process.filter(Boolean).join(' · '))+cutSummary(item.turning)+
+    stepPlan(p,o).map(t=>line('台阶合并',t.label)).join('')+picked+'</dl>'+
     (p.hints.length?'<div class="checknotes">'+p.hints.map(h=>'<p>'+esc(h)+'</p>').join('')+'</div>':'')+
     '<label class="ackline"><input type="checkbox" class="ack" data-pos="'+i+'" autocomplete="off">我已核对本件图纸与模型，确认基准、加工面、'+(plate?'下料板厚':'余量及到位面')+'和特殊要求完整无误。</label></article>';
 }
@@ -59,8 +114,18 @@ export class Review{
     this.intake=intake;this.done=done;this.back=back;this.quota=quota;this.change=change;
     this.checked=intake.selected?.slice()||intake.parts.map(p=>!p.invalid&&!p.block.length);
     if(intake.parts.length===1)this.checked[0]=true;
-    this.plans=intake.parts.map((p,i)=>p.invalid?null:isFixture(p.spec)&&intake.saved?.[i]?
-      resumeFixture(p,intake.saved[i]):unconfirmed(applySteps(p,structuredClone(intake.saved?.[i]||suggest(p)))));
+    this.plans=intake.parts.map((p,i)=>{
+      if(p.invalid)return null;
+      const saved=intake.saved?.[i],fixture=isFixture(p.spec);
+      if(fixture&&saved)return resumeFixture(p,saved);
+      const plan=unconfirmed(applySteps(p,structuredClone(saved||suggest(p))),fixture);
+      // 只在首次预检通过时预选。保留手动取消和修改后待复核的状态。
+      if(!fixture&&p.blankSummary&&!p.block.length&&!blankProblem(p.request)){
+        const errors=pendingErrors(plan,p);
+        if(!errors.blankInfo&&!errors.stock)plan.blankConfirmed=!saved||saved.blankConfirmed===true;
+      }
+      return plan;
+    });
     this.edits=new Map();this.i=0;this.busy=false;this.show=false;this.expanded=new Set();
   }
   get part(){return this.intake.parts[this.i];}
@@ -93,7 +158,7 @@ export class Review{
   mount(){
     this.close();
     const p=this.part,d=this.intake;
-    const nav=d.parts.map((q,i)=>'<button data-item="'+i+'" class="'+(i===this.i?'selected':'')+'">'+esc(q.name||q.id||q.file)+'<small>'+esc(isFixture(q.spec)&&q.name?.startsWith(q.id)?'':q.id)+'</small><i class="'+(q.invalid||q.block.length?'alert':'')+'"></i></button>').join('');
+    const nav=isFixture(p.spec)?d.parts.map((q,i)=>'<button data-item="'+i+'" class="'+(i===this.i?'selected':'')+'">'+esc(q.name||q.id||q.file)+'<small>'+esc(isFixture(q.spec)&&q.name?.startsWith(q.id)?'':q.id)+'</small><i class="'+(q.invalid||q.block.length?'alert':'')+'"></i></button>').join(''):'<b>'+esc(p.name||p.id||p.file)+'</b>';
     const shell=this.panel=$('#view .layout');
     this.picking=isFixture(p.spec)?'preview':'mount';
     shell.className='layout reviewlayout';
@@ -112,7 +177,7 @@ export class Review{
       }else $('#drawing').onclick=()=>this.sheet();
       this.model(p);
       this.render();
-    }else $('#facepanel').innerHTML='<div class="section"><p>请重新选择正确的原始资料。可以先提交其他已核对的零件。</p></div>';
+    }else $('#facepanel').innerHTML='<div class="section"><p>请重新选择正确的原始资料。'+(isFixture(p.spec)?'可以先提交其他已核对的零件。':'')+'</p></div>';
     this.bar();
   }
   async model(p){
@@ -179,12 +244,20 @@ export class Review{
     const p=this.part,s=this.spec,o=this.plan,plate=isPlate(s);
     const e=this.show?pendingErrors(o,p):{};
     const source=original(p),edit=this.edits.get(this.i)||{...source};
+    const editType=()=>edit.text===source.text?(p.request?.type||s.type):detectProcess(edit.text,plate?'plate':'turn');
+    const blankChanged=()=>edit.blankMode!==source.blankMode||edit.blankInfo!==source.blankInfo;
+    const hasChanges=()=>edit.text!==source.text||blankChanged();
     const unsent=edit.text!==source.text;
-    const changeSize=edit.stock!==source.stock||edit.material!=='';
+    const changeSize=edit.material!=='';
     const requirements='<details class="requirements" '+(unsent||this.expanded.has('requirements')?'open':'')+'><summary>本件工艺要求 <b>查看或修改</b></summary>'+
       '<form id="editBrief"><textarea id="reviseBrief" aria-label="本件工艺要求" rows="4" maxlength="1200" placeholder="填写加工面、留量及特殊要求">'+esc(edit.text)+'</textarea>'+
       '<div class="revisebar"><small>应用后重新计算本件加工面</small><button type="button" class="flat" id="resetBrief">撤销修改</button><button type="submit" id="applyBrief">应用要求</button></div></form></details>';
     const flags=unique([...p.block,...p.hints]);
+    const blank='<div class="blankpanel"><div class="blankcheck"><div><strong>毛坯</strong> <span>'+esc(p.blankSummary||'请先选定本件毛坯')+'</span></div>'+
+      '<label><input type="checkbox" autocomplete="off" id="blankConfirmed">确认毛坯</label></div>'+
+      '<div id="blankConflict" role="alert" class="error"></div><button id="restoreFaceCut" class="flat" type="button" hidden></button>'+
+      '<form id="editBlank" novalidate>'+blankField('reviseBlankInfo')+
+      '<div class="revisebar" id="blankActions"><button type="button" class="flat" id="resetBlank">撤销修改</button><button type="submit" id="applyBlank">应用毛坯</button></div></form></div>';
     const datum=plate?list(plateOrigin,o.origin):opt('','请选择基准面','')+p.rows.filter(r=>r.kind==='end'&&o.picks[r.id]?.mode!=='later').map(r=>opt(r.id,r.title+' · 面 '+(r.id+1),o.datum)).join('');
     const controls='<label class="selector"><span>'+(plate?'平面基准':'轴向基准')+'</span><select class="basic" data-option="'+(plate?'origin':'datum')+'">'+datum+'</select></label>'+
       (plate?'':'<label class="selector"><span>台阶根部</span><select class="basic" data-option="radius">'+list(radii,o.radius)+'</select></label>');
@@ -192,11 +265,11 @@ export class Review{
     const preset=[base||'选择基准',plate?(s.stock?'板厚 '+s.stock+' mm':'板厚待定'):({R3:'深台阶 R3',keep:'保留大圆角',sharp:'不另加圆角'}[o.radius])];
     const editStock=changeSize||plate&&p.block.length||!s.material;
     const info='<div class="reviewintro"><div class="rowhead"><h3>核对加工面</h3><small>'+types[s.type]+' · '+esc(s.level||p.finishNotes||'单位 mm')+'</small></div>'+
-      '<p class="outline" id="outline">'+esc(outlineSize(p,s,o))+'</p>'+
+      '<p class="outline" id="outline">'+esc(outlineSize(p,s,o))+'</p>'+blank+
       (flags.length?'<div class="alerts">'+flags.map(x=>'<div class="'+(p.block.includes(x)?'warn':'')+'">'+icon('info',15)+esc(x)+'</div>').join('')+'</div>':'')+
       requirements+(p.brokenOuter?'<label class="selector"><span>本序外形</span><select class="basic" data-option="outline">'+opt('','选择处理方式','')+list(sideModes,o.outline)+'</select></label>':'')+
       '<details class="preset" '+(this.expanded.has('preset')||editStock||e.datum||e.origin||!base?'open':'')+'><summary><span>'+esc(preset.join(' · '))+'</span><b>修改</b></summary>'+
-      (plate||!s.material?'<form class="correct"><div class="rowline">'+(plate?'<label>板厚</label>'+amt('stock',edit.stock):'')+(!s.material?'<input class="basic" id="material" value="'+esc(edit.material)+'" aria-label="材料牌号" placeholder="填写材料牌号">':'')+'<button type="submit">重新核对</button></div></form>':'')+
+      (!s.material?'<form class="correct"><div class="rowline"><input class="basic" id="material" value="'+esc(edit.material)+'" aria-label="材料牌号" placeholder="填写材料牌号"><button type="submit">重新核对</button></div></form>':'')+
       controls+'</details><p id="editIssue" class="error" role="status"></p></div>';
     const kinds=unique(p.rows.map(r=>r.kind));
     const groups=kinds.map(k=>[k,member(p.rows,k)]);
@@ -205,38 +278,52 @@ export class Review{
     const extras=later.length?'<details class="extras" '+(this.expanded.has('extras')?'open':'')+'><summary>留到后序 <small>'+later.map(([k])=>families[k]).join('、')+'</small>'+icon('chev',15)+'</summary>'+later.map(([k,rows])=>this.family(k,rows,e)).join('')+'</details>':'';
     const stepLines=stepPlan(p,o);
     const stepInfo=stepLines.length?'<div class="checknotes"><b>小台阶合并留料</b>'+stepLines.map(t=>'<p>'+esc(t.label)+'</p>').join('')+'</div>':'';
-    $('#facepanel').innerHTML=info+stepInfo+'<div class="families">'+main+extras+'</div>'+
+    const grooveInfo=(turningCuts(p,o)?.grooves||[]).map(g=>'<div class="checknotes">'+esc(g.label)+'</div>').join('');
+    $('#facepanel').innerHTML=info+stepInfo+grooveInfo+'<div class="families">'+main+extras+'</div>'+
       (this.show&&Object.keys(e).length?'<div class="confirmarea error">'+esc(Object.values(e)[0])+'</div>':'');
     for(const k of ['extras','preset','requirements']){
       const d=$('.'+k);
       if(d)d.ontoggle=()=>{if(d.isConnected){if(d.open)this.expanded.add(k);else this.expanded.delete(k);}};
     }
     const correct=$('.correct'),idx=this.i;
+    const confirmBlank=$('#blankConfirmed');
+    confirmBlank.checked=o.blankConfirmed===true;
+    confirmBlank.onchange=()=>{
+      o.blankConfirmed=confirmBlank.checked;
+      $('#editBlank').hidden=o.blankConfirmed;
+      this.remember(0);this.bar();
+    };
     const edited=()=>{
-      const changed=edit.text!==source.text||edit.stock!==source.stock||edit.material!=='';
+      const changed=hasChanges()||edit.material!=='';
+      if(changed&&o.blankConfirmed){this.invalidateBlank();this.remember();}
+      const problem=blankProblem({...edit,type:editType()});
+      confirmBlank.disabled=changed||!!problem||!p.blankSummary||!!pendingErrors(o,p).blankInfo;
+      $('#editBlank').hidden=o.blankConfirmed===true;
+      $('#blankActions').hidden=!blankChanged();
+      $('#applyBlank').disabled=!!problem;
+      $('.blankerror').textContent=problem;
       if(changed)this.edits.set(idx,edit);else this.edits.delete(idx);
-      $('#editIssue').textContent=changed?'请先应用修改，再提交这件图纸。':'';
-      $('#applyBrief').disabled=edit.text===source.text;
+      $('#editIssue').textContent=changed?'请先应用修改，再确认毛坯。':'';
+      $('#applyBrief').disabled=!hasChanges()||!!problem;
       $('#resetBrief').hidden=!changed;
       this.bar();
     };
-    $('#reviseBrief').oninput=ev=>{edit.text=ev.target.value;edited();};
+    syncBlank('reviseBlankInfo',edit,editType(),edited);
+    $('#reviseBrief').oninput=ev=>{edit.text=ev.target.value;syncBlank('reviseBlankInfo',edit,editType(),edited);edited();};
     $('#resetBrief').onclick=()=>{this.edits.delete(idx);this.render();};
+    $('#resetBlank').onclick=()=>{clearBlank(edit);if((editType()==='plate')===plate)Object.assign(edit,blankData(source));this.render();};
     if($('#material'))$('#material').oninput=ev=>{edit.material=ev.target.value;edited();};
     const revise=async ev=>{
       ev.preventDefault();
       if(this.busy)return;
       const patch={index:idx};
       const issue=t=>{$('#editIssue').textContent=t;};
-      if(edit.text!==source.text){
-        patch.request={type:detectProcess(edit.text,plate?'plate':'turn'),text:edit.text};
+      const problem=blankProblem({...edit,type:editType()});
+      if(problem)return issue(problem);
+      if(hasChanges()){
+        patch.request={type:editType(),text:edit.text,...blankData(edit)};
         const [error]=parseBrief(patch.request).errors;
         if(error)return issue(error);
-      }
-      if((patch.request?isPlate(patch.request):plate)&&edit.stock!==source.stock){
-        const stock=edit.stock.trim();
-        if(!numeric(stock,.01,1000))return issue('请填有效板厚');
-        patch.stock=stock;
       }
       if(!s.material&&edit.material.trim()){
         if(!validMaterial(edit.material.trim()))return issue('请填写材料牌号');
@@ -248,9 +335,10 @@ export class Review{
         this.busy=true;shell.inert=true;this.bar();
         await this.flush();
         const data=await api(this.base+'/revise',{revision:this.intake.revision,...patch});
-        this.intake=data;this.change(data);
-        this.plans[idx]=data.parts[idx].invalid?null:unconfirmed(suggest(data.parts[idx]));
-        this.checked[idx]=!data.parts[idx].invalid&&(!data.parts[idx].block.length||data.parts.length===1);
+        this.intake=data;this.change(data,idx);
+        const saved=data.saved?.[idx],updated=data.parts[idx];
+        this.plans[idx]=updated.invalid?null:unconfirmed(saved?applySteps(updated,structuredClone(saved)):suggest(updated));
+        this.checked[idx]=!updated.invalid&&(data.parts.length===1||(data.selected?.[idx]??!updated.block.length));
         this.edits.delete(idx);this.expanded.clear();
         this.busy=false;
         if(shell===this.panel&&shell.isConnected)this.mount();
@@ -262,6 +350,7 @@ export class Review{
       }
     };
     $('#editBrief').onsubmit=revise;
+    $('#editBlank').onsubmit=revise;
     if(correct)correct.onsubmit=revise;
     edited();
     $$('.family').forEach(d=>d.ontoggle=()=>{
@@ -293,7 +382,6 @@ export class Review{
     });
     $$('[data-amount]').forEach(a=>{
       const k=a.dataset.amount;
-      if(k==='stock'){a.oninput=()=>{edit.stock=a.value;edited();};return;}
       a.oninput=()=>{
         for(const r of rows(k)){
           if(!usesStock(o.picks[r.id].mode))continue;
@@ -306,7 +394,14 @@ export class Review{
       a.onchange=()=>{this.render();};
     });
   }
+  invalidateBlank(){
+    if(isFixture(this.spec))return;
+    this.plan.blankConfirmed=false;
+    if($('#blankConfirmed'))$('#blankConfirmed').checked=false;
+    if($('#editBlank'))$('#editBlank').hidden=false;
+  }
   dirty(){
+    this.invalidateBlank();
     this.show=false;this.remember(350);
     this.mesh?.paint();
     $('#outline').textContent=outlineSize(this.part,this.spec,this.plan);
@@ -315,13 +410,34 @@ export class Review{
   bar(){
     if(!this.panel?.isConnected||!$('#submitbar'))return;
     const d=this.intake,q=this.quota(),count=this.checked.filter(Boolean).length;
-    const problems=d.parts.map((p,i)=>this.edits.has(i)?'有修改待应用':p.invalid?'原件未通过预检':Object.values(pendingErrors(this.plans[i],p))[0]);
+    const fixture=isFixture(this.spec);
+    if(!fixture&&$('#blankConflict')&&!this.part.invalid){
+      const shortage=this.edits.has(this.i)?'':pendingErrors(this.plan,this.part).blankInfo;
+      $('#blankConflict').textContent=shortage||'';
+      const restore=$('#restoreFaceCut');
+      const row=shortage&&unsupportedRetainedFace(this.part,this.plan);
+      const pick=row&&suggest(this.part).picks[row.id];
+      restore.hidden=pick?.mode!=='rough';
+      if(!restore.hidden){
+        restore.textContent='面 '+(row.id+1)+' 改为粗车单边留 '+pick.allow+' mm';
+        restore.onclick=()=>{
+          this.plan.picks[row.id]={...pick};
+          applySteps(this.part,this.plan);
+          this.dirty();this.render();this.locate(row.id,false);
+        };
+      }
+      if(shortage)$('#blankConfirmed').disabled=true;
+    }
+    const problems=d.parts.map((p,i)=>this.edits.has(i)?'有修改待应用':p.invalid?'原件未通过预检':
+      !fixture&&(d.parts.length!==1||d.count>1)?'请一次选择一对文件，重新预检':
+      !fixture&&pendingErrors(this.plans[i],p).blankInfo?'请核对来料与本序尺寸':
+      !fixture&&(!p.blankSummary||!this.plans[i]?.blankConfirmed)?'请核对并确认毛坯':Object.values(pendingErrors(this.plans[i],p))[0]);
     const bad=this.checked.findIndex((yes,i)=>yes&&problems[i]);
-    const msg=!count?'请至少选择一件':bad!==-1?'第 '+(bad+1)+' 件 · '+problems[bad]:!q.open?'当前不在提交时段':q.left<count?'本时段额度不足':q.free<count?'繁忙中，暂时没有足够空位':q.prepareOnly?'本机预检，确认后下载工单':'本时段还可交 '+q.left+' 张';
-    const include=d.parts.length>1&&!this.part.invalid?'<button id="include" aria-pressed="'+this.checked[this.i]+'">'+(this.checked[this.i]?'本件暂不提交':'纳入本次提交')+'</button>':'';
+    const msg=!count?(fixture?'请至少选择一件':'请重新核对原件'):bad!==-1?(fixture?'第 '+(bad+1)+' 件 · ':'')+problems[bad]:!q.open?'当前不在提交时段':q.left<count?'本时段额度不足':q.free<count?'繁忙中，暂时没有足够空位':q.prepareOnly?'本机预检，确认后下载工单':'本时段还可交 '+q.left+' 张';
+    const include=fixture&&d.parts.length>1&&!this.part.invalid?'<button id="include" aria-pressed="'+this.checked[this.i]+'">'+(this.checked[this.i]?'本件暂不提交':'纳入本次提交')+'</button>':'';
     const bar=$('#submitbar'),html='<div>'+include+'<span class="'+(bad>=0?'hasissue':'')+'">'+esc(msg)+'</span></div><div class="rowline">'+
-      (this.i+1<d.parts.length?'<button id="next">下一件 '+icon('right',15)+'</button>':'')+
-      '<button class="primary" id="place" '+(!q.open||q.left<count||q.free<count||!count||bad!==-1||this.busy?'disabled':'')+'>'+(this.busy?'正在核对…':q.prepareOnly?'确认工单 · '+count+' 件':'提交出图 · '+count+' 张')+'</button></div>';
+      (fixture&&this.i+1<d.parts.length?'<button id="next">下一件 '+icon('right',15)+'</button>':'')+
+      '<button class="primary" id="place" '+(!q.open||q.left<count||q.free<count||!count||bad!==-1||this.busy?'disabled':'')+'>'+(this.busy?'正在核对…':q.prepareOnly?'确认工单 · '+count+' 件':fixture?'提交出图 · '+count+' 张':'提交出图')+'</button></div>';
     // Keep focus and an in-flight click when a field blurs or the quota refreshes.
     if(this.lastBar!==html||!$('#place',bar)){bar.innerHTML=html;this.lastBar=html;}
     if($('#include'))$('#include').onclick=()=>{this.checked[this.i]=!this.checked[this.i];this.remember(0);this.bar();};
@@ -343,7 +459,12 @@ export class Review{
         if(shell!==this.panel||!shell.isConnected)return;
         if(proof.revision!==d.revision||proof.items.length!==count||
            new Set(proof.items.map(({index})=>index)).size!==count||
-           proof.items.some(({index})=>!this.checked[index]))throw Error('本批资料已变化，请重新核对');
+           proof.items.some(({index})=>!this.checked[index]))throw Error('提交资料已变化，请重新核对');
+        if(!fixture&&(count!==1||proof.items[0].index!==0||proof.items[0].blankSummary!==d.parts[0].blankSummary||
+           proof.items[0].blankMode!==d.parts[0].request?.blankMode||proof.items[0].blankInfo!==d.parts[0].request?.blankInfo)){
+          this.invalidateBlank();
+          throw Error('毛坯资料已变化，请重新核对。');
+        }
         this.finalCheck(proof);
       }catch(e){toast(e.message);}
       finally{shell.inert=false;this.busy=false;if(shell===this.panel)this.bar();}
@@ -351,19 +472,18 @@ export class Review{
   }
   finalCheck(proof){
     const dialog=document.createElement('dialog'),n=proof.items.length;
+    const fixture=isFixture(this.spec),submitLabel=proof.prepareOnly?'下载确认工单 · '+n+' 件':fixture?'确认提交 · '+n+' 张':'确认提交';
     dialog.id='finalCheck';dialog.setAttribute('aria-labelledby','finalTitle');
-    dialog.innerHTML='<div class="dialogtop"><h3 id="finalTitle">提交前确认 · '+n+' 件</h3><button class="flat" id="exitCheck" aria-label="关闭">'+icon('x')+'</button></div>'+
+    dialog.innerHTML='<div class="dialogtop"><h3 id="finalTitle">提交前确认'+(fixture?' · '+n+' 件':'')+'</h3><button class="flat" id="exitCheck" aria-label="关闭">'+icon('x')+'</button></div>'+
       '<div class="finalbody">'+proof.items.map((item,i)=>reviewItem(this.intake.parts[item.index],this.plans[item.index],item,i)).join('')+'</div>'+
       '<div class="finalbottom"><div id="finalError" class="error" role="alert"></div><div class="rowhead"><span id="tally" aria-live="polite"></span>'+
-      '<div class="rowline"><button id="returnEdit" autofocus>返回修改</button><button id="finalPlace" class="primary" disabled>确认提交 · '+n+' 张</button></div></div></div>';
+      '<div class="rowline"><button id="returnEdit" autofocus>返回修改</button><button id="finalPlace" class="primary" disabled>'+submitLabel+'</button></div></div></div>';
     const boxes=$$('input.ack',dialog),submit=$('#finalPlace',dialog);
-    const action=proof.prepareOnly?'下载确认工单 · '+n+' 件':submit.textContent;
-    submit.textContent=action;
     if(proof.prepareOnly)$('#finalTitle',dialog).textContent='本机预检 · 下载工单，不派单';
     let posting=false,returnTo=null;
     const check=()=>{
       const done=boxes.filter(b=>b.checked).length;
-      $('#tally',dialog).textContent='已确认 '+done+' / '+n+' 件';
+      $('#tally',dialog).textContent=fixture?'已确认 '+done+' / '+n+' 件':'';
       submit.disabled=posting||done!==n;
     };
     for(const box of boxes){box.checked=false;box.onchange=check;}
@@ -394,7 +514,7 @@ export class Review{
         posting=false;
         $$('button,input',dialog).forEach(el=>el.disabled=false);
         $('#finalError',dialog).textContent=e.message;
-        submit.textContent=action;
+        submit.textContent=submitLabel;
         boxes.forEach(b=>b.checked=false);
         check();return;
       }

@@ -46,3 +46,33 @@ dialog.details,dialog.lightbox,.preview img{background:#fff}
 .login .remember-row input:focus-visible{outline:3px solid #a9c5ff;outline-offset:2px}
 .login #autherr:empty{min-height:20px;padding:0}
 @media(max-width:360px){.login .remember-row small{width:100%;padding-left:24px}}
+.blankline[hidden]{display:none}
+.blankline:not([hidden]){display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13px}
+.blankline span{white-space:nowrap;color:var(--ink);font-weight:500}
+.blankmodes em{font-style:normal;color:var(--blue);font-size:12px;font-weight:500}
+.blankline input.basic{flex:1;min-width:0;width:auto;min-height:36px;padding:6px 10px}
+.blankchoice{margin-top:14px;min-width:0}
+.blankmodes,.blankmodes label,.blankcheck,.blankcheck label,.singlefile,.singlefile span{display:flex;align-items:center;gap:7px}
+.blankmodes{gap:8px 18px;flex-wrap:wrap;font-size:14px}
+.blankcheck label,.blankmodes label{white-space:nowrap;font-size:14px;cursor:pointer}
+.blankmodes input,.blankcheck input{accent-color:var(--blue);width:16px;height:16px;margin:0}
+.blankhint:not([hidden]){display:block;margin-top:5px;color:var(--muted);font-size:13px}
+.blankerror:empty,#fileIssue:empty{display:none}
+.blankpanel{background:#f4f8ff;border:1px solid #ccdcfa;border-radius:9px;padding:11px 13px;margin:10px 0;font-size:13px}
+.blankcheck{justify-content:space-between;gap:15px;overflow-wrap:anywhere}
+.blankcheck label{color:var(--blue);font-weight:600}
+#editBlank:not([hidden]){border-top:1px solid #dbe6f9;margin-top:10px;padding-top:10px}
+#editBlank .blankchoice{margin:0}
+#editBlank .blankmodes strong{display:none}
+#editBlank .blankmodes label{font-size:13px}
+#blankActions{margin-top:8px}
+#blankActions[hidden],#editBlank[hidden]{display:none}
+.section .singlepair{padding:27px 15px;margin:16px 0 10px}
+.section .singlepair.ready{padding:13px;gap:3px}
+.singlepair.ready>svg{display:none}
+.singlefile{padding:9px 0;gap:13px;font-size:13px}
+.singlefile+.singlefile{border-top:1px solid #e5eaf2}
+.singlefile span{white-space:nowrap;color:var(--muted)}
+.singlefile b{font-weight:500;min-width:0;overflow-wrap:anywhere;flex:1}
+.singlefile button{padding:4px;white-space:nowrap}
+.pairlist .blankrow{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}

@@ -1,5 +1,6 @@
-import {roughShoulders} from './rough-shoulders.mjs';
-import {applySteps} from '../public/plan.mjs';
+import {bindEndBands} from './end-bands.mjs';
+import {buildHoleSides,fixtureScope} from './fixture-scope.mjs';
+import {applySteps,applyRouteDefaults,turningCuts} from '../public/plan.mjs';
 import {readFeedback} from './feedback-upload.mjs';
 import {readTechnicalUpload} from './fixture-technical-reader.mjs';
 import {technicalBody,technicalError} from '../public/fixture-technical.mjs';
@@ -9,9 +10,10 @@ import {readFile,writeFile,rename,stat,mkdir,copyFile,lstat} from 'node:fs/promi
 import {createReadStream} from 'node:fs';
 import {pipeline} from 'node:stream/promises';
 import {check,Problem} from './access.mjs';
-import {requestErrors,pairFiles,validMaterial,numeric,isPlate,isFixture} from '../public/spec.mjs';
-import {uid,phrases,running} from './store.mjs';
+import {requestErrors,pairFiles,validMaterial,numeric,isPlate,isFixture,blankInfoError,blankStock} from '../public/spec.mjs';
+import {uid,phrases,running,checkIntakeShape,checkDrawingOrder,checkBlankReview} from './store.mjs';
 import {Native} from './native.mjs';
+import {checkForms} from './form-check.mjs';
 import {choices,planErrors,plateOrigin,sideModes} from '../public/plan.mjs';
 import {Scheduler} from './scheduler.mjs';
 import {sourceDir,previewDir,receive,regular,hash,exactCopy,verifiedInputs,order,inputText} from './files.mjs';
@@ -21,8 +23,15 @@ const brief=d=>({id:d.id,created:d.created,state:d.state,updated:d.updated,progr
   pairs:d.pairs.map(({title})=>title),count:d.pairs.length,revision:d.revision||0});
 const detail=d=>({...brief(d),parts:d.parts||[],saved:d.saved||null,selected:d.selected||null,jobs:d.jobs||[]});
 function canonicalRequest(r){
-  if(!r||!Object.hasOwn(r,'text'))return r;
-  const request={type:r.type,text:r.text};
+  if(!r)return r;
+  const error=blankInfoError(r,true);
+  check(!error,error,422,{blankInfo:error});
+  const request=Object.hasOwn(r,'text')?{type:r.type,text:r.text}:{...r};
+  if(r.blankMode)request.blankMode=r.blankMode;
+  const blankInfo=r.blankInfo?.trim();
+  if(blankInfo)request.blankInfo=blankInfo;
+  else delete request.blankInfo;
+  if(!Object.hasOwn(r,'text'))return request;
   if(isFixture(r)&&r.technical!==undefined){
     const issue=technicalError(r.technical);
     check(!issue,issue,422);
@@ -33,6 +42,8 @@ function canonicalRequest(r){
 }
 const verifyRequest=r=>{
   const errors=requestErrors(r);
+  const blank=blankInfoError(r,true);
+  if(blank)errors.blankMode=blank;
   check(!Object.keys(errors).length,Object.values(errors)[0]||'请填写实际加工条件',422,errors);
 };
 const auditVersion=(record,v)=>check(Number.isInteger(v)&&(record.revision||0)===v,'本件资料已更新，请重新载入后核对',409);
@@ -104,7 +115,13 @@ export class Portal{
   create(user,body){
     check(body&&typeof body==='object'&&!Array.isArray(body),'请选择出图原件');
     const files=Array.isArray(body.files)?body.files.map(f=>({name:f?.name,size:f?.size})):[];
-    const {errors,pairs}=pairFiles(files,body.sets,body.spec);
+    const isTool=isFixture(body.spec)||Array.isArray(body.sets)&&body.sets.some(v=>isFixture(v?.spec));
+    if(!isTool)check(files.length===2&&(body.sets===undefined||body.sets?.length===1),
+      '粗车和板材下料每次只能提交一套原件，请选择一个模型和一张成品工程图',409);
+    // With exactly one drawing and one model their filenames do not have to match.
+    const bindings=body.sets===undefined&&!isTool?[{part:files.findIndex(f=>/\.sldprt$/i.test(f.name)),
+      drawing:files.findIndex(f=>/\.slddrw$/i.test(f.name))}]:body.sets;
+    const {errors,pairs}=pairFiles(files,bindings,body.spec);
     check(!errors.length&&pairs.length,errors[0]||'资料不齐');
     if(body.sets!==undefined){
       check(Array.isArray(body.sets)&&body.sets.length===pairs.length,pairs[0].drawing===null?
@@ -120,6 +137,7 @@ export class Portal{
       for(const pair of pairs)pair.spec=canonicalRequest(body.spec);
     }
     const fixture=isFixture(pairs[0].spec);
+    checkIntakeShape({files,pairs,spec:pairs[0].spec});
     check(pairs.every(p=>isFixture(p.spec)===fixture&&(p.drawing===null)===fixture)&&
       (body.spec===undefined||isFixture(body.spec)===fixture),'请分开提交粗加和夹具任务');
     if(fixture){
@@ -133,6 +151,7 @@ export class Portal{
     return brief(obj);
   }
   async upload(req,record,index){
+    checkIntakeShape(record);
     const id=record.id,k=id+':'+index;
     const f=record.files[index];
     check(record.state==='uploading'&&f&&!f.digest&&!this.pending.has(k),'该文件已收到或资料状态已变化',409);
@@ -151,9 +170,11 @@ export class Portal{
     }finally{this.pending.delete(k);}
   }
   async inspect(record){
+    checkIntakeShape(record);
+    for(const pair of record.pairs)verifyRequest(pair.spec||record.spec);
     const {id,owner}=record;
     check(record.state==='uploading'&&record.files.every(f=>f.digest),'所有配套文件上传后才能读取',409);
-    this.db.capacity(owner,record.pairs.length,Date.now(),isFixture(record.spec));
+    if(this.cfg.workerMode!=='prepare')this.db.capacity(owner,record.pairs.length,Date.now(),isFixture(record.spec));
     const d=this.db.saveIntake(id,{state:'reading',progress:'准备只读模型核对'},'uploading');
     const apply=text=>this.db.saveIntake(id,{progress:text},'reading');
     const promise=(async()=>{
@@ -169,15 +190,52 @@ export class Portal{
     void promise.finally(()=>this.checks.delete(promise));
     return brief(d);
   }
-  saveDraft(record,body){
+  // Older drafts contain face choices but lack some derived geometry. Use the
+  // local scan from that exact intake, never geometry supplied by a client.
+  async draftGeometry(d){
+    if(d.state!=='ready')return d;
+    for(const [i,p] of (d.parts||[]).entries()){
+      if(!p||p.invalid||!p.spec)continue;
+      const dir=previewDir(this.home,d,i);
+      if(isFixture(p.spec)){
+        if(p.holeSides?.version===2||!Number.isInteger(p.configIndex)||!p.geometryKey)continue;
+        const row=await read(join(dir,'cfg-'+p.configIndex,'scan.json'));
+        check(row.config===p.config&&row.geometryKey===p.geometryKey&&row.faces?.length===p.rows.length,
+          '夹具配置或模型已变化，请重新预检',409);
+        p.holeSides=buildHoleSides(row,p);
+      }else if(!isPlate(p.spec)&&!p.turnScope&&p.sources?.length===2&&p.request&&this.native.recheck){
+        const next=await this.native.recheck(d,i,p.request,{material:p.spec.material,temper:p.temperOverride});
+        check(!next.invalid&&next.turnScope&&p.id===next.id&&p.rev===next.rev&&p.config===next.config&&
+          next.sources.every((s,k)=>s.digest===p.sources[k]?.digest)&&next.rows.length===p.rows.length,
+          '资料已变化，请重新预检',409);
+        const saved=d.saved?.[i];
+        if(saved?.picks){
+          const byId=new Map(p.rows.map(r=>[r.id,r]));
+          for(const r of next.rows){
+            const prev=byId.get(r.id),q=saved.picks[r.id];
+            if(prev?.kind==='end'&&r.kind==='hole'&&q?.mode==='rough'&&Number(q.allow)===Number(p.spec.end))
+              saved.picks[r.id]={mode:'later',allow:''};
+          }
+          applySteps(next,applyRouteDefaults(next,saved));
+          saved.blankConfirmed=false;
+        }
+        d.parts[i]=next;
+      }else if(!isPlate(p.spec)&&!p.rows.some(r=>r.radialBand)){
+        await bindEndBands(p,dir);
+      }
+    }
+    return d;
+  }
+  saveDraft(record,body,derived=false){
     const d=this.db.intake(record.id,record.owner);
+    checkIntakeShape(d);
     auditVersion(d,body.revision);
     check(d.state==='ready','资料已提交或状态已变化',409);
     const {plans,selected}=body;
     check(Array.isArray(plans)&&plans.length===d.parts.length&&Array.isArray(selected)&&selected.length===plans.length&&
       selected.every(v=>typeof v==='boolean'),'零件数量与预检不一致');
     const saved=plans.map((v,i)=>{
-      const p=d.parts[i];
+      const p=derived?record.parts[i]:d.parts[i];
       if(p.invalid||v===null)return null;
       if(isFixture(p.spec)){
         const plan=sanitizeFixture(p,v);
@@ -185,7 +243,8 @@ export class Portal{
         return plan;
       }
       check(v&&typeof v==='object'&&v.picks&&typeof v.picks==='object'&&!Array.isArray(v.picks),'面选择无效');
-      const out={picks:{},confirmed:false,reviewed:false};
+      check(v.blankConfirmed===undefined||typeof v.blankConfirmed==='boolean','毛坯确认须单独勾选',422);
+      const out={picks:{},confirmed:false,reviewed:false,blankConfirmed:v.blankConfirmed===true};
       for(const [k,options] of Object.entries({origin:Object.keys(plateOrigin),outline:Object.keys(sideModes),radius:['R3','keep','sharp'],
           datum:p.rows.filter(r=>r.kind==='end').map(r=>String(r.id))})){
         check(v[k]===''||options.includes(v[k]),'当前零件的基准或选项无效');
@@ -199,11 +258,13 @@ export class Portal{
       return out;
     });
     const revision=d.revision+1;
-    this.db.saveIntake(d.id,{saved,selected,revision},'ready');
+    if(derived)auditVersion(d,record.revision);
+    this.db.saveIntake(d.id,{saved,selected,revision,...(derived?{parts:record.parts}:{})},'ready');
     return {revision};
   }
   confirm(d,body){
     d=this.db.intake(d.id,d.owner);
+    checkIntakeShape(d);
     auditVersion(d,body.revision);
     check(d.state==='ready'&&d.saved?.length===d.parts.length&&d.selected?.some(Boolean),'请保存本次预检结果',409);
     const items=[];
@@ -218,10 +279,17 @@ export class Portal{
           p.configOptions?.some(c=>c.index===p.configIndex&&c.name===p.config&&!c.error),
           '夹具模型或加工配置已变化，请重新预检',409);
       }
+      checkBlankReview(p,plan);
       const verified={...plan,reviewed:true,confirmed:true};
       const e=planErrors(verified,p,p.spec);
       check(!Object.keys(e).length,(p.id||p.name)+' · '+Object.values(e)[0],422,{item:i,...e});
-      items.push({index:i,code:uid(),files:[pair.part,pair.drawing].filter(Number.isInteger).map(v=>d.files[v].name)});
+      const scope=isFixture(p.spec)?fixtureScope(p,verified).summary:'';
+      const turning=turningCuts(p,verified);
+      items.push({index:i,code:uid(),files:[pair.part,pair.drawing].filter(Number.isInteger).map(v=>d.files[v].name),
+        ...(turning?{turning}:{}),
+        ...(scope?{holeScope:scope}:{}),
+        ...(!isFixture(p.spec)?{blankMode:p.request.blankMode,blankSummary:p.blankSummary,blankConfirmed:true,
+          ...(isPlate(p.spec)?{stock:p.spec.stock}:{}),...(p.request.blankInfo?{blankInfo:p.request.blankInfo}:{})}:{})});
       return verified;
     });
     const now=Date.now(),ticket=uid(),revision=d.revision;
@@ -231,10 +299,23 @@ export class Portal{
   }
   submit(d,body){
     d=this.db.intake(d.id,d.owner);
+    checkIntakeShape(d);
     auditVersion(d,body.revision);
     const token=this.proofs.get(body.ticket);
     check(token&&token.owner===d.owner&&token.id===d.id&&token.revision===d.revision&&token.expires>Date.now(),
       '请重新打开提交前确认，逐件核对最新要求',409);
+    checkDrawingOrder(d,token.plans);
+    for(const item of token.items){
+      const p=d.parts[item.index];
+      check(JSON.stringify(item.turning)===JSON.stringify(turningCuts(p,token.plans[item.index])),
+        '本序加工面已更新，请再次核对加工范围',409);
+      checkBlankReview(p,d.saved?.[item.index]);
+      if(isFixture(p.spec))check((item.holeScope||'')===(fixtureScope(p,token.plans[item.index]).summary||''),
+        '本序孔范围已变化，请重新核对后提交',409);
+      if(!isFixture(p.spec))check(item.blankMode===p.request.blankMode&&item.blankInfo===p.request.blankInfo&&
+        item.blankSummary===p.blankSummary&&(!isPlate(p.spec)||item.stock===p.spec.stock),
+        '毛坯信息已更新，请重新核对后提交',409);
+    }
     check(body.complete===true&&Array.isArray(body.acknowledged)&&body.acknowledged.length===token.items.length&&
       token.items.every((v,i)=>v.code===body.acknowledged[i])&&Object.keys(body).every(k=>['ticket','complete','revision','acknowledged'].includes(k)),
       '请逐件确认本次图纸、模型和工艺要求完整');
@@ -248,19 +329,32 @@ export class Portal{
         });
         return {confirmedAt,files,configuration:p.config,outputId:p.outputId,name:p.name,
           request:p.request||pair.spec||d.spec,requirements:p.spec,plan:token.plans[index],
-          rows:p.rows,fixture:p.fixture,source:'preflight',dispatched:false};
+          rows:p.rows,fixture:p.fixture,source:'preflight',dispatched:false,
+          manufacturing:order({created:confirmedAt,part:p,spec:p.spec,plan:token.plans[index]})};
       })};
     }
     return this.scheduler.dispatch(d,d.owner,token.plans,Date.now(),true);
   }
   async revise(record,body){
+    checkIntakeShape(record);
     auditVersion(record,body.revision);
     const i=body.index;
     check(record.state==='ready'&&Number.isInteger(i)&&record.parts[i],'当前资料不可修改',409);
-    const old=record.parts[i],req=canonicalRequest(body.request||old.request||record.pairs[i].spec||record.spec);
+    const old=record.parts[i],candidate={...(body.request||old.request||record.pairs[i].spec||record.spec)};
+    if(body.stock!=null){
+      check(isPlate(candidate)&&numeric(body.stock,.01,1000),'请填有效板厚');
+      check(candidate.blankMode==='custom','请先选择自行填写毛坯，再修改板厚',422);
+      if(body.request)check(+blankStock(candidate)===+body.stock,'修改板厚与所选毛坯不一致',422);
+      else Object.assign(candidate,{blankMode:'custom',blankInfo:'板厚 '+body.stock+' mm'});
+    }
+    const req=canonicalRequest(candidate);
     verifyRequest(req);
     const fixture=isFixture(old.spec);
     check(fixture===isFixture(req)&&!old.invalid,'夹具和粗加需重新选件，不能在预检后互换');
+    // Changing only the stock description does not supersede reviewed face choices.
+    const stockEdit=!fixture&&(body.request||body.stock!=null)&&
+      req.type===old.request?.type&&typeof req.text==='string'&&req.text===old.request.text&&
+      body.material==null&&body.temper==null;
     if(fixture&&req.technical===undefined&&old.request?.technical!==undefined)req.technical=old.request.technical;
     if(fixture&&old.request?.technicalMode){
       if(req.technical!==old.request.technical)req.technicalMode='manual';
@@ -285,16 +379,18 @@ export class Portal{
       check(!isPlate(req)&&typeof body.temper==='string'&&/^(?:none|auto|T[1-9][0-9]{2})$/.test(body.temper),'调质需要有效代号，例如 T235');
       correction.temper=body.temper;
     }
-    if(isPlate(req)&&old.spec&&isPlate(old.spec)&&!body.request)correction.stock=old.spec.stock;
-    if(body.request)delete correction.temper;
-    if(body.stock!=null){check(isPlate(req)&&numeric(body.stock,.01,1000),'请填有效板厚');correction.stock=body.stock;}
+    if(isPlate(req)&&blankStock(req))correction.stock=blankStock(req);
+    if(body.request&&!stockEdit)delete correction.temper;
     if(body.material!=null){check(validMaterial(body.material),'材料牌号无效');correction.material=body.material;}
     const part=await this.native.recheck(record,i,req,correction);
     const fresh=this.db.intake(record.id,record.owner);
     auditVersion(fresh,body.revision);
     fresh.parts[i]=part;
-    if(fresh.saved)fresh.saved[i]=null;
-    if(fresh.selected)fresh.selected[i]=!part.invalid&&!part.block.length;
+    const sameRows=stockEdit&&!part.invalid&&part.rows.length===old.rows.length&&
+      part.rows.every((r,j)=>r.id===old.rows[j].id&&r.kind===old.rows[j].kind);
+    if(fresh.saved&&!sameRows)fresh.saved[i]=null;
+    if(!fixture&&fresh.saved?.[i])fresh.saved[i].blankConfirmed=false;
+    if(fresh.selected)fresh.selected[i]=!part.invalid&&!part.block.length&&(!sameRows||fresh.selected[i]);
     return detail(this.db.saveIntake(record.id,{parts:fresh.parts,saved:fresh.saved||null,selected:fresh.selected||null,revision:body.revision+1},'ready'));
   }
   async duplicate(job,user){
@@ -319,15 +415,11 @@ export class Portal{
         }
       }else for(const k of ['scan.json','mesh.bin',...job.part.pages.map((_,i)=>'page-'+i+'.png')])
         await exactCopy(join(previewDir(this.home,original,job.item),k),join(dest,k));
-      const part={...job.part};
+      const part=structuredClone(job.part);
       const saved={...structuredClone(job.plan),confirmed:false,reviewed:false};
-      if(!isFixture(spec)&&!isPlate(spec)){
-        // Re-evaluate archived geometry without reopening CAD or changing the original order.
-        const scan=JSON.parse(await readFile(join(dest,'scan.json'),'utf8'));
-        part.shoulders=roughShoulders(part.rows,scan.faces,part.axis,part.center);
-        applySteps(part,saved);
-      }
-      return detail(this.db.saveIntake(next.id,{state:'ready',revision:1,parts:[part],saved:[saved]},'uploading'));
+      if(!isFixture(spec))saved.blankConfirmed=false;
+      const refreshed=await this.draftGeometry({...next,state:'ready',parts:[part],saved:[saved]});
+      return detail(this.db.saveIntake(next.id,{state:'ready',revision:1,parts:refreshed.parts,saved:refreshed.saved},'uploading'));
     }catch(e){
       this.db.saveIntake(next.id,{state:'error',reason:'原始文件校验失败，请重新选择文件'});throw e;
     }
@@ -350,7 +442,11 @@ export class Portal{
       const {text}=await json(req,16384);
       return send({text:this.db.setFixtureTechnical(u.id,text)});
     }
-    if(path==='/api/intakes'&&post)return send(this.create(u,await json(req,65536)),201);
+    if(path==='/api/intakes'&&post){
+      const body=await json(req,65536);
+      await checkForms(this.cfg,this.home);
+      return send(this.create(u,body),201);
+    }
     if(path.startsWith('/api/admin/')){
       check(admin,'仅管理员可以访问',403);
       const list=/^\/api\/admin\/feedback\/(all|unread)\/(\d{1,7})$/.exec(path);
@@ -377,10 +473,13 @@ export class Portal{
     const item=/^\/api\/intakes\/([a-f0-9]{32})(?:\/([a-z]+)(?:\/(\d+)(?:\/(\d+))?)?)?$/.exec(path);
     if(item){
       const [,id,operation,n,k]=item,idx=Number(n),d=this.db.intake(id,u.id);
-      if(!operation&&get)return send(detail(d));
+      if(!operation&&get)return send(detail(await this.draftGeometry(d)));
       if(operation==='files'&&method==='PUT')return send(await this.upload(req,d,idx));
       if(operation==='inspect'&&post)return send(await this.inspect(d),202);
-      if(operation==='save'&&post)return send(this.saveDraft(d,await json(req,2097152)));
+      if(operation==='save'&&post){
+        const body=await json(req,2097152);
+        return send(this.saveDraft(await this.draftGeometry(d),body,true));
+      }
       if(operation==='revise'&&post)return send(await this.revise(d,await json(req,24576)));
       if(operation==='discard'&&post){
         this.db.saveIntake(id,{state:'closed'},['uploading','ready','error','invalid']);
@@ -392,6 +491,7 @@ export class Portal{
       }
       if(operation==='submit'&&post){
         const body=await json(req,4096);
+        await checkForms(this.cfg,this.home);
         const current=this.db.intake(id,u.id);
         const tasks=this.submit(current,body);
         if(tasks.orders)return send(tasks);

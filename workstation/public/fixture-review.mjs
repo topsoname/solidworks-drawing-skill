@@ -2,6 +2,7 @@ import {api,esc,$,$$,toast} from './app.mjs';
 import {fixturePlan,fixtureErrors,fixtures,fixtureDecisions,fixtureDatum,requireContact,fixtureSurfaces,suggestFaces,fixtureText,isRecessFloor} from './fixture.mjs';
 import {technicalBody,technicalError,maxTechnical} from './fixture-technical.mjs';
 import {parseBrief} from './instructions.mjs';
+import {fixtureScope} from './fixture-hole-scope.mjs';
 
 const option=(k,label,v,disabled=false)=>'<option value="'+esc(k)+'" '+(String(k)===String(v)?'selected ':'')+(disabled?'disabled':'')+'>'+esc(label)+'</option>';
 const field=(name,html)=>'<label class="selector"><span>'+name+'</span>'+html+'</label>';
@@ -22,7 +23,8 @@ export function fixtureSummary(p,o,item,i){
     dataLine('图号与版本',p.id+' · '+p.rev)+dataLine('加工配置',p.config+' · '+v.category)+
     dataLine('材料与外形',p.material+' · '+p.extent.join(' × ')+' mm')+dataLine('安装面',v.mount?.title||'无')+
     (o.contacts.length||o.noContact?dataLine('主要接触面',faceNames(p,o.contacts)||'无'):'')+
-    dataLine('定位基准',o.datumFaces.length?faceNames(p,o.datumFaces):v.datum)+dataLine('孔标注',v.holes)+'</dl>'+
+    dataLine('定位基准',o.datumFaces.length?faceNames(p,o.datumFaces):v.datum)+dataLine('孔标注',v.holes)+
+    (item.holeScope?dataLine('本序孔范围',item.holeScope):'')+'</dl>'+
     '<label class="ackline"><input type="checkbox" class="ack" data-pos="'+i+'" autocomplete="off">我已核对本件模型，确认加工配置、定位基准、加工面和特殊要求完整无误。</label></article>';
 }
 export function fixtureFocus(view){
@@ -94,6 +96,8 @@ export function renderFixture(view){
   const role=o.role,contactNeeded=requireContact(role);
   const previous=view.intake.saved?.[index];
   const hints=[...p.hints];
+  const scope=fixtureScope(p,o);
+  if(scope.summary&&!view.edits.has(index))hints.push(scope.summary);
   if(role==='base'&&p.autoMount==null&&previous&&previous.mount!==o.mount&&isRecessFloor(p,previous.mount))
     hints.push('上次选中的面 '+(previous.mount+1)+' 是沉孔底面，请核对整板安装面。');
   const roundOrigin=role==='base'&&p.roundBase&&p.centerHole&&!p.tableOrigin;
@@ -102,7 +106,9 @@ export function renderFixture(view){
   const picking=view.picking,editing=picking!=='preview';
   const config=p.configOptions.length===1?'<b class="fxvalue">'+esc(p.config)+'</b>':
     '<select id="fxConfig" aria-label="加工配置" class="basic">'+(!p.configChosen?option('','请选择加工配置',''):'')+
-    p.configOptions.map(c=>option(c.index,c.name+(c.error?' · 不可用':Number.isInteger(c.holes)?' · '+c.holes+' 个孔':' · '+c.extent.join(' × ')),p.configChosen?p.configIndex:'',!!c.error)).join('')+'</select>';
+    p.configOptions.map(c=>option(c.index,c.name+(c.error?' · 不可用':
+      c.index===p.configIndex&&p.holeSides?.complete?' · '+p.holeSides.holes.length+' 个孔口':
+      Number.isInteger(c.holes)?' · 已识别 '+c.holes+' 个孔':' · '+c.extent.join(' × ')),p.configChosen?p.configIndex:'',!!c.error)).join('')+'</select>';
   const nameChoice=p.numberOptions.length>1?'<select id="fxNumber" class="basic" aria-label="正式图号">'+option('','请选择图号',edit.number)+p.numberOptions.map(s=>option(s,s,edit.number)).join('')+'</select>':
     input('fxNumber','正式图号',edit.number,32);
   const info=!p.knownNumber||!p.knownMaterial;

@@ -32,9 +32,25 @@ async function main(){
     assert.match(await brief(),/板厚/);
     // Only file names reach the browser's pairing form. No CAD inputs are uploaded.
     const mock=name=>({name,mimeType:'application/octet-stream',buffer:Buffer.from('demo')});
-    await page.setInputFiles('#files',[mock('070001 plate.SLDPRT'),mock('070001 drawing.SLDDRW')]);
-    await page.locator('.paircount').waitFor();
-    assert.equal(await page.locator('.filepair').count(),1);
+    assert.ok(await page.isChecked('input[name="blankMode"][value="default"]'));
+    await page.setInputFiles('#files',[mock('training-model.SLDPRT')]);
+    assert.ok(await page.locator('#send').isDisabled());
+    await page.setInputFiles('#files',[mock('drawing-sheet.SLDDRW')]);
+    await page.locator('.singlepair.ready').waitFor();
+    assert.equal(await page.locator('.singlefile').count(),2);
+    assert.ok(await page.locator('#send').isEnabled());
+    await page.check('input[name="blankMode"][value="custom"]');
+    assert.ok(await page.locator('#send').isDisabled());
+    await page.fill('#blankInfo','10');
+    assert.ok(await page.locator('#send').isEnabled());
+    await page.setInputFiles('#files',[mock('second-model.SLDPRT')]);
+    assert.match(await page.innerText('#fileIssue'),/重复/);
+    assert.equal(await page.locator('.singlefile').count(),2);
+    assert.equal(await page.inputValue('#blankInfo'),'10');
+    await page.click('[aria-label="移除三维模型"]');
+    assert.ok(await page.isChecked('input[name="blankMode"][value="default"]'));
+    assert.ok(await page.locator('#send').isDisabled());
+    await page.setInputFiles('#files',[mock('fresh-model.sldprt')]);
     assert.ok(await page.locator('#send').isEnabled());
     await select('fixture');
     assert.equal(await page.inputValue('#technical'),'1. 去毛刺。');

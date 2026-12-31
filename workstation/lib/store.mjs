@@ -4,6 +4,38 @@ import { randomUUID,createHash } from 'node:crypto';
 import {imageLimit,perImage,totalBytes,acceptedTypes,imageHint,inboxPageSize} from '../public/feedback-limits.mjs';
 import { join } from 'node:path';
 import { check, Problem } from './access.mjs';
+import {blankInfoError,blankStock,isFixture} from '../public/spec.mjs';
+
+// Read old drafts as stored. Enforce the current order shape before any new work.
+export function checkIntakeShape(d){
+  const {pairs,files,parts}=d,fixture=isFixture(d.spec);
+  check(Array.isArray(pairs)&&Array.isArray(files)&&pairs.length&&(!parts||parts.length===pairs.length),'请重新选择成套资料',409);
+  check(fixture?pairs.length<=3:pairs.length===1&&files.length===2,
+    fixture?'每批最多 3 件夹具':'粗车和板材下料每次只能提交一套原件，请选择一个模型和一张成品工程图',409);
+  const used=new Set();
+  for(const [i,pair] of pairs.entries()){
+    const p=parts?.[i];
+    check(pair&&[pair.spec,p?.spec,p?.request].every(s=>!s||isFixture(s)===fixture),'请分开提交粗加和夹具任务',409);
+    check(Number.isInteger(pair.part)&&!used.has(pair.part)&&/\.sldprt$/i.test(files[pair.part]?.name)&&
+      (fixture?pair.drawing===null:Number.isInteger(pair.drawing)&&/\.slddrw$/i.test(files[pair.drawing]?.name)),
+      fixture?'每件夹具只需一个三维模型':'每次请选择一个 .SLDPRT 和一张 .SLDDRW',409);
+    used.add(pair.part);
+  }
+}
+export function checkBlankReview(part,plan){
+  if(isFixture(part.spec))return;
+  const error=blankInfoError(part.request,true);
+  check(!error,error,422,{blankMode:error});
+  check(part.request.type===part.spec.type,'毛坯适用工序与预检不一致，请重新核对',422);
+  const stock=blankStock(part.request);
+  check(!stock||+stock===+part.spec.stock,'毛坯板厚与本件预检板厚不一致，请重新核对',422);
+  check(plan?.blankConfirmed===true,'请单独勾选确认本件毛坯情况',422,{blankConfirmed:'请勾选毛坯确认'});
+}
+export function checkDrawingOrder(d,plans){
+  checkIntakeShape(d);
+  check(Array.isArray(plans)&&Array.isArray(d.parts)&&plans.length===d.parts.length,'请核对预检件数',409);
+  plans.forEach((plan,i)=>{if(plan!=null)checkBlankReview(d.parts[i],plan);});
+}
 export const WINDOWS = [
   {start:8,end:12,max:5,name:'上午'},
   {start:12,end:17,max:5,name:'下午'},
@@ -233,6 +265,7 @@ export class Store {
     return this.atomic(()=>{
       const input=this.intake(id,owner);
       if(input.state==='submitted')return input.jobs.map(id=>this.job(id,owner));
+      checkDrawingOrder(input,plans);
       check(input.state==='ready'&&Array.isArray(plans)&&plans.length===input.parts.length&&plans.length>0,'请先通过资料预检',409);
       const chosen=plans.map((x,i)=>x==null?null:i).filter(i=>i!=null);
       check(chosen.length>0,'请选择至少一个已确认的零件');
@@ -249,6 +282,10 @@ export class Store {
         numbers.add(dispatchKey(part));
         const obj={id:uid(),owner,intake:id,item:i,window:localTime(at).key,created:at,
           ...(fixture&&input.pairs[i].spec?.technical!==undefined?{originalTechnical:input.pairs[i].spec.technical}:{}),
+          ...(!fixture&&input.pairs[i].spec?.blankMode&&input.pairs[i].spec.blankMode!==part.request?.blankMode?
+            {originalBlankMode:input.pairs[i].spec.blankMode}:{}),
+          ...(!fixture&&input.pairs[i].spec?.blankInfo&&input.pairs[i].spec.blankInfo!==part.request?.blankInfo?
+            {originalBlankInfo:input.pairs[i].spec.blankInfo}:{}),
           originalText:input.pairs[i].spec?.text??part.brief??'',finalReview:reviewed?{at,revision:input.revision,verified:true}:undefined,
           submitter:input.submitter,part,plan:plans[i],spec:part.spec||input.spec,slot:slots[j]?.no??null,state:'starting',reason:'',started:null,deadline:null,
           stopped:null,thread:slots[j]?.id||null,turn:null,output:null};

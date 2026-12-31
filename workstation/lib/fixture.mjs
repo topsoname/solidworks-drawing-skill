@@ -6,6 +6,7 @@ import {grade,round,stem,validMaterial} from '../public/spec.mjs';
 import {fixtureRole,briefForPart,fixtureBrief} from '../public/fixture-profile.mjs';
 import {technicalBody,technicalError} from '../public/fixture-technical.mjs';
 import {parseBrief} from '../public/instructions.mjs';
+import {buildHoleSides} from './fixture-scope.mjs';
 
 const compact=s=>String(s).normalize('NFKC').replace(/\s/g,'');
 export function fixtureNumber(name){
@@ -54,7 +55,7 @@ function plateOrigin(row,rows,operations,info){
   const named=centerHole&&/定心孔|孔表原点|孔心基准/.test(centerHole.feature||'');
   return {roundBase,centerHole,tableOrigin:centerHole?(info.origin||(named?'center':'')):'corner'};
 }
-const usable=v=>!!v&&!/SW-MATERIAL|未指定|未设置|不可用|未定义|未应用|NOTSPECIFIED|UNDEFINED|NONE|\$/.test(v);
+const usable=v=>!!v&&!/SW-(?:MATERIAL|材质)|未指定|未设置|不可用|未定义|未应用|NOTSPECIFIED|UNDEFINED|NONE|\$/.test(v);
 const noContact=s=>/(?:无|无需|没有|不设)(?:其他|另设)?主要接触面|主要接触面(?:为|:|=)?无(?:[。;,]|$)/.test(s);
 export async function resolveFixture(scan,files,request,dir,correction={}){
   check(files.length===1&&files[0]?.name&&request?.type==='fixture','夹具只接收一件原始零件及其加工要求');
@@ -134,11 +135,13 @@ export async function resolveFixture(scan,files,request,dir,correction={}){
   const autoNoContact=noContact(text);
   const autoContacts=autoNoContact?[]:info.contacts.length?info.contacts.filter(id=>rows[id]):
     contacts.filter(r=>contacts.filter(s=>r.feature===s.feature).length===1).map(r=>r.id);
-  return {file,name:title,id,outputId:id,rev,config:chosen.name,configIndex:chosen.index,configChosen,
+  const part={file,name:title,id,outputId:id,rev,config:chosen.name,configIndex:chosen.index,configChosen,
     configOptions:options.map(({index,name,error,bounds,count,holes})=>({index,name,error,count,holes,extent:bounds&&[0,1,2].map(j=>round(bounds[j+3]-bounds[j]))})),
     geometryKey:chosen.key,role,autoMount,autoContacts,autoNoContact,...origin,noMountAllowed,weld,operations,
     nativeReview:row.holes?.issues?.length||0,material,knownMaterial:!!knownMaterial,manualMaterial:knownMaterial?undefined:correction.material,
     numberOptions:alternatives,manualNumber:knownNumber?undefined:correction.number,knownNumber:!!knownNumber,
     bounds:row.bounds,extent,axis:'X',rows,request,brief:request.text,spec:{type:'fixture',material},pages:[],block,hints,
     sources:[{name:file,size,digest}]};
+  part.holeSides=buildHoleSides(row,part);
+  return part;
 }

@@ -106,3 +106,124 @@ test('不接受异处同径替代连续孔壁或保留端面短凸台，支持�
   scan.model.planes[0]={face:7,axis:'X',station:3,sign:-1};
   ring.code[2]=[3,-50,-50,3,50,50];verify();
 });
+
+// Invented sleeve. Two symmetric blind holes interrupt a 1.25 mm land.
+// The opposite recess has a 1 mm straight wall plus a .75 mm chamfer.
+function sleeve(){
+  const area=(a,b)=>Math.PI*(b*b-a*a);
+  const rows=[],faces=[],spec={type:'turn',heat:'none',inner:'2',outer:'2',end:'1.25'};
+  const plane=(id,z,sign,r,area,boundary=false)=>{
+    rows.push({id,kind:'end',station:z,sign,area,boundary,allowed:['rough','later','exact','cast']});
+    faces.push({j:id,code:[4001,area,[-r,-r,z,r,r,z]]});
+  };
+  const bore=(id,d,a,b,partial=false)=>rows.push({id,kind:'inner',diameter:d,span:[a,b],partial,
+    allowed:['rough','later','exact','cast']});
+  plane(0,0,-1,65,area(35,65),true);
+  // Construct the two missing circular segments from the chord length.
+  const xCut=(30**2+27**2-4**2)/(2*27),yCut=Math.sqrt(30**2-xCut**2);
+  const cap=(r,x)=>r*r*Math.acos(x/r)-x*yCut;
+  const cut=cap(4,xCut-27)-cap(30,xCut);
+  const patchArea=2*30*Math.asin(xCut/30)*1.25;
+  const holeArea=4*(2*Math.PI*(32-21.25)+2*Math.acos((xCut-27)/4)*1.25);
+  plane(1,20,-1,35,area(30,35)-2*cut);
+  plane(2,21.25,-1,30,area(20,30)-2*(Math.PI*16-cut));
+  for(const sign of [-1,1]){
+    const i=sign<0?3:4,h=sign<0?11:12,x=sign*27;
+    bore(i,60,20,21.25,true);
+    const ys=sign<0?[-30,-yCut]:[yCut,30];
+    faces.push({j:i,code:[4002,patchArea,[-xCut,ys[0],20,xCut,ys[1],21.25]],
+      props:[0,0,20,0,0,1000,30],rev:true});
+    rows.push({id:h,kind:'hole',allowed:['later','exact']});
+    faces.push({j:h,code:[4002,holeArea,[x-4,-4,20,x+4,4,32]],props:[x,0,20,0,0,1000,4],rev:true});
+  }
+  bore(5,70,0,20);bore(6,40,21.25,38.25);
+  plane(7,38.25,1,50,area(20,50));
+  bore(8,100,38.25,39.25);
+  rows.push({id:9,kind:'bevel',allowed:['later','exact']});
+  faces.push({j:9,code:[4003,Math.PI*100.75*.75*Math.SQRT2,[-50.75,-50.75,39.25,50.75,50.75,40]],
+    props:[0,0,39.25,0,0,-1000,50,Math.PI*250],rev:true});
+  plane(10,40,1,65,area(50.75,65),true);
+  const p={spec,rows,axis:'Z',center:[0,0],extent:[130,130,40],request:{type:'turn',surfaces:['inner','outer','end']},
+    hints:[],block:[],file:'sample.SLDPRT',name:'示例'};
+  const identify=()=>p.shoulders=roughShoulders(rows,faces,p.axis,p.center);
+  identify();
+  return {p,identify,face:id=>faces.find(f=>f.j===id),row:id=>rows.find(r=>r.id===id)};
+}
+test('孔切分的圆壁按一处合并，倒角取真实端面高差而非直壁轴长',()=>{
+  const {p}=sleeve(),plan=planFor(p);
+  assert.deepEqual(p.shoulders.map(s=>[s.keep,s.drop,s.joins,s.height]),[[1,2,[3,4],1.25],[10,7,[8,9],1.75]]);
+  assert.deepEqual(stepPlan(p,plan).map(s=>s.to),['Z = 18.75','Z = 41.25']);
+  assert.deepEqual(planErrors(plan,p,p.spec),{});
+  const job={id:'local',part:p,plan,spec:p.spec,created:0,submitter:'甲'};
+  assert.deepEqual(order(job).smallSteps.map(t=>t.deferFaces),[[3,4,5],[8,9,10]]);
+  assert.equal(inputText(job).split('台阶合并').length-1,2);
+  const edited=structuredClone(plan);
+  edited.picks[4]={mode:'rough',allow:'2'};
+  assert.ok(planErrors(edited,p,p.spec).face2);
+  p.faceRules={4:'exact'};
+  const manual=planFor(p);
+  assert.equal(manual.picks[4].mode,'exact');
+  assert.equal(manual.picks[3].mode,'rough');
+  assert.deepEqual(stepPlan(p,manual).map(s=>s.keep),[10]);
+});
+test('翻转主轴并平移原点后，倒角和被孔切开的整组圆壁仍对应同一组原生面',()=>{
+  const {p,face,identify}=sleeve(),expected=p.shoulders;
+  p.axis='X';p.center=[4,-6];
+  for(const row of p.rows){
+    if(row.kind==='end'){row.sign*=-1;row.station=80-row.station;}
+    if(row.span)row.span=[80-row.span[1],80-row.span[0]];
+    const f=face(row.id);
+    if(!f)continue;
+    const [x,y,z,X,Y,Z]=f.code[2];
+    f.code[2]=[80-Z,x+4,y-6,80-z,X+4,Y-6];
+    if(f.props){
+      const [u,v,w,a,b,c,...rest]=f.props;
+      f.props=[80-w,u+4,v-6,-c,a,b,...rest];
+    }
+  }
+  assert.deepEqual(identify(),expected);
+});
+test('断片位置、弧长、孔深或台面不符不合并，错侧或缺失倒角不能续接',()=>{
+  for(const alter of [
+    ({face})=>{face(3).code[2][0]++},
+    ({face})=>{face(4).code[1]--},
+    ({face})=>{face(11).code[2][5]=20.5},
+    ({face})=>{face(12).props[0]=25},
+    ({row})=>{row(1).area-=3},
+    ({row})=>{row(4).span[1]=22}
+  ]){
+    const s=sleeve();alter(s);
+    assert.deepEqual(s.identify().map(q=>q.keep),[10]);
+  }
+  for(const alter of [
+    ({face})=>{face(9).rev=false},
+    ({face})=>{face(9).props[0]=1},
+    ({face})=>{face(9).code[1]--},
+    ({row})=>{row(9).kind='taper'},
+    ({row})=>{row(10).sign=-1},
+    ({row})=>{row(7).station=37.6;row(8).span[0]=37.6}
+  ]){
+    const s=sleeve();alter(s);
+    assert.deepEqual(s.identify().map(q=>q.keep),[1]);
+  }
+});
+test('R3 恰好接到原台阶半径，必须由同轴实壁、实面及相切四分之一圆环共同证明',()=>{
+  const {p}=sleeve(),plan=planFor(p);
+  plan.radius='R3';
+  const ring=(j,z,r,R)=>({j,code:[4001,Math.PI*(R**2-r**2),[-R,-R,z,R,R,z]]});
+  const torus={j:22,code:[4005,2*Math.PI*3*(30*Math.PI/2+3),[-33,-33,15.75,33,33,18.75]],
+    props:[0,0,15.75,0,0,1000,30,3],rev:true};
+  const group={axis:'Z',center:[0,0],walls:[{side:'inner',diameter:66,span:[-1.25,15.75],complete:true},
+    {side:'inner',diameter:36,span:[18.75,41.25],complete:true}]};
+  const scan={bounds:[-67,-67,-1.25,67,67,41.25],faces:[ring(20,18.75,18,30),ring(21,41.25,18,67),torus],
+    model:{planes:[{face:20,axis:'Z',station:18.75,sign:-1},{face:21,axis:'Z',station:41.25,sign:1}],cylindrical_axes:[group]}};
+  const verify=()=>checkRoughSteps(p,plan,scan,[]);
+  verify();
+  group.walls[0].span[1]=14;assert.throws(verify,/小台阶/);group.walls[0].span[1]=15.75;
+  torus.props[0]=2;assert.throws(verify,/小台阶/);torus.props[0]=0;
+  torus.code[1]--;assert.throws(verify,/小台阶/);torus.code[1]++;
+  scan.faces.pop();assert.throws(verify,/小台阶/);
+  scan.faces[0]=ring(20,18.75,18,33);group.walls[0].span[1]=18.75;verify();
+  scan.faces[0]=ring(20,18.75,28,33);group.walls.push({side:'inner',diameter:56,span:[18.75,20],complete:true});
+  assert.throws(verify,/小台阶/);
+});

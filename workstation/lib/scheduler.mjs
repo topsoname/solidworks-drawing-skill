@@ -3,7 +3,7 @@ import {readFile,writeFile,mkdir,appendFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {check,Problem} from './access.mjs';
 import {Agent} from './codex.mjs';
-import {running,holdsStation,SETUP} from './store.mjs';
+import {running,holdsStation,SETUP,checkDrawingOrder} from './store.mjs';
 import {planErrors} from '../public/plan.mjs';
 import {stage,statusFile,publish,archivePath,jobDir} from './files.mjs';
 import {prepare,jsonFile,stationPrompt} from './assignment.mjs';
@@ -14,6 +14,32 @@ const quiet=async promise=>{try{await promise;}catch{}};
 const timeoutReason='开画已满 60 分钟，绘图已停止。本次任务失败，没有发布未验收的图纸。';
 const threadId=id=>typeof id==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 const distinct=rows=>new Set(rows.map(w=>w.id.toLowerCase())).size===rows.length;
+
+// Reuse the existing correction turn, never dispatch a second job. Older
+// stations may describe a temporary failure without the explicit basis tag.
+const repairWindow=4*60000;
+const blocked=text=>
+  /权限|授权不足|未授权|拒绝访问|需要交互|EACCES|EPERM|permission denied|access (?:is )?denied|unauthorized|forbidden/i.test(text)||
+  /取消|已终止|已停止|已截止|已到期|时限已到|工单超时|cancelled|canceled/i.test(text)||
+  /资料冲突|物理冲突|缺料|无法加工|(?:来料|毛坯|材料).{0,8}(?:不足|不够|冲突)|待确认|不可修/.test(text)||
+  /缺件|缺少(?:原件|原始|输入|源文件|模型|图纸)|(?:原件|原图|原始模型|输入文件|源文件|原模型|源模型).{0,10}(?:缺失|丢失|不存在|未提供|损坏|被替换)|ENOENT/i.test(text);
+const transient=text=>
+  /RPC_E_(?:CALL_REJECTED|SERVERCALL_RETRYLATER|DISCONNECTED)|0x80010(?:001|10a|108)|EBUSY|EAGAIN|ETIMEDOUT/i.test(text)||
+  /(?:原生|接口|COM|SOLIDWORKS|SW|服务|文件).{0,12}(?:忙|占用|暂不可用|暂时失败|无响应|未响应|断开|超时)/i.test(text)||
+  /(?:生成|制图|出图|保存|绘制|重建|复开|读回|导出|渲染).{0,8}(?:中断|临时失败|暂时失败|超时)|(?:临时|暂时).{0,10}(?:复开|重建|读回|生成)失败/.test(text);
+function canRepairReport(answer){
+  if(answer?.status!=='failed'||answer.fields?.length)return false;
+  const report=[answer.summary,answer.basis].join(' ');
+  if(blocked(report))return false;
+  return /^\s*本件可修/.test(answer.basis)||transient(report)||
+    /尚需修图|仍需修图|(?:标注|尺寸线|箭头|文字|引线|图面|视图).{0,10}(?:重叠|相交|压线|碰撞|错位|需调整|需修正|悬空)/.test(report);
+}
+function canRepairVerification(e){
+  const text=String(e?.code||'')+' '+String(e?.message||'');
+  if(blocked(text))return false;
+  if(e instanceof Problem&&e.status===422)return true;
+  return (!e?.status||e.status===503)&&transient(text);
+}
 export class Scheduler {
   constructor(db,cfg,home,native,pool,options={}){
     this.db=db;this.cfg=cfg;this.home=home;this.native=native;this.registry=pool;
@@ -54,6 +80,7 @@ export class Scheduler {
     if(current.state==='submitted')return current.jobs.map(id=>this.db.job(id,owner));
     check(current.revision===input.revision,'本批资料已变化，请重新核对',409);
     input=current;
+    checkDrawingOrder(input,plans);
     check(input.state==='ready'&&Array.isArray(plans)&&plans.length===input.parts.length,'请完成本批资料预检',409);
     let n=0;
     plans.forEach((plan,i)=>{
@@ -90,7 +117,7 @@ export class Scheduler {
     if(!task)return '';
     if(!task.ending&&task.started)try{
       const x=JSON.parse(readFileSync(join(jobDir(this.cfg,id),'session','progress.json'),'utf8'));
-      if(typeof x.message==='string'&&x.message.length<80&&Math.abs(Date.now()-x.at*1000)<3600000)return x.message;
+      if(typeof x.message==='string'&&x.message.length<80&&x.at*1000>=(task.repairAt||0)&&Math.abs(Date.now()-x.at*1000)<3600000)return x.message;
     }catch{}
     return task.progress||'';
   }
@@ -160,6 +187,19 @@ export class Scheduler {
       await jsonFile(join(prepared.root,'control.json'),{job:id,deadline:0,started:null});
       let answer;
       let prompt=stationPrompt(job,prepared),pics=prepared.images;
+      const repair=(attempt,from,detail)=>{
+        checkLive();
+        if(attempt!==1||!Number.isFinite(t.until)||t.until-Date.now()<repairWindow)return false;
+        const at=Date.now();
+        const reason=from==='checking'?'本件复核需修正，仍按原开画时间计时':'本件制作未完成，原工位正在自动修正，仍按原开画时间计时';
+        job=this.db.move(id,from,{state:'drawing',reason,repair:{at,from,turn:this.db.job(id).turn}});
+        t.repairAt=at;
+        t.progress='原工位自动修正本件';
+        prompt=stationPrompt(job,prepared,readable(detail));
+        pics=[];
+        void this.archiveStatus(job);
+        return true;
+      };
       for(let attempt=1;attempt<=2;attempt++){
         checkLive();
         answer=await worker.run(prompt,pics);
@@ -170,6 +210,7 @@ export class Scheduler {
         await this.native.closeStation(id);
         checkLive();
         if(answer.status!=='ready'){
+          if(canRepairReport(answer)&&repair(attempt,'drawing',[answer.summary,answer.basis].join(' ')))continue;
           const flags=Array.isArray(answer.fields)?answer.fields.map(v=>readable(v).slice(0,100)).slice(0,10):[];
           const text=readable(answer.summary)||'本件原生图纸未通过复核';
           job=this.db.move(id,'drawing',{issue:answer.status==='conflict'?'input':'cad',fields:flags,basis:readable(answer.basis)});
@@ -180,14 +221,12 @@ export class Scheduler {
         try{
           check(answer.visualChecked===true&&answer.nativeChecked===true,'尚未完成整张图原生显示与复开检查');
           output=await this.native.verify(job,attempt,checkLive);
+          check(output?.docs?.length>=3,'没有合格的工程图和预览');
           break;
         }catch(e){
-          if(!(e instanceof Problem)||e.status!==422||attempt===2||t.until-Date.now()<4*60000)throw e;
-          checkLive();
-          job=this.db.move(id,'checking',{state:'drawing',reason:'本件复核需修正，仍按原开画时间计时'});
-          t.progress='修正本件复核问题';
-          prompt=stationPrompt(job,prepared,readable(e.message));
-          pics=[];
+          // Keep native logs, paths and other low-level exception text out of the prompt.
+          if(!canRepairVerification(e)||!repair(attempt,'checking',e instanceof Problem?e.message:
+            '原生复核遇到临时故障。先复查现有两件和关联，确认无误后可沿用原文件。'))throw e;
         }
       }
       checkLive();

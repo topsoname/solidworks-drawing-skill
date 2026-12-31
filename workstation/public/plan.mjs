@@ -1,4 +1,6 @@
+import {stockIssue} from './blank-info.mjs';
 import {fixturePlan,fixtureErrors} from './fixture.mjs';
+import {smallStepLimit} from './instructions.mjs';
 import {isPlate,round,numeric,own,axes,methods} from './spec.mjs';
 export const families = {
   outer:'外圆',inner:'内孔',end:'端面与台阶',side:'外侧平面',taper:'锥面',fillet:'圆角',bevel:'倒角与斜面',
@@ -52,23 +54,48 @@ export function humanTarget(row,pick,part) {
   if(['end','side'].includes(row.kind))return (row.normal||part.axis)+' = '+v;
   return 'Φ'+v;
 }
+// A diameter difference includes both sides. Signed end stations do not.
+const perSide=x=>Math.round(x*100000)/100000;
+function stepStock(keep,drop,pick){
+  const radial=keep.kind!=='end';
+  const factor=radial?(keep.kind==='inner'?-2:2):keep.sign;
+  const retainedFinishMm=radial?keep.diameter:keep.station;
+  const deferredFinishMm=radial?drop.diameter:drop.station;
+  const roughMm=target(keep,pick);
+  return {
+    direction:radial?(factor<0?'id':'od'):(factor<0?'left':'right'),
+    retainedFinishMm,deferredFinishMm,roughMm,normalPerSideMm:Number(pick.allow),
+    extraFromStepMm:perSide((retainedFinishMm-deferredFinishMm)/factor),
+    remainingPerSideMm:perSide((roughMm-deferredFinishMm)/factor)
+  };
+}
 // Original model IDs stay unchanged. The job and the final review always use
-// the same retained surface and the same two deferred faces for each shoulder.
+// the same retained surface and all the fragments of a deferred transition.
+export const transitionIds=s=>s.joins?.length?s.joins:[s.join];
+export const deferredIds=s=>[s.drop,...transitionIds(s)];
 export function stepPlan(part,plan) {
   if(!part.shoulders?.length||isPlate(part.spec)||part.spec.type==='fixture')return [];
   const rows=new Map(part.rows.map(r=>[r.id,r])),picks=plan.picks;
-  const eligible=part.shoulders.filter(s=>[s.keep,s.drop,s.join].every(id=>
-    ['rough','later'].includes(picks[id]?.mode)));
+  // Do not silently turn a specified diameter or a manually changed cut into a deferred face.
+  const mayDefer=id=>{
+    const pick=picks[id],rule=part.faceRules?.[id];
+    if(rule!=null&&rule!=='skip')return false;
+    if(pick?.mode==='later')return true;
+    return pick?.mode==='rough'&&Number(pick.allow)===Number(amount(rows.get(id),part.spec));
+  };
+  const eligible=part.shoulders.filter(s=>s.height>0&&s.height<=smallStepLimit&&
+    ['rough','later'].includes(picks[s.keep]?.mode)&&deferredIds(s).every(mayDefer));
   const result=[],deferred=new Set(),redirect=new Map();
   for(const s of eligible){
     // A very short neck can itself be the wall of a radial change. Do not
     // remove the land that is carrying an earlier merge.
-    if(deferred.has(s.join)||deferred.has(s.drop)||result.some(q=>q.keep===s.join))continue;
+    if(deferredIds(s).some(id=>deferred.has(id))||result.some(q=>transitionIds(s).includes(q.keep)))continue;
     if(deferred.has(s.keep)&&!redirect.has(s.keep))continue;
-    deferred.add(s.drop);deferred.add(s.join);redirect.set(s.drop,s.keep);
+    for(const id of deferredIds(s))deferred.add(id);
+    redirect.set(s.drop,s.keep);
     result.push(s);
   }
-  return result.flatMap(s=>{
+  const planned=result.flatMap(s=>{
     let id=s.keep;
     const seen=new Set();
     while(redirect.has(id)&&!seen.has(id)){seen.add(id);id=redirect.get(id);}
@@ -78,14 +105,23 @@ export function stepPlan(part,plan) {
     const adjacent=rows.get(s.keep);
     const finished=s.kind==='radial'?'Φ'+drop.diameter+' 和 Φ'+adjacent.diameter:
       part.axis+' = '+drop.station+' 和 '+part.axis+' = '+adjacent.station;
-    const label=description+'高差 '+s.height+' mm，成品 '+finished+'，粗车统一到 '+to+'，台阶留后序';
-    return [{...s,keep:id,to,label}];
+    const stock=stepStock(keep,drop,picks[id]);
+    const label=description+'高差 '+s.height+' mm，成品 '+finished+'，粗车统一到 '+to+
+      '。保留面正常单边留 '+stock.normalPerSideMm+' mm，被合并面额外留 '+stock.extraFromStepMm+
+      ' mm，实际单边共 '+stock.remainingPerSideMm+' mm';
+    return [{...s,keep:id,to,label,stock}];
   });
+  const review=new Set(planned.filter(s=>s.stock.extraFromStepMm>smallStepLimit).map(s=>s.keep));
+  for(const s of planned){
+    s.stock.chainedReview=review.has(s.keep);
+    if(s.stock.chainedReview)s.label+='，累计高差超过 '+smallStepLimit+' mm，出图时复核整段包容';
+  }
+  return planned;
 }
 export function applySteps(part,plan){
   for(const s of stepPlan(part,plan)){
-    for(const id of [s.drop,s.join])plan.picks[id]={mode:'later',allow:''};
-    if([s.drop,s.join].includes(+plan.datum)&&plan.datum!==''){
+    for(const id of deferredIds(s))plan.picks[id]={mode:'later',allow:''};
+    if(deferredIds(s).includes(+plan.datum)&&plan.datum!==''){
       const r=part.rows.find(r=>r.id===s.keep);
       if(r.kind==='end')plan.datum=String(s.keep);
       else plan.datum=String(part.rows.filter(x=>x.kind==='end'&&x.boundary&&plan.picks[x.id]?.mode!=='later')
@@ -93,6 +129,89 @@ export function applySteps(part,plan){
     }
   }
   return plan;
+}
+// Use on initial suggestions and once on eligible, unsubmitted old defaults.
+// Manual face choices after preview must not be reset at validation time.
+export function applyRouteDefaults(part,plan){
+  const rows=new Map(part.rows.map(r=>[r.id,r]));
+  for(const g of part.turnScope?.grooves||[]){
+    if(!g.later||!g.ids.every(id=>{
+      const q=plan.picks[id],r=rows.get(id);
+      return r&&part.faceRules?.[id]==null&&(q?.mode==='later'||
+        (q?.mode==='rough'&&+q.allow===+amount(r,part.spec)));
+    })||g.ids.includes(+plan.datum)&&plan.datum!=='')continue;
+    for(const id of g.ids)plan.picks[id]={mode:'later',allow:''};
+  }
+  return plan;
+}
+
+// Reconstruct only a plain coaxial section whose turned walls form unique
+// continuous chains. Blind cups, tapers, flats and special cuts keep their
+// individual feature checks. A cut with no ordered neighbour is not a chain.
+function orderedLands(part,plan,cuts){
+  if(part.brokenOuter||part.rows.some(r=>{
+    const q=plan.picks[r.id];
+    return q?.mode!=='later'&&(!['rough','exact'].includes(q?.mode)||!['inner','outer','end'].includes(r.kind));
+  }))return;
+  const rows=new Map(part.rows.map(r=>[r.id+1,r])),source=c=>rows.get(c.face);
+  const ends=cuts.filter(c=>c.kind==='end');
+  if(ends.some(e=>!source(e).radialBand))return;
+  const boundary=ends.filter(c=>source(c).boundary).sort((a,b)=>a.mm-b.mm);
+  if(boundary.length!==2||boundary[0].sign!==-1||boundary[1].sign!==1||!boundary.some(c=>c.face===+plan.datum+1))return;
+  const linked=new Set(boundary),lands=[];
+  for(const kind of ['outer','inner']){
+    const seq=cuts.filter(c=>c.kind===kind);
+    if(!seq.length||seq.some(c=>source(c).span?.length!==2))return;
+    seq.sort((a,b)=>source(a).span[0]-source(b).span[0]);
+    let start=boundary[0].mm;
+    for(const [i,x] of seq.entries()){
+      const y=seq[i+1];
+      if(y&&x.mm===y.mm)continue;
+      let finish=boundary[1].mm;
+      if(y){
+        const a=source(x),b=source(y);
+        const sign=Math.sign(x.mm-y.mm)*(kind==='outer'?1:-1);
+        const common=ends.filter(c=>!source(c).boundary&&c.sign===sign&&
+          source(c).station>=a.span[1]-.002&&source(c).station<=b.span[0]+.002&&
+          source(c).radialBand[0]<Math.max(a.diameter,b.diameter)/2&&
+          source(c).radialBand[1]>Math.min(a.diameter,b.diameter)/2);
+        if(common.length!==1||linked.has(common[0]))return;
+        linked.add(common[0]);finish=common[0].mm;
+      }
+      if(!(finish>start))return;
+      lands.push({kind,diameter:x.mm,span:[start,finish]});
+      start=finish;
+    }
+  }
+  if(linked.size!==ends.length||lands.length!==ends.length)return;
+  for(const a of lands.filter(x=>x.kind==='inner'))for(const b of lands.filter(x=>x.kind==='outer')){
+    if(Math.min(a.span[1],b.span[1])>Math.max(a.span[0],b.span[0])&&a.diameter>=b.diameter)return;
+  }
+  return lands;
+}
+// One plan description for submission, the station packet and acceptance.
+export function turningCuts(part,plan){
+  if(!part.turnScope)return;
+  const pick=r=>plan.picks[r.id];
+  const datum=part.rows.find(r=>String(r.id)===plan.datum&&r.kind==='end');
+  const origin=datum&&target(datum,pick(datum));
+  const cuts=part.rows.flatMap(r=>{
+    if(!['outer','inner','end','taper'].includes(r.kind)||!['rough','straight','exact'].includes(pick(r)?.mode))return [];
+    const mm=target(r,pick(r));
+    if(!Number.isFinite(mm))return [];
+    return [{face:r.id+1,kind:r.kind==='taper'?r.inside?'inner':'outer':r.kind,mm,
+      ...(r.kind==='end'?{sign:r.sign,...(Number.isFinite(origin)?{fromDatum:round(Math.abs(mm-origin))}:{})}:{})}];
+  });
+  const grooves=(part.turnScope.grooves||[]).map(g=>{
+    const later=g.ids.every(id=>plan.picks[id]?.mode==='later');
+    return {faces:g.ids.map(v=>v+1),diameter:g.diameter,width:g.width,later,
+      ...(later&&g.basis?{basis:g.basis}:{}),label:'Φ'+g.diameter+' 环槽'+(later?'留后序':'按逐面要求')+
+        (later&&g.basis?'（'+g.basis+'）':'')};
+  });
+  const list=k=>[...new Set(cuts.filter(c=>c.kind===k).map(c=>c.mm))].sort((a,b)=>a-b);
+  const outer=list('outer'),inner=list('inner');
+  const lands=orderedLands(part,plan,cuts);
+  return {version:1,datumFace:datum?datum.id+1:null,origin,cuts,outer,inner,grooves,...(lands?{lands}:{})};
 }
 export function newPlan(part,spec) {
   if(spec.type==='fixture')return fixturePlan(part);
@@ -103,12 +222,21 @@ export function newPlan(part,spec) {
   }
   return {picks,datum:'',outline:'',origin:'',radius:'',reviewed:false,confirmed:false};
 }
+// Opposing inner and outer shoulders may pass each other in projection.
+// Exempt only proven disjoint rings, including room for radial stock on
+// both sides. Same-facing steps still have to preserve their axial order.
+function separateShoulders(a,b,radialStock){
+  if(a.sign!==1||b.sign!==-1||a.boundary||b.boundary)return false;
+  const valid=r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[0]>=0&&r[1]>r[0];
+  const x=a.radialBand,y=b.radialBand;
+  return valid(x)&&valid(y)&&Math.max(x[0]-y[1],y[0]-x[1])>2*radialStock+.001;
+}
 export function planErrors(plan,part,spec) {
   if(spec.type==='fixture')return fixtureErrors(plan,part);
   const e={},plate=isPlate(spec);
   if(part.block.length)e.source=part.block.join('。');
   if(!plan||typeof plan!=='object'||!plan.picks||Array.isArray(plan.picks))return {...e,picks:'请选择每个面的加工方式'};
-  if(Object.keys(plan).some(k=>!['picks','datum','outline','origin','radius','confirmed','reviewed'].includes(k))||
+  if(Object.keys(plan).some(k=>!['picks','datum','outline','origin','radius','confirmed','reviewed','blankConfirmed'].includes(k))||
     ['datum','outline','origin','radius'].some(k=>typeof plan[k]!=='string'||plan[k].length>12))e.fields='选项无效，请重新核对加工面';
   if(plate) {
     if(!numeric(spec.stock,.01,1000)||+spec.stock<round(+spec.thickness + +spec.adjustment))e.stock='板厚须覆盖含调整量的成品厚度';
@@ -122,7 +250,7 @@ export function planErrors(plan,part,spec) {
     if(!['R3','keep','sharp'].includes(plan.radius))e.radius='请明确台阶根部的处理';
   }
   if(Object.keys(plan.picks).length!==part.rows.length)e.picks='面号与当前模型不一致，请重新核对';
-  let done=0;
+  let done=0,radialStock=0;
   const ends=[],walls=[],limits=new Map();
   for(const row of part.rows) {
     const k='face'+row.id,pick=plan.picks[row.id];
@@ -134,7 +262,9 @@ export function planErrors(plan,part,spec) {
     }else if(pick.allow!=='')e[k]='该加工方式不填写余量';
     const v=target(row,pick);
     if(['outer','inner','taper'].includes(row.kind)&&v!=null&&v<=0)e[k]='留量过大，粗加工孔径应大于 0';
-    if(row.kind==='end'&&v!=null)ends.push({at:row.station,to:v,k});
+    if(row.kind==='end'&&v!=null)ends.push({row,at:row.station,to:v,k});
+    if(['inner','outer','taper'].includes(row.kind)&&usesStock(pick.mode))
+      radialStock=Math.max(radialStock,Number(pick.allow));
     if(['outer','inner'].includes(row.kind)&&v!=null)walls.push({row,v,k});
     if(part.brokenOuter&&row.kind==='side'&&({round:'later',offset:'mill',original:'cast'})[plan.outline]!==pick.mode)
       e[k]='请与上方的外形处理方式保持一致';
@@ -147,11 +277,17 @@ export function planErrors(plan,part,spec) {
     if(['rough','mill','exact','straight','laser'].includes(pick.mode))done++;
   }
   for(const s of stepPlan(part,plan)){
-    if([s.drop,s.join].some(id=>plan.picks[id]?.mode!=='later'))
+    if(s.kind==='radial')radialStock=Math.max(radialStock,s.stock.remainingPerSideMm);
+    if(deferredIds(s).some(id=>plan.picks[id]?.mode!=='later'))
       e['face'+s.drop]=s.label+'，请刷新后重新核对';
   }
+  if(!plate&&part.blankFacts){
+    const shortage=stockIssue(part,plan,target);
+    if(shortage)e.blankInfo=shortage;
+  }
+  if(part.request?.blankMode&&plan.blankConfirmed!==true)e.blankConfirmed='请单独勾选确认毛坯情况';
   if(!done)e.picks='至少要指定一个本序实际加工面';
-  for(const x of ends)for(const y of ends)if(x.at<y.at&&x.to>y.to)
+  for(const x of ends)for(const y of ends)if(x.at<y.at&&x.to>y.to&&!separateShoulders(x.row,y.row,radialStock))
     e[x.k]='留量使台阶次序反转，请核对相邻端面或将小台阶留到后序';
   for(const x of walls)for(const y of walls){
     if(x.row.kind!=='inner'||y.row.kind!=='outer'||!x.row.span||!y.row.span)continue;
@@ -185,6 +321,7 @@ export function suggest(part) {
   if(plate)p.origin='--';
   if(!plate){
     p.radius=s.heat==='temper'?'R3':'keep';
+    if(part.brokenOuter&&part.turnScope?.roundFirst)p.outline='round';
     const ends=part.rows.filter(r=>r.kind==='end'&&r.boundary).sort((a,b)=>a.station-b.station||b.area-a.area);
     if(ends.length)p.datum=String(ends[0].id);
   }
@@ -193,7 +330,7 @@ export function suggest(part) {
     if(!plate){
       const kind=row.kind==='taper'?(row.inside?'inner':'outer'):row.kind;
       if(['inner','outer','end'].includes(kind)&&!req.surfaces.includes(kind)) {
-        mode=kind==='inner'&&s.blank!=='casting'?'later':'cast';allow='';
+        mode=kind==='inner'?'later':'cast';allow='';
       }
       if(row.kind==='fillet'&&row.radius<3){mode='later';allow='';}
       const override=part.faceRules?.[row.id]??req.bySurface?.[kind];
@@ -206,6 +343,9 @@ export function suggest(part) {
         }
       }
       if(row.kind==='inner'&&mode==='rough'&&row.diameter<=2*Number(allow)) {mode='later';allow='';}
+      if(part.blankFacts?.finishedIds?.includes(row.id)&&part.faceRules?.[row.id]==null){
+        mode='cast';allow='';
+      }
     }else{
       mode=row.kind==='skin'?'stock':row.kind==='detail'||row.kind==='hole'&&part.holes==='later'?'later':'laser';
       allow='';
@@ -213,5 +353,5 @@ export function suggest(part) {
     p.picks[row.id]={mode,allow};
   }
   p.reviewed=!part.hints.length;
-  return applySteps(part,p);
+  return applySteps(part,applyRouteDefaults(part,p));
 }

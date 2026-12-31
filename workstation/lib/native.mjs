@@ -1,6 +1,12 @@
+import {loadReferences,roughPlateHistory} from './history-pack.mjs';
+import {resolveStock} from './blank-default.mjs';
+import {checkRoughRadii} from './rough-radii.mjs';
 import {checkRoughSteps} from './check-rough-steps.mjs';
 import {resolveFixture} from './fixture.mjs';
 import {verifyFixture} from './fixture-verify.mjs';
+import {bindEndBands} from './end-bands.mjs';
+import {deriveTurnScope} from './turn-scope.mjs';
+import {checkTurnProfile} from './turn-verify.mjs';
 import {spawn} from 'node:child_process';
 import {join,resolve,basename,dirname} from 'node:path';
 import {readFile,writeFile,mkdir,readdir,lstat,access} from 'node:fs/promises';
@@ -33,7 +39,7 @@ export function processRun(command,args,{cwd,home,timeout=900000,onText}={}){
 }
 export class Native {
   constructor(cfg,home) {
-    this.cfg=cfg;this.home=home;
+    this.cfg=cfg;this.home=home;this.references={cards:loadReferences(home)};
     this.tail=Promise.resolve();
     this.running=false;
   }
@@ -80,7 +86,8 @@ export class Native {
     const scans=await this.batch(items,progress);
     return Promise.all(scans.map((scan,i)=>{
       const req=input.pairs[i].spec||input.spec;
-      return isFixture(req)?resolveFixture(scan,raw[i],req,items[i].out):this.resolve(scan,raw[i],req);
+      return isFixture(req)?resolveFixture(scan,raw[i],req,items[i].out):
+        this.resolveTurning(scan,raw[i],req,{},items[i].out);
     }));
   }
   resolve(scan,files,spec,correction={}){
@@ -94,16 +101,24 @@ export class Native {
     }
     check(scan.model.model_digest===files[0].digest&&scan.finished.drawing_digest===files[1].digest,'原生读取与文件摘要不一致');
     try{
-      const part=resolveIntake(scan,files[0].name,spec,correction);
+      const part=resolveIntake(scan,files[0].name,spec,correction,q=>roughPlateHistory(this.references?.cards,q));
       return {...part,sources:files.map(({name,size,digest})=>({name,size,digest}))};
     }
     catch(e){return {file:files[0].name,id:'',block:[String(e.message).slice(0,120)],hints:[],rows:[],pages:[],invalid:true};}
+  }
+  async resolveTurning(scan,files,request,correction,dir){
+    const part=this.resolve(scan,files,request,correction);
+    if(!part.invalid&&!isPlate(part.spec)){
+      await bindEndBands(part,dir);
+      await deriveTurnScope(this.references,part);
+    }
+    return resolveStock(this.references,part);
   }
   async recheck(input,i,request,correction){
     const files=await verifiedInputs(this.home,input,i);
     const dir=previewDir(this.home,input,i),scan=await read(join(dir,'scan.json'));
     if(isFixture(request))return resolveFixture(scan,files,request,dir,correction);
-    return this.resolve(scan,files,request,correction);
+    return this.resolveTurning(scan,files,request,correction,dir);
   }
   async closeStation(id) {
     const dir=jobDir(this.cfg,id);
@@ -132,7 +147,9 @@ export class Native {
     if(fixture)check(docs[0].digest===job.part.sources[0].digest,'夹具原模型已被修改，请使用原件副本');
     const [scan]=await this.batch([{op:'verify',part:docs[0].path,drawing:docs[1].path,out:copy,
       ...(fixture?{fixture:true,config:job.part.config}:{})}],null,guard);
-    verifyResult(job,scan,docs,this.cfg);
+    const detail={};
+    verifyResult(job,scan,docs,this.cfg,detail);
+    if(!fixture)await save(join(copy,'process-review.json'),detail);
     for(const [i,page]of scan.sheets.entries()){
       const path=join(copy,'page-'+i+'.png');
       const st=await regular(path);
@@ -143,7 +160,7 @@ export class Native {
   }
 }
 const close=(x,y)=>Math.abs(x-y)<.002;
-export function verifyResult(job,scan,docs,cfg={}){
+export function verifyResult(job,scan,docs,cfg={},detail={}){
   const p=job.part,s=job.spec,plate=isPlate(s),fixture=isFixture(s);
   check(scan.ok&&scan.revision?.startsWith('29.'),'独立目录复开失败，须核实本件模型引用和配置');
   check(scan.model?.model_digest===docs[0].digest&&scan.finished?.drawing_digest===docs[1].digest,'复开前后文件有变更');
@@ -179,6 +196,11 @@ export function verifyResult(job,scan,docs,cfg={}){
   check(views.length>=2,'缺少本序模型的辅助识别视图');
   const ext=[0,1,2].map(i=>round(scan.bounds[i+3]-scan.bounds[i]));
   if(fixture)return verifyFixture(job,scan,docs,ext,included,dims);
+  detail.ink=scan.sheets.flatMap(sh=>(sh.roughInk||[]).map(row=>({sheet:sh.name,...row})));
+  const conflicts=detail.ink.flatMap(r=>(r.crossings||[]).map(c=>
+    r.sheet+' / '+r.view+' 的 '+c.arrow+' 箭翼与 '+c.line+' 线段相交'));
+  check(!conflicts.length,[...new Set(conflicts)].slice(0,3).join('。')+
+    '。请核对邻径界线，调整箭头内外或尺寸层位，数字可移至同线空档，复开检查。');
   if(plate){
     const expected=p.extent.filter((_,i)=>'XYZ'[i]!==p.axis).concat([+s.stock]).sort((a,b)=>a-b);
     check(expected.every((v,i)=>close(v,ext.slice().sort((a,b)=>a-b)[i])&&included(v)),'下料图的长、宽、厚与板材确认值不一致或未直接标注');
@@ -198,6 +220,8 @@ export function verifyResult(job,scan,docs,cfg={}){
     if(required.length)check(scan.model.cylindrical_axes.some(group=>required.every(d=>group.walls.some(w=>
       w.side===d.side&&close(w.diameter,d.diameter)))),'模型与已确认的同轴圆柱尺寸不一致，请复核直柱留量及内外圆');
     checkRoughSteps(p,job.plan,scan,required);
+    detail.turning=checkTurnProfile(job,scan,dims,included);
+    detail.radii=checkRoughRadii(job,scan,dims);
     if(ends.length>=2){
       const length=round(Math.max(...ends)-Math.min(...ends));
       check(included(length)&&ext.some(v=>close(length,v)),'总长或总厚与工单不符或未直接标注');

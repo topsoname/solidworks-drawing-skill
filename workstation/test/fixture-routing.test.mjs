@@ -86,15 +86,15 @@ function fixture(i,configIndex=0){
   const request=newBrief('fixture'),configOptions=['加工','外协'].map((name,index)=>({index,name}));
   return {id:'0012345678',outputId:'0012345678',name,file,rev:'00',request,brief:request.text,
     config:configOptions[configIndex].name,configIndex,configOptions,configChosen:true,geometryKey:'model-'+i+'-'+configIndex,
-    material:'45',knownMaterial:true,knownNumber:true,role:'block',autoMount:0,autoContacts:[],spec:{type:'fixture',material:'45'},
+    material:'DEMO-12',knownMaterial:true,knownNumber:true,role:'block',autoMount:0,autoContacts:[],spec:{type:'fixture',material:'DEMO-12'},
     extent:[10,20,30],pages:[],block:[],hints:[],sources:[{name:file,digest:'hash-'+i,size:144}],
     rows:[{id:0,mountable:true,surface:4001,normal:[0,-1,0],title:'安装面',label:'Y = 0'},
       {id:1,mountable:true,surface:4001,normal:[0,1,0],title:'顶面',label:'Y = 20'}]};
 }
 function rough(i){
-  const request={type:'shaft',stock:'',surfaces:['outer','end'],allowance:'2'};
+  const request={type:'shaft',stock:'',surfaces:['outer','end'],allowance:'2',blankMode:'default'};
   return {id:'0123456'+i,outputId:'W123456'+i,name:'轴'+i,config:'默认',request,
-    spec:{type:'shaft',material:'45',heat:'temper',level:'T235',blank:'',outer:'2',inner:'2',end:'2',ra:'6.3',small:'select',taper:'straight'},
+    material:'DEMO-'+i,spec:{type:'shaft',material:'DEMO-'+i,heat:'temper',level:'T235',blank:'',outer:'2',inner:'2',end:'2',ra:'6.3',small:'select',taper:'straight'},
     extent:[32,50,32],center:[0,0],axis:'Y',pages:[],block:[],hints:[],rows:[
     {id:0,kind:'end',station:0,sign:-1,boundary:true,allowed:['rough','exact','cast'],title:'左端',label:'Y=0'},
     {id:1,kind:'outer',diameter:32,span:[0,50],allowed:['rough','exact','cast','later'],title:'外圆',label:'Φ32'},
@@ -110,7 +110,7 @@ function intake(env,parts,actor=user){
   }
   const draft=db.newIntake(actor.id,{files,pairs,parts,submitter:actor.name,spec:parts[0].request});
   const d=db.saveIntake(draft.id,{state:'ready',revision:1},'uploading');
-  const plans=parts.map(p=>({...suggest(p),confirmed:true,reviewed:true}));
+  const plans=parts.map(p=>({...suggest(p),confirmed:true,reviewed:true,...(p.spec.type==='fixture'?{}:{blankConfirmed:true})}));
   return {d,plans,actor};
 }
 function confirmation(env,batch,selected=batch.plans.map(()=>true)){
@@ -136,11 +136,16 @@ async function finish(env,jobs){
 
 test('粗加 5 和夹具 3 并发，只复用各自的固定对话，按提交人共享时段额度',async t=>{
   const env=lab(t),{portal,scheduler,db,calls}=env;
-  const a=submit(env,intake(env,[rough(1),rough(2),rough(3),rough(4),rough(5)]));
+  const a=[1,2,3,4,5].flatMap(i=>submit(env,intake(env,[rough(i)])));
   assert.deepEqual(a.map(j=>j.slot),[1,2,3,4,5]);
+  assert.equal(new Set(a.map(j=>j.intake)).size,5);
+  assert.deepEqual(a.map(j=>j.spec.material),['DEMO-1','DEMO-2','DEMO-3','DEMO-4','DEMO-5']);
+  assert(a.every(j=>j.item===0&&j.plan.blankConfirmed===true&&j.finalReview.verified));
   assert.equal(portal.status(other).quota.fixtureFree,3);
   const b=submit(env,intake(env,[fixture(1),fixture(2),fixture(3)],other));
   assert.deepEqual(b.map(j=>j.slot),[6,7,8]);
+  assert.equal(new Set(b.map(j=>j.intake)).size,1);
+  assert(b.every(j=>!Object.hasOwn(j.plan,'blankConfirmed')));
   const state=portal.status(admin);
   assert.equal(state.stations.length,8);
   assert(state.stations.every(s=>s.busy));
@@ -155,7 +160,8 @@ test('粗加 5 和夹具 3 并发，只复用各自的固定对话，按提交�
   assert.equal(scheduler.free().length,5);assert.equal(scheduler.free(true).length,3);
   assert.deepEqual(b.map(j=>j.thread),fixturePool.workers.map(s=>s.id));
   assert.throws(()=>submit(env,intake(env,[fixture(5)],user)),status(429));
-  const c=submit(env,intake(env,[rough(8),rough(9)],other));
+  const c=[8,9].flatMap(i=>submit(env,intake(env,[rough(i)],other)));
+  assert.equal(new Set(c.map(j=>j.intake)).size,2);
   assert.equal(portal.status(other).quota.left,0);
   await finish(env,c);
   assert.equal(db.quota(other.id,instant(12)).left,5);
@@ -199,8 +205,8 @@ test('三条夹具会话都在执行时，本次失败不扣额，粗加不受�
 
 test('配置、模型和要求绑定，确认缺项、过期、换人或旧版本均不派单，重复提交幂等',async t=>{
   const env=lab(t),{portal,db}=env;
-  const batch=intake(env,[fixture(1),fixture(2)]);
-  const bad=structuredClone(batch.plans);bad[1].configuration=1;
+  const batch=intake(env,[fixture(1),fixture(2,1)]);
+  const bad=structuredClone(batch.plans);bad[1].configuration=0;
   assert.throws(()=>portal.saveDraft(batch.d,{plans:bad,revision:1,selected:[true,true]}),status(422));
   const a=confirmation(env,batch);
   assert.deepEqual(a.proof.items.map(i=>i.files),batch.d.files.map(f=>[f.name]));
@@ -216,6 +222,7 @@ test('配置、模型和要求绑定，确认缺项、过期、换人或旧版�
   assert.throws(()=>portal.submit(b.saved,b.body),status(409));
   assert.equal(db.active().length,0);
   const jobs=portal.submit(c.saved,c.body),again=portal.submit(c.saved,c.body);
+  assert.deepEqual(jobs.map(j=>[j.part.file,j.plan.configuration]),batch.d.files.map((f,i)=>[f.name,i]));
   assert.deepEqual(jobs.map(j=>j.id),again.map(j=>j.id));
   await finish(env,jobs);
   assert.equal(env.calls.length,2);assert.equal(db.quota(user.id).used,2);
@@ -240,7 +247,8 @@ test('粗加与夹具共用正式工单约束，改派和复核都显示最终�
       d.files.push({name,size:11,digest:await hash(path)});
     }
     writeFileSync(join(evidence,'scan.json'),'{}');
-    const job={id,part,item:0,slot:fx?6:1,created:at,submitter:user.name,spec:part.spec,plan:suggest(part)};
+    const job={id,part,item:0,slot:fx?6:1,created:at,submitter:user.name,spec:part.spec,
+      plan:fx?suggest(part):{...suggest(part),blankConfirmed:true}};
     const prepared=await prepare(cfg,home,d,job);
     const guide=readFileSync(join(prepared.root,'work-instructions.txt'),'utf8');
     const cmd=readFileSync(join(prepared.root,'run.cmd'),'utf8');

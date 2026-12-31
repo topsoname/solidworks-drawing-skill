@@ -2,9 +2,10 @@
 // terms only. Original text is archived and is never an executable command.
 export const smallStepLimit=2.3;
 const turning=[
-  '外圆、内孔和两端面单边留 1.5 mm，调质件单边留 2 mm。',
+  '外圆、内孔和两端面正常单边留 1.5 mm，调质件单边留 2 mm。',
   '调质要求按成品图，粗糙度 Ra 6.3。锥面留直柱，孔系、螺纹及退刀槽留到后序。',
-  '单边高差不超过 '+smallStepLimit+' mm 的小台阶留到后序，粗车合并留料。'
+  '等径外圆之间的环槽留后序。有侧平面时先车整圆，侧平面后做。',
+  '单边高差不超过 '+smallStepLimit+' mm 的小台阶留到后序，按保留面留量。合并处实际余量已含台阶高差，不重复加量。'
 ].join('\n');
 const plate=[
   '按成品图激光下料，外形、普通通孔和开口槽切到位。',

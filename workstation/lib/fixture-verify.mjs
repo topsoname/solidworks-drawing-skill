@@ -1,4 +1,5 @@
 import {technicalItems} from '../public/fixture-technical.mjs';
+import {fixtureScope} from './fixture-scope.mjs';
 import {check} from './access.mjs';
 import {grade,stem} from '../public/spec.mjs';
 const close=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x-y)<.002;
@@ -13,6 +14,12 @@ const sizeBody=s=>flat(String(s).replace(/<STACK\b[^>]*>[\s\S]*?<\/STACK>|<FONT\
 const tokens=s=>s.split(depth);
 const scalar=(s,n)=>close(+(s?.match(/^\d+(?:\.\d+)?/)?.[0]??NaN),n);
 const callout=s=>s.replace(/^(\d+)[×X-]/,'');
+// A side label may precede the quantity, follow it, or qualify the spotface.
+// It is part of the native dimension. Keep the separate hole-table syntax intact.
+const rearWord=/反面|背面/;
+const detailBody=s=>s.replace(rearWord,'');
+const countOf=s=>+(detailBody(s).match(/^(\d+)[×X-]/)?.[1]||1);
+const isThread=s=>/^M\d/.test(callout(detailBody(s)));
 function layer(s,value){
   const parts=tokens(s);
   return value>0?parts.length===2&&scalar(parts[1],value)&&!thru.test(s):parts.length===1;
@@ -26,7 +33,10 @@ function sameSpec(text,h,back,{table=false,hidden=false}={}){
     if(s.includes('反面')||rear>1||rear&&!/背面(?:<HOLE-SPOT>|⌴)(?:<MOD-DIAM>|[ΦØ⌀])/.test(s))return false;
     if(rear&&!back||back&&!rear&&!hidden)return false;
     s=s.replace('背面','');
-  }else s=callout(s.replace('反面',''));
+  }else{
+    s=callout(detailBody(s));
+    if(rearWord.test(s))return false;
+  }
   const [body,cb,...other]=s.split(spot);
   if(other.length||!!h.cb!==(cb!==undefined))return false;
   if(h.cb){
@@ -111,12 +121,146 @@ function verifyThreaded(ops,dims,label){
   for(const h of ops.filter(h=>h.thread)){
     const found=dims.some(d=>{
       if(d.hole_callout===false||d.dangling||d.override||d.parenthesized)return false;
-      const txt=(d.display||[]).join(''),limit=+(sizeBody(txt).match(/^(\d+)[×X-]/)?.[1]||1);
+      const txt=(d.display||[]).join(''),limit=countOf(sizeBody(txt));
       const count=used.get(d)||0;
       if(count>=limit||!sameSpec(txt,h,false))return false;
       used.set(d,count+1);return true;
     });
-    check(found,label+' '+h.thread+' 螺纹孔须按实际数量、牙深与底孔在对应视图原生标注');
+    check(found,label+' '+h.thread+' 螺纹孔须按实际数量、牙深与底孔在对应视图原生标注'+
+      (Number.isInteger(h.entry)?'（入口面 '+(h.entry+1)+'）':''));
+  }
+  for(const [d,count] of used){
+    const permitted=countOf(sizeBody(d.display.join('')));
+    check(count===permitted,label+'螺纹孔合标数量超过本序实际孔数，请核对入口和加工范围');
+  }
+}
+// Match the entire visible fit, including the signs. SOLIDWORKS may print
+// the stacked limits inside the hole callout while dimension tolerance is 0.
+const signed=value=>value===0?'0':(value>0?'+':'')+String(value);
+function correctFit(text,fit){
+  if(!fit)return true;
+  const raw=text.normalize('NFKC').replace(/\s|<FONT\b[^>]*>/gi,'').replace(/−/g,'-');
+  const bore=raw.split(/<MOD-DIAM>|[ΦφØ⌀]/i)[1]?.split(depth)[0];
+  if(!bore)return false;
+  const tail=bore.replace(/^\d+(?:\.\d+)?/,'');
+  const expected=fit.code+signed(fit.high)+signed(fit.low);
+  if(!tail.startsWith('<STACK'))return tail===expected;
+  const rows=['',''];
+  const rest=tail.replace(/<STACK[^>]*>([^<]*)<OVER>([^<]*)<\/STACK>/gi,(_,top,bottom)=>{
+    rows[0]+=top;rows[1]+=bottom;return '';
+  });
+  return !rest&&rows[0]===fit.code+signed(fit.high)&&rows[1]===signed(fit.low);
+}
+const point=p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite);
+const samePoint=(a,b)=>point(a)&&point(b)&&a.every((v,k)=>close(v,b[k]));
+const parallel=(a,b)=>point(a)&&point(b)&&Math.abs(dot(a,b))>.99999;
+const facing=(a,b)=>parallel(a,b)&&dot(a,b)>0;
+const reverse=v=>v.map(x=>-x);
+const reference=(d,body)=>d.parenthesized||/^(?:\([^()]+\))+$/.test(body);
+function attached(dim,h,part,rear){
+  if(!point(h.depth_axis)||!point(h.xyz)||!Array.isArray(dim.circles))return false;
+  const axis=h.depth_axis;
+  const back=facing(dim.viewNormal,axis);
+  if(back){
+    if(!rear&&(!h.through||h.cb))return false;
+  }else if(rear||!facing(dim.viewNormal,reverse(axis)))return false;
+  const exit=back&&h.through;
+  const normal=exit?axis:reverse(axis);
+  const entry=part.rows[exit?h.exit:h.entry];
+  if(entry?.normal&&!facing(normal,entry.normal))return false;
+  const center=h.xyz.slice();
+  if(exit){
+    const i=axis.findIndex(x=>Math.abs(x)>.99999);
+    if(i<0||!entry?.box||!close(entry.box[i],entry.box[i+3]))return false;
+    center[i]=entry.box[i];
+  }else if(back){
+    // A hidden-line callout from the opposite view can attach to the circle
+    // where the pilot meets the drill point. Its depth is not the thread depth.
+    if(!Number.isFinite(h.pilot)||h.pilot<=0)return false;
+    for(let i=0;i<3;i++)center[i]+=axis[i]*h.pilot;
+  }
+  const mouth=back?h.d:h.cb||h.d;
+  return dim.circles.some(c=>samePoint(c.center,center)&&parallel(axis,c.axis)&&close(c.radius*2,mouth)&&
+    (c.normal==null||facing(c.normal,normal))&&c.sweep>0&&c.sweep<=2*Math.PI+.002);
+}
+const plainThrough=(h,fit)=>h.through&&!h.thread&&!h.cb&&!fit;
+
+// A slot can split a common drilling plane into several CAD faces. A single
+// ordinary through-diameter dimension may cover the holes on all those pads.
+function planeKey(h,planes){
+  if(!point(h.depth_axis)||!point(h.xyz))return h.entry;
+  const index=planes.findIndex(k=>facing(h.depth_axis,k.depth_axis)&&
+    close(dot(h.xyz,h.depth_axis),dot(k.xyz,h.depth_axis)));
+  return ['plane',index<0?planes.push(h)-1:index];
+}
+
+// Independent native readbacks have the view direction and the actual edge.
+// Historical captures can still prove the text, value, type and sheet, but
+// never infer a new target from a view number or a worker-authored report.
+function verifyPorts(p,scope,scan,dims){
+  const native=scan.fixtureHoleEvidence===1;
+  const views=scan.finished.views||[];
+  const groups=new Map(),fits=p.holeSides?.fits||{},planes=[];
+  for(const h of scope.operations){
+    const fit=fits[h.id],entry=plainThrough(h,fit)?planeKey(h,planes):h.entry;
+    const key=JSON.stringify([entry,h.kind,h.thread,h.thread_depth,h.d,h.pilot,h.cb,h.cb_depth,h.through,fit]);
+    if(!groups.has(key))groups.set(key,{holes:[],used:0,anchors:new Set(),fit});
+    groups.get(key).holes.push(h);
+  }
+  const messages=g=>{
+    const h=g.holes[0];
+    return (h.thread?'螺纹孔 '+h.thread:'孔 Φ'+h.d+(g.fit?.code||''))+'（入口面 '+(h.entry+1)+'）';
+  };
+  const marked=new Set(),excludedViews=new Set((scan.finished.marks||[]).filter(m=>
+    m.kind===6&&m.view&&/^\(?[一二三四五六七八九十两\d]+(?:个|处)?孔本序不加工\)?$/.test(flat(m.note))).map(m=>m.sheet+'\0'+m.view));
+  for(const dim of dims){
+    const text=(dim.display||[]).join(''),body=sizeBody(text);
+    if(reference(dim,body))continue;
+    const threaded=isThread(body);
+    const smart=dim.hole_callout===false&&diameter.test(body)&&thru.test(body)&&
+      !threaded&&!rearWord.test(body)&&!depth.test(body)&&!spot.test(body);
+    if(!dim.hole_callout&&!smart){
+      check(!threaded&&!(diameter.test(body)&&(depth.test(body)||thru.test(body))),
+        '螺纹孔或孔深须用关联孔口的原生孔标注');
+      continue;
+    }
+    const label=threaded?'螺纹孔':'孔';
+    check((dim.hole_callout===true||smart)&&!dim.dangling&&!dim.override&&!dim.unmeasured&&dim.dim_type===6,
+      label+'标注必须是原生关联直径，不能悬空或覆盖');
+    const view=views.find(v=>v.sheet===dim.sheet&&v.name===dim.view);
+    const field=dim.sheet+'\0'+dim.view;
+    check(view&&dim.name&&!marked.has(field+'\0'+dim.name)&&!excludedViews.has(field),
+      label+'标注视图不明、重复或属于不加工面');
+    marked.add(field+'\0'+dim.name);
+    if(native&&view.viewNormal&&!smart)check(facing(dim.viewNormal,view.viewNormal),label+'标注视向与视图不一致');
+    const n=countOf(body),rear=rearWord.test(body);
+    let group,anchor,duplicate=false;
+    for(const g of groups.values()){
+      const h=g.holes[0];
+      if(!sameSpec(text,h,false)||!correctFit(text,g.fit))continue;
+      if(!close(dim.primary_si*1000,h.d)&&!(h.cb&&close(dim.primary_si*1000,h.cb)))continue;
+      if(n<1||g.used+n>g.holes.length){duplicate=true;continue;}
+      if(smart){
+        // Ordinary native diameter dimensions expose the measured model value
+        // and owning view, not the Hole Wizard callout's edge collection.
+        if(!plainThrough(h,g.fit)||!close(dim.model_mm,h.d)||native&&!parallel(view.viewNormal,h.depth_axis))continue;
+      }else if(native){
+        anchor=g.holes.find(k=>!g.anchors.has(k.id)&&attached(dim,k,p,rear));
+        if(!anchor)continue;
+      }
+      group=g;break;
+    }
+    check(group,duplicate?'多余的'+label+'标注或数量超过本序实际孔数':
+      label+'标注 '+dim.name+' 与本序孔口、方向、规格、深度或配合不符，请核对 '+dim.view);
+    group.used+=n;
+    if(anchor)group.anchors.add(anchor.id);
+  }
+  for(const g of groups.values()){
+    const h=g.holes[0];
+    // Ordinary full through diameters may already be controlled by an
+    // intelligent diameter dimension. They are not mandatory pilot callouts.
+    if(!g.used&&plainThrough(h,g.fit))continue;
+    check(g.used===g.holes.length,messages(g)+' 应标 '+g.holes.length+' 个，实际标 '+g.used+' 个，请核对本序孔标注');
   }
 }
 // The normal native re-open already captured sheet notes. Compare the
@@ -143,7 +287,8 @@ export function verifyFixture(job,scan,docs,ext,included,dims){
   for(const s of scan.sheets){
     for(const [key,want] of Object.entries({图号:p.id,名称:p.name,版本:p.rev,图类:'工装图',材质:p.material})){
       const values=(s.links||[]).filter(([k])=>k.includes('"'+key+'"')).map(([,v])=>String(v??'').trim());
-      check(values.length===1&&values[0]&&(key==='材质'?grade(values[0])===grade(want):values[0]===want),
+      // A title cell must show the resolved material, not its raw library ID.
+      check(values.length===1&&values[0]&&(key==='材质'?!values[0].includes('|')&&grade(values[0])===grade(want):values[0]===want),
         '夹具图签'+key+'与确认的配置或工单不符');
     }
   }
@@ -154,7 +299,19 @@ export function verifyFixture(job,scan,docs,ext,included,dims){
   if(job.plan.role==='base')nativeTable(job,scan,dims,included);
   else{
     check(!scan.tables?.length,'非底板夹具请使用统一基准的连续尺寸链');
-    verifyThreaded(p.operations,dims,'夹具');
+    const scope=fixtureScope(p,job.plan);
+    check(!scope.error,scope.error);
+    if(scope.omitted.length||scan.fixtureHoleEvidence===1&&p.holeSides?.complete&&!p.nativeReview)
+      verifyPorts(p,scope,scan,dims);
+    else{
+      // An interrupted cylinder elsewhere in the part can make the full port
+      // inventory incomplete without obscuring any known threaded features.
+      const threads=scope.operations.filter(h=>h.thread);
+      if(scan.fixtureHoleEvidence===1&&!p.nativeReview&&threads.length&&
+          threads.every(h=>point(h.depth_axis)&&point(h.xyz)&&p.rows?.[h.entry]))
+        verifyPorts(p,{operations:threads},scan,dims.filter(d=>isThread(sizeBody((d.display||[]).join('')))));
+      else verifyThreaded(scope.operations,dims,'夹具');
+    }
   }
   return true;
 }

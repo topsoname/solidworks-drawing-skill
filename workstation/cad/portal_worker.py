@@ -113,6 +113,9 @@ def inspect(api, job):
             finally:
                 api.call(doc.EditSheet)
         snap(doc,out/('page-%d.bmp'%i),api)
+        if not fixture and job['op']=='verify':
+            from rough_ink import scan_sheet
+            info['roughInk']=scan_sheet(doc,name,api)
         report['sheets'].append(info)
     ensure([digest(p) for p in (part,drawing)] == before,'读取期间原始文件发生变化')
     return dict(ok=True,**report)

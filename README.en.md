@@ -2,11 +2,11 @@
 
 [简体中文](README.md)　|　**English**　　[Download](https://github.com/topsoname/solidworks-drawing-skill/archive/refs/heads/main.zip) · [Try without CAD](#try) · [Use an AI agent](#agent) · [Generate a drawing](#native) · [Web workflow](#web)
 
-**Give an AI agent your model, assembly context and engineering requirements. Generate drawings to your standards and reuse what you learn from each review.**
+**Create editable SOLIDWORKS drawings from 3D parts or review existing drawings in read-only mode.**
 
 A housing has two shoulders. The inspection fixture locates against the inner one. Teach the agent to use the shoulder that touches the fixture as the orientation datum. On the next housing in that family, the agent can identify the contact face again and check the datum order and the geometric tolerances that reference it.
 
-This open-source project combines three **AI agent skills**, a native SOLIDWORKS drawing engine and a web workstation. Start with 3D-to-2D drafting and automatic dimensioning, or check an existing drawing for missing features, incorrect callouts and hard-to-read dimensions.
+The project includes three AI agent skills, native SOLIDWORKS tools and an optional web workstation. [Generate a practice part and its linked drawing](#native) to inspect the output. Without CAD, [try the offline demo](#web) to edit a machining allowance and see the resulting diameter.
 
 [![A plate in 3D and its annotated front view. Five 6.6 mm holes share a callout and the 86 mm pitch circle has its own dimension.](docs/practice.svg)](#native)
 
@@ -24,7 +24,14 @@ This sketch shows selected dimensions of the [public practice part](skills/solid
 
 If **the fixture locates the product**, use the product design skill. If **the fixture is the part you want drawn**, use the fixture skill. All three skills work with an AI agent.
 
-The current web interface covers rough turning, plate cutting and fixtures. The offline demo and default local review mode both export job specifications. [Enable workers](#workers) for drawing dispatch.
+Use the skill or local commands for product design. **The web interface handles rough turning, plate cutting and fixture components.**
+
+| Environment | What you can do | Result |
+|---|---|---|
+| Browser only | [Open the demo](#web), select faces and change machining requirements | Sample job using synthetic data |
+| Windows and SOLIDWORKS | [Generate the practice drawing](#native) or [review your own drawing](#audit) | Linked `.SLDPRT` and `.SLDDRW` files or a review report |
+| Add Python and Node.js and start the workstation | [Inspect your own CAD files](#web) and confirm the stock or mounting face | A JSON job specification. This is where the default workflow ends. |
+| Add local drawing resources and an authorized Codex installation | [Enable workers](#workers) and submit a confirmed job | Verified native drawing, matching part, preview and job inputs |
 
 ## How one review helps with the next part
 
@@ -166,15 +173,17 @@ Extract the [complete project](https://github.com/topsoname/solidworks-drawing-s
 
 ### 2　Create a job and add files
 
-Open **新建任务** (new job) and select the operation. Edit the proposed instructions or use **恢复默认** (restore defaults). In a batch, select **改要求** to change one part at a time.
+In **新建任务** (new job), select the operation. Edit the proposed instructions or choose **恢复默认** to restore the defaults. Submit one pair at a time for turning or plate cutting. Fixtures support multiple parts.
 
 | Operation | Files per part | What to check |
 |---|---|---|
-| 粗车 · Rough turning | Finished `.SLDPRT` and `.SLDDRW`, up to 5 pairs | Allowances on the outside, bore and end faces, axial datum and deferred features |
-| 板材下料 · Plate cutting | Finished `.SLDPRT` and `.SLDDRW`, up to 5 pairs | Material, available thickness, profile, openings and which holes to cut |
+| 粗车 · Rough turning | One finished `.SLDPRT` and its `.SLDDRW` | Incoming stock, radial and end allowances, axial datum and features left for later |
+| 板材下料 · Plate cutting | One finished `.SLDPRT` and its `.SLDDRW` | Material, finished thickness including adjustment, stock thickness and cut profile |
 | 夹具 · Fixture | `.SLDPRT`, optional `.SLDDRW`, up to 3 parts | Machining configuration, mounting and contact faces, datums and base plate hole table origin |
 
-Names can differ. Choose the matching file when the pairing dialog is ambiguous. The machining presets expect a finished part number in the 图号 custom property, starting with 0. Begin the filename with that number, followed by a space if you add a description. The default W-series drawing number replaces that first 0 with W. **保留已配对项** keeps the pairs that are ready.
+For turning and plate cutting, add the two files together or separately. Filenames can differ. Preflight checks the native reference. Replace duplicate or mismatched files before proceeding. The presets read the 图号 custom property. Start the part filename with its number and separate an optional description with a space. The W-series rule replaces a leading 0 with W.
+
+**毛坯情况** (stock) is required. **使用默认毛坯** selects suggested stock. You can instead specify incoming stock and pre-machined surfaces, or the actual plate thickness. The next page shows the stock and its source. **确认毛坯** is checked by default. Clear it to edit, apply the change and review the result.
 
 For fixtures, enter one technical requirement per line under **技术要求**. The drawing gets its heading automatically. Use **从工程图读取** to extract entries from a drawing, then **设为默认** to reuse the reviewed entries for your account. Parts without a recognized subtype receive an editable general preset.
 
@@ -187,7 +196,9 @@ For fixtures, enter one technical requirement per line under **技术要求**. T
 
 ### 3　Review the faces
 
-Click **预检加工面** (preflight). Drag to rotate, scroll to zoom and use **半切** for a section view. Click a face or choose it from the list. After changing the material or instructions, click **应用要求** (apply) or **重新核对** (recheck) as prompted.
+Click **预检加工面** (preflight). Drag to rotate, scroll to zoom and use **半切** for a section view. Select a face on the model or from the list. Check any overrides against the proposed dimensions. After changing the material or instructions, click **应用要求** (apply) or **重新核对** (recheck) as prompted.
+
+For example, the rough-turning preset normally leaves 1.5 mm per side, or 2 mm for quenched and tempered parts. Two adjacent outside diameters differing by 4 mm form a 2 mm radial step. This preset defers steps up to 2.3 mm per side. Turning straight across at the larger diameter plus its allowance leaves 3.5 mm radially over the smaller diameter when the nominal allowance is 1.5 mm. The job already includes the extra 2 mm. Adapt the preset to your actual process.
 
 To reproduce this example, add the `Practice-*.SLDPRT` from the [native exercise](#native) as a fixture. If the drawing number and material are blank, use `000742` and `45` for this exercise. Choose the large plane at `Z = 0 mm` as the mounting face and click **完成选面**. Click the blue face name to turn the model toward the selected face. Check the orange highlight. For a real part, use its approved manufacturing requirements.
 
@@ -195,11 +206,12 @@ To reproduce this example, add the `Practice-*.SLDPRT` from the [native exercise
 
 ### 4　Confirm and retrieve the results
 
-Use **下一件** for the next part or **本件暂不提交** to hold one back. Check the final values for every part, use **修改本件** to revise one and tick each confirmation box.
+Check each job and its face overrides. Choose **修改本件** to revise it, then tick the final confirmation. For multiple fixtures, use **下一件** for the next part or **本件暂不提交** to hold one back.
 
 - **Local review** is the default. Click **确认工单 → 下载确认工单**. Your browser saves `工艺确认单.json`. No drawing job is dispatched.
 - **Enabled workers** use **提交出图 → 确认提交**. Open **任务管理 → 已完成** (jobs → completed), then **查看图纸** or **图纸与评价**. Review the preview and download the matching model and drawing. Expand **原始文件、工艺输入与预览** to retrieve the inputs.
-- **Resume later** via **任务管理 → 待处理资料 → 继续核对**. For an incomplete job, open its details to see the reason. Use **修改资料** when available.
+- **Resume later** via **任务管理 → 待处理资料 → 继续核对**. For an incomplete job, open its details and use **修改资料** when available.
+- **Recovery** for a temporary CAD failure or a correctable drawing issue uses the same job and deadline. The worker can try once more when enough time remains. Confirmed stock, material and machining decisions stay fixed.
 
 <details>
 <summary>Screenshot · Final check of the number, revision, configuration, mounting face, datum and hole callouts</summary>
@@ -216,6 +228,7 @@ Use a dedicated, trusted Windows account. Workers can execute generated code wit
 After installing the workstation, configure `workstation-data\forms.json` using [the example](workstation/resources/forms.example.json). Supply your drawing templates, sheet formats, drafting standard, property tab, part template, materials and sign-off fields. The [workstation guide](workstation/README.md#启用正式工位) lists the exact folder names. Sign in to your own Codex installation, substitute its actual path below, then restart the server.
 
 ```bat
+.venv\Scripts\python.exe workstation\setup.py --check-forms
 .venv\Scripts\python.exe workstation\setup.py --codex "C:\Tools\codex.exe" --enable-codex-workers --accept-local-execution
 ```
 
