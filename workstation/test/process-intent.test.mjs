@@ -153,6 +153,80 @@ test('调质条件在前、额外 R 值和手写粗糙度均不改变留量',asy
   assert.ok(Object.values(planErrors({...suggest(p),confirmed:true,reviewed:true,blankConfirmed:true},p,p.spec))
     .some(s=>/孔径应大于/.test(s)));
 });
+test('原文、排除的面和有效余量逐一对应，工单记录实际选择及其依据',async()=>{
+  const sheet='一般单边留 1.5 mm，除前凸台Φ60外其余外圆单边留 2 mm。';
+  const j=await preflight(sheet);
+  const o=order(j);
+  const ids=j.part.rows.filter(r=>r.kind==='outer').sort((a,b)=>a.span[0]-b.span[0]).map(r=>r.id);
+  const face=i=>o.faces.find(f=>f.face===ids[i]+1);
+  const basis=i=>o.interpretation.decisions.find(d=>d.face===ids[i]+1);
+  assert.deepEqual(ids.map((_,i)=>face(i).target),['Φ63','Φ104','Φ64']);
+  assert.ok(o.interpretation.rules.every(q=>sheet.includes(q.quote)));
+  assert.deepEqual(basis(0).excludedBy,[basis(2).rule]);
+  assert.ok(o.interpretation.rules.find(r=>r.id===basis(0).rule).quote.includes('1.5'));
+  assert.match(inputText(j),/排除 #/);
+  j.plan.picks[ids[2]].allow='2.5';
+  const changed=order(j);
+  assert.equal(changed.interpretation.decisions.find(d=>d.face===ids[2]+1).reason,'manual');
+  assert.equal(changed.faces.find(d=>d.face===ids[2]+1).target,'Φ65');
+  assert.match(inputText(j),/按逐面选择/);
+});
+test('用几何判别长短段，位置不明只清空相关选择，明确后可直接通过',async()=>{
+  for(const [word,expected]of [['短段',[66,63]],['长段',[63,66]]]){
+    const j=await preflight('一般单边留1.5，Φ60外圆'+word+'单边留3');
+    const rows=j.part.rows.filter(r=>r.diameter===60).sort((a,b)=>a.span[0]-b.span[0]);
+    assert.deepEqual(rows.map(r=>target(r,j.plan.picks[r.id])),expected);
+  }
+  const p=resolveIntake(sample(),name,request('一般单边留1.5，Φ60外圆特殊位置留2'));
+  const plan={...suggest(p),reviewed:true,blankConfirmed:true,confirmed:true};
+  const uncertain=p.rows.filter(r=>r.diameter===60);
+  assert.deepEqual(new Set(Object.keys(p.intent.pending).map(Number)),new Set(uncertain.map(r=>r.id)));
+  assert.ok(planErrors(plan,p,p.spec).scope);
+  assert.throws(()=>order({part:p,spec:p.spec,plan,created:1}),/特殊位置.*选择加工方式/);
+  for(const {id} of uncertain)plan.picks[id]={mode:'rough',allow:'1.5'};
+  assert.ok(planErrors(plan,p,p.spec).scope);
+  for(const {id} of uncertain)plan.picks[id].decided=true;
+  assert.deepEqual(planErrors(plan,p,p.spec),{});
+});
+test('时序先于工艺数值，精车后 Ra 不改变本次粗车',async()=>{
+  for(const sentence of ['内孔精车后Ra1.6，本序Ra6.3','本序Ra6.3，磨后端面Ra0.8',
+    '精加工后外圆Ra0.8，粗车Ra6.3','本序Ra6.3，内孔Ra1.6（精车后）']){
+    const j=await preflight(mix+'。'+sentence);
+    const o=order(j);
+    assert.equal(o.confirmed.ra,'6.3');
+    assert.equal(o.confirmed.raBySurface,undefined,sentence);
+    assert.ok(o.interpretation.rules.some(r=>r.target==='ra'&&r.stage==='later'));
+    assert.match(inputText(j),/后序资料，本序不用/);
+  }
+});
+test('下料只执行本序计划，未知安排没有默认切孔结果，轮廓放量在录入即说明限制',async()=>{
+  for(const text of ['四个通孔下道钻床加工','所有孔装配时配钻','通孔由钳工配钻','普通通孔留实',
+    '通孔后续加工中心处理','通孔交下工步处理','所有孔另行加工']){
+    const o=order(await preflight('板厚8，外形按图，'+text,true));
+    assert.deepEqual(o.plate.holes.map(h=>h.mode),Array(4).fill('later'),text);
+    for(const h of o.plate.holes){
+      const d=o.interpretation.decisions.find(d=>d.face===h.face);
+      assert.equal(d.reason,'explicit');
+      assert.ok(o.interpretation.rules.some(r=>r.id===d.rule&&r.quote.includes(text)));
+    }
+  }
+  const pp=resolveIntake(sample(true),name,request('板厚8，外轮廓切到位，Φ10通孔按蓝色标签处置','plate'));
+  const plan={...suggest(pp),reviewed:true,confirmed:true,blankConfirmed:true};
+  assert.ok(planErrors(plan,pp,pp.spec).scope);
+  assert.equal(Object.keys(pp.intent.pending).length,2);
+  for(const r of pp.rows.filter(r=>r.kind==='hole')){
+    if(r.diameter===10){
+      assert.equal(plan.picks[r.id].mode,'');
+      plan.picks[r.id]={mode:'later',allow:'',decided:true};
+    }else assert.equal(plan.picks[r.id].mode,'laser');
+  }
+  assert.deepEqual(planErrors(plan,pp,pp.spec),{});
+  for(const target of ['外形留量1mm','外轮廓单边留2mm','周边偏置1mm','预留铣削余量','先开预孔','四周各放2mm','通孔本序先切底孔']){
+    const r=request('板厚8，'+target+'，通孔切到位','plate');
+    assert.match(requestErrors(r).text,/不支持/);
+    assert.throws(()=>resolveIntake(sample(true),name,r),/轮廓放量/);
+  }
+});
 test('有实质冲突的留量或未读出的 Ra 阻止预检，不沿用首个值或缺省值',()=>{
   for(const text of [mix+'、内孔留2',mix+'，Ra≤',mix+'，Ra≤3.2，Ra6.3',
     '外圆单边留1~2、内孔留1','外圆、端面、内孔分别留1、2','外圆单边留2、内孔单边留','外圆双边留2']){
@@ -209,7 +283,8 @@ test('从预检到正式派工输入，一份最终选择同时决定网页、JS
   const at=Date.UTC(2026,0,1,1);
   t.mock.timers.enable({apis:['Date'],now:at});
   portal.scheduler=scheduler;
-  for(const [text,plate] of [[mix+'，Ra≤3.2',false],['板厚8，通孔均不切。',true]]){
+  for(const [text,plate] of [[mix+'，Ra≤3.2',false],['板厚8，通孔均不切。',true],
+    ['板厚8，所有孔由钳工配钻。',true],['板厚8，四个通孔按临时方案处置。',true]]){
     const fake=sample(plate);
     const spec=request(text,plate?'plate':'turn'),user={id:'demo',name:'试用'};
     const files=[name,'试件成品图.SLDDRW'].map(name=>({name,size:3}));
@@ -228,7 +303,20 @@ test('从预检到正式派工输入，一份最终选择同时决定网页、JS
     const p=await portal.native.resolveTurning(fake,files,intake.pairs[0].spec,{},dir);
     const d=db.saveIntake(id,{files,state:'ready',revision:1,parts:[p]},'uploading');
     const plan={...suggest(p),blankConfirmed:true};
-    const saved=portal.saveDraft(d,{revision:1,selected:[true],plans:[plan]});
+    let revision=1;
+    if(text.includes('临时方案')){
+      const ids=Object.keys(p.intent.pending);
+      assert.equal(ids.length,4);
+      for(const state of ['unset','stale']){
+        if(state==='stale')for(const id of ids)plan.picks[id]={mode:'laser',allow:''};
+        const draft=portal.saveDraft(d,{revision,selected:[true],plans:[plan]});
+        assert.throws(()=>portal.confirm(d,draft),/选择加工方式/);
+        assert.equal(db.active().length,0);
+        revision=draft.revision;
+      }
+      for(const id of ids)plan.picks[id]={mode:'later',allow:'',decided:true};
+    }
+    const saved=portal.saveDraft(d,{revision,selected:[true],plans:[plan]});
     const proof=portal.confirm(d,saved),item=proof.items[0];
     const send=()=>portal.submit(d,{revision:proof.revision,ticket:proof.ticket,complete:true,acknowledged:[item.code]});
     const changed=structuredClone(p);
@@ -241,6 +329,8 @@ test('从预检到正式派工输入，一份最终选择同时决定网页、JS
     const packet=await prepare(cfg,root,db.intake(id),j);
     const record=JSON.parse(await readFile(join(packet.root,'order.json'),'utf8'));
     assert.deepEqual(record.faces,order(j).faces);
+    assert.deepEqual(record.interpretation,order(j).interpretation);
+    if(text.includes('临时方案'))assert.equal(record.interpretation.decisions.filter(q=>q.clarified).length,4);
     assert.equal(record.requirements,text);
     assert.equal(await readFile(join(packet.root,'工艺输入单.txt'),'utf8'),inputText(j));
     if(plate){

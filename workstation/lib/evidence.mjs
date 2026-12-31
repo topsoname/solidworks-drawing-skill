@@ -442,7 +442,7 @@ export function resolveIntake(scan,filename,r,correction={},history=()=>[]) {
     if(hr&&!tn)resolved.hints.push('成品要求 HRC'+hr[1]+'，本序不自动改为调质要求');
     if(gradeCode&&r.surfaces.some(k=>r.bySurface?.[k]==='exact'||+d[k]!==2))
       resolved.hints.push('调质 '+gradeCode+'，本次有到位面或不同于常规 2 mm 的留量，请核对');
-    if(!r.surfaces.some(k=>resolved.rows.some(row=>row.kind===k||(row.kind==='taper'&&(row.inside?'inner':'outer')===k)))&&!instructions?.overrides.length)
+    if(!r.surfaces.some(k=>resolved.rows.some(row=>row.kind===k||(row.kind==='taper'&&(row.inside?'inner':'outer')===k)))&&!instructions?.overrides.length&&!instructions?.questions?.length)
       resolved.block.push('选择的加工面与模型不符，请修改本序加工范围');
     if(resolved.rows.some(x=>x.kind==='taper'&&r.bySurface?.[x.inside?'inner':'outer']==='exact'))
       resolved.block.push('含锥面的粗车件需要直柱留量，请明确单边余量');

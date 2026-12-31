@@ -12,6 +12,7 @@ const plate=[
   '板厚按说明向上选档，须覆盖成品厚度和调整量。两板面不加工，螺纹孔和侧孔留到后序。'
 ].join('\n');
 import {turningRequirements,plateRequirements,roughness,surfaceNames as names} from './process-intent.mjs';
+import {normalizeText,startScope,plateAllowance,evidence} from './operation-scope.mjs';
 import {fixtureBrief} from './fixture-profile.mjs';
 export const templateText=(type,file='')=>type==='fixture'?fixtureBrief(file):type==='plate'?plate:turning;
 export const newBrief=(type='turn',file='')=>({type,text:templateText(type,file)});
@@ -26,21 +27,23 @@ export function detectProcess(text,preferred='turn'){
 }
 const valid=v=>Number.isFinite(+v)&&+v>0&&+v<=1000&&/^\d{1,4}(?:\.\d{1,4})?$/.test(v);
 const unique=xs=>[...new Set(xs)];
-const normalized=t=>t.normalize('NFKC').replace(/[ \t\u3000]/g,'').replace(/毫米/g,'mm').replace(/[Øøφ∅⌀]/g,'Φ').replace(/\r\n?/g,'\n');
 const positive=(n,label,errors)=>{if(!valid(n))errors.push(label+'须为大于 0 的毫米数');return n;};
 export function parseBrief(req){
   const errors=[],name=req?.type,t=req?.text;
   if(!['turn','disc','shaft','plate','fixture'].includes(name))return {errors:['请选择工序']};
   if(typeof t!=='string'||!t.trim())return {errors:['请填写本件工艺要求，或恢复说明默认值']};
   if(t.length>1200||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(t))return {errors:['工艺要求最多 1200 字，请去掉无效字符']};
-  const raw=normalized(t),parts=raw.split(/[。;\n,！!]+/).map(s=>s.trim()).filter(Boolean);
+  const raw=normalizeText(t),parts=raw.split(/[。;\n,！!]+/).map(s=>s.trim()).filter(Boolean);
   if(/待(?:确定|确认|定|补充|补图)|未确定|另(?:行)?通知|二选一|后续再(?:定|问)|到时(?:再)?问|再问(?:我|设计)|(?:\d(?:\.\d+)?(?:mm)?)(?:或者|或|还是|任选)(?:Ra)?\d/i.test(raw))
     errors.push('请把待定项改成这件实际采用的要求，再预检');
   if(name==='fixture')return fixtureRequirements(raw,parts,errors);
   if((name==='plate')!==(detectProcess(t,name)==='plate'))errors.push('工序与文字不一致，请核对粗车或板材下料要求');
   const result={errors,values:{},conditional:{},overrides:[],thermal:'follow',ra:'6.3',special:t.trim()!==templateText(name)};
+  startScope(result,t);
   const operations=roughness(raw,result,name==='plate');
   if(name==='plate'){
+    const offset=plateAllowance(operations);
+    if(offset)errors.push(offset);
     const matches=unique([...raw.matchAll(/(?:下料板厚|实际板厚|选板厚|板厚|选用|用板|厚度选|厚度为|下料厚度)(?:按|选用|使用|用|取|为|是|选|:|=)*(\d+(?:\.\d+)?)(?:mm)?/gi)].map(m=>m[1]));
     if(!matches.length){
       const m=raw.match(/(?:采用|选用|取|用)?(\d+(?:\.\d+)?)mm(?:厚)?(?:钢板|板材|板)/i);
@@ -51,6 +54,7 @@ export function parseBrief(req){
     else if(/(?:板厚|用料|厚度)[^。;\n,]{0,12}(?:按说明|向上选档|按库存|按现货|自动选)/.test(raw))result.stock='auto';
     else errors.push('请写明下料板厚，例如“板厚 8 mm”，或写“板厚按说明向上选档”');
     if(/(?:板厚|下料厚度)[:=为取]*[-+±]/.test(raw))errors.push('请填写有效板厚');
+    if(result.stock)evidence(result,parts.find(s=>/板厚|板材|下料厚度|厚度|mm厚?板|钢板/.test(s))||raw,'stock',result.stock);
     plateRequirements(operations,result);
     return result;
   }
@@ -67,16 +71,24 @@ export function combinedValues(info,tempered){
 export function describe(info,tempered){
   if(info.errors.length)return info.errors[0];
   if(info.fixture)return info.Ra.map(r=>r.scope+' Ra '+r.value).join(' · ')||'按本件加工要求出图';
-  if(info.stock)return (info.stock==='auto'?'按成品厚度及调整量选档':'板厚 '+info.stock+' mm')+
-    (info.holes==='later'?' · 通孔留后序':' · 普通通孔切割')+(Object.keys(info.plateRules.diameters).length?' · 有指定孔径':'');
+  const pending=info.questions?.length?' · 预检时选择未明确的面':'';
+  if(info.stock){
+    const selected=Object.keys(info.plateRules.diameters);
+    const unclear=info.questions?.some(q=>q.selector.kind==='hole');
+    const holes=unclear?'普通通孔待选':selected.length?'按孔径区分加工范围':
+      info.holes==='later'?'通孔留后序':'普通通孔切割';
+    return (info.stock==='auto'?'按成品厚度及调整量选档':'板厚 '+info.stock+' mm')+' · '+holes+pending;
+  }
   const describeValue=v=>v==='exact'?'到位':v==='skip'?'不加工':v==='cast'?'保留毛坯':v+' mm';
   const normal=combinedValues(info,tempered===true);
   const values=Object.values(normal);
   const keyed=Object.entries(normal).map(([k,v])=>names[k]+describeValue(v)).join('、');
   const first=values.length&&new Set(values).size===1?Object.keys(normal).map(k=>names[k]).join('、')+' '+describeValue(values[0]):keyed;
   const next=Object.values(info.conditional);
-  const more=info.overrides.length?' · '+info.overrides.length+' 处指定直径':'';
-  return (first||'按指定直径加工')+(tempered==null&&next.length?' · 调质时 '+unique(next).map(describeValue).join('、'):'')+more+' · Ra '+(info.raLimits?.all?'≤':'')+info.ra;
+  const more=info.overrides.length?' · '+info.overrides.length+' 项局部要求':'';
+  const finish=Object.entries(info.raBySurface||{}).map(([k,v])=>names[k]+' Ra'+(info.raLimits?.[k]?'≤':' ')+v);
+  finish.push((finish.length?'其余':'')+'Ra'+(info.raLimits?.all?'≤':' ')+info.ra);
+  return (first||'按选定面加工')+(tempered==null&&next.length?' · 调质时 '+unique(next).map(describeValue).join('、'):'')+more+' · '+finish.join('、')+pending;
 }
 
 // Keep the template editable. Only explicit values are interpreted. A label in
@@ -149,7 +161,7 @@ function fixtureRequirements(raw,parts,errors){
   if(mounts.size>1)errors.push('请确认本件主要安装面，其他要求按实际部位分别说明');
   if(Ra.length>1&&Ra.some(r=>r.scope==='未指定面')&&new Set(Ra.map(r=>r.value)).size>1)
     errors.push('不同 Ra 值请分别写明对应的加工面');
-  return {fixture:true,errors:unique(errors),special:raw!==normalized(fixtureBrief()),roughness,Ra,
+  return {fixture:true,errors:unique(errors),special:raw!==normalizeText(fixtureBrief()),roughness,Ra,
     number:[...ids][0],version:[...versions][0],config:[...configNames][0],material:[...materials][0],
     origin:[...origins][0],mount:[...mounts][0],contacts:[...contacts]};
 }

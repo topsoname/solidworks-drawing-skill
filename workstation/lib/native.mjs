@@ -17,7 +17,7 @@ import {hash,exactCopy,previewDir,sourceDir,inputs,jobDir,resultStem,inspectDir,
 import {resolveIntake} from './evidence.mjs';
 import {isFixture,isPlate,grade,round} from '../public/spec.mjs';
 import {environment} from './codex.mjs';
-import {target,flankSize} from '../public/plan.mjs';
+import {target,flankSize,scopeIssue} from '../public/plan.mjs';
 
 const read=async file=>JSON.parse((await readFile(file,'utf8')).replace(/^\uFEFF/,''));
 const save=async (file,value)=>writeFile(file,JSON.stringify(value,null,2),{encoding:'utf8',flag:'wx'});
@@ -163,6 +163,10 @@ export class Native {
 const close=(x,y)=>Math.abs(x-y)<.002;
 export function verifyResult(job,scan,docs,cfg={},detail={}){
   const p=job.part,s=job.spec,plate=isPlate(s),fixture=isFixture(s);
+  if(!fixture){
+    const issue=scopeIssue(p,job.plan);
+    check(!issue,issue);
+  }
   check(scan.ok&&scan.revision?.startsWith('29.'),'独立目录复开失败，须核实本件模型引用和配置');
   check(scan.model?.model_digest===docs[0].digest&&scan.finished?.drawing_digest===docs[1].digest,'复开前后文件有变更');
   if(!fixture)for(const props of [scan.partProps,scan.drawingProps]){

@@ -42,6 +42,7 @@ export async function prepare(cfg,home,input,job) {
     '仅读 '+join(cfg.station,'frozen','process')+' 内的 SKILL.md、适用的制图规则.md 及 rules.json 和下列冻结的出图资源。按粗加或下料对应的异件样图决定视图。先完成尽可能少的二维视图，再在空处放小轴测，空间不足自动缩小。按规定母图和真剖切、视图原生约束、原生中心线与尺寸、轴向同侧同基准、紧凑间距、同组圆角合标、拥挤尺寸外箭或共点、实际字形避让。整体最大外形尺寸必标。已表达的车制大孔不写通孔。粗加锥段按工单改直柱。技术要求优先右下。原生载入 A4 工艺 ME 模板和同套图纸格式与文档属性，紧凑不清时改 A3。重新指定冻结图框路径后原生 ReloadTemplate。标题使用工单的工艺图号，版本 00，模板人员与本机新建日期。',
     ...(!isPlate(job.spec)?['本厂粗车小台阶按实际相邻面的单边高差判断，径向取直径差的一半，轴向取同向端面高差。小于或等于 '+smallStepLimit+' mm 时合并留料，按 smallSteps 和逐面要求延伸较大外圆、较小内孔或靠外端面，粗车实体不切出这些台阶，图上不画对应轮廓、不标其直径或深度。保留其他同值尺寸，复开核实连续轮廓和最大外形。不得把一般留量、薄壁、短轴段或无关的同值面当成小台阶。']:[]),
     '按 order.confirmed 和 order.faces 的最终选择执行。initial 和 originalText 仅记录预检前来源，不从原文字再次分配余量。粗糙度按 confirmed.ra 和分面 raBySurface 执行，raLimits 对应上限，复开逐项核对原生符号和实际图面。',
+    '核对 interpretation.decisions 中每个面的依据。manual 表示提交人已逐面指定，excludedBy 列出的要求不作用在此面。rules 中 stage 为 later 的粗糙度属于后序。若仍有明确原文与默认做法相反，先按几何和原文复核，禁止以默认值代替实际要求。',
     ...(isPlate(job.spec)?[
       '按 order.plate.cutFaces 切割，deferFaces 留实不切。逐项核对 plate.holes 中的孔心、直径和本序数量。留后序的通孔在本序模型和图上都不制孔、不标孔，开口槽和外形倒角按各自的面处理。'
     ]:[]),

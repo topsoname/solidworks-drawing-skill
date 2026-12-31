@@ -6,6 +6,7 @@ import {types,methods,isFixture,isPlate,blankInfoError,validMaterial} from './sp
 import {applySteps,stepPlan,suggest,choices,amount,planErrors,outlineSize,humanTarget,families,usesStock,plateOrigin,sideModes,turningCuts,plateCuts,roughnessLabel} from './plan.mjs';
 import {detectProcess,parseBrief} from './instructions.mjs';
 import {intentVersion} from './process-intent.mjs';
+import {choiceIssue,decisionTrace} from './plan.mjs';
 import {MeshView} from './mesh.mjs';
 import {unsupportedRetainedFace} from './blank-info.mjs';
 
@@ -99,11 +100,16 @@ function reviewItem(p,o,item,i){
     return line(families[kind],texts.join('，'));
   }).join('');
   const {text:requirement}=original(p);
+  const trace=decisionTrace(p,o);
+  const adjusted=trace?.decisions.filter(d=>d.reason==='manual').map(d=>d.face)||[];
+  const excluded=trace?.decisions.filter(d=>d.excludedBy?.length).map(d=>d.face)||[];
   const files=item.files.map(name=>'<span>'+esc(name)+'</span>').join('');
   return '<article class="finalitem"><div class="rowhead"><h3>'+esc([p.name,p.outputId].filter(Boolean).join(' · '))+'</h3>'+
     '<button class="flat" data-return="'+item.index+'">修改本件</button></div>'+
     '<div class="checkfiles">'+files+'</div>'+
     (requirement?'<div class="checktext"><b>本件工艺要求</b><p>'+esc(requirement)+'</p></div>':'')+
+    (adjusted.length?'<p>按逐面选择执行 · 面 '+adjusted.join('、')+'</p>':'')+
+    (excluded.length?'<p>已排除在成组要求外 · 面 '+excluded.join('、')+'</p>':'')+
     '<h4>实际提交内容</h4><dl class="checklist">'+line('工序',types[s.type]+' · '+s.material)+line('外形',outlineSize(p,s,o)+' mm')+
     line('毛坯情况',p.blankSummary)+
     line('定位基准',preset)+line(plate?'下料':'粗车',process.filter(Boolean).join(' · '))+cutSummary(item.turning)+
@@ -224,21 +230,24 @@ export class Review{
   }
   family(kind,rows,e){
     const picks=this.plan.picks;
-    const bad=rows.some(r=>e['face'+r.id]);
+    const bad=rows.some(r=>e['face'+r.id]||choiceIssue(this.part,this.plan,r.id));
     const allModes=unique(rows.map(r=>picks[r.id].mode));
     const allVals=unique(rows.map(r=>picks[r.id].allow));
     const common=choices(rows[0],this.spec).filter(m=>rows.every(r=>choices(r,this.spec).includes(m)));
     const details=rows.map(r=>{
       const q=picks[r.id],opts=choices(r,this.spec);
-      const pick=opts.length===1?'<span class="fixed">'+esc(methods[q.mode])+'</span>':
-        '<select aria-label="面 '+(r.id+1)+' 加工方式" data-mode="'+r.id+'" class="basic">'+opts.map(v=>opt(v,methods[v],q.mode)).join('')+'</select>';
+      const need=this.part.intent?.pending?.[r.id],ask=choiceIssue(this.part,this.plan,r.id);
+      const pick=opts.length===1&&!need?'<span class="fixed">'+esc(methods[q.mode])+'</span>':
+        '<select aria-label="面 '+(r.id+1)+' 加工方式" data-mode="'+r.id+'" class="basic">'+
+        (ask?'<option selected disabled value="">请选择</option>':'')+opts.map(v=>opt(v,methods[v],q.mode)).join('')+'</select>';
       return '<div class="face" data-row="'+r.id+'"><button type="button" class="facewhich" data-face="'+r.id+'">'+renderTitle(r)+'</button>'+pick+
         (usesStock(q.mode)?amt(r.id,q.allow):'<span></span>')+'<strong class="targetvalue" data-value="'+r.id+'">'+esc(point(this.part,r,this.plan))+'</strong>'+
-        (e['face'+r.id]?'<div class="error">'+esc(e['face'+r.id])+'</div>':'')+'</div>';
+        (ask?'<div class="error">'+esc(need.why)+' · 原文“'+esc(need.quote)+'”</div>':
+          e['face'+r.id]?'<div class="error">'+esc(e['face'+r.id])+'</div>':'')+'</div>';
     }).join('');
     const together=(common.length>1&&rows.length>1)?'<div class="bulk"><span>本组统一</span><select aria-label="本组加工方式" class="basic" data-mode="'+kind+'">'+opt('','选择处理方式','')+common.map(v=>opt(v,methods[v],allModes.length===1?allModes[0]:'')).join('')+'</select>'+
       (allModes.length===1&&usesStock(allModes[0])?amt(kind,allVals.length===1?allVals[0]:''):'')+'</div>':'';
-    const summary=groupCounts(rows,this.plan).map(([m,c])=>methods[m]+(allModes.length>1?' '+c:usesStock(m)&&allVals.length===1?' '+allVals[0]+' mm':'')).join(' / ');
+    const summary=groupCounts(rows,this.plan).map(([m,c])=>(methods[m]||'待选择')+(allModes.length>1?' '+c:usesStock(m)&&allVals.length===1?' '+allVals[0]+' mm':'')).join(' / ');
     return '<details class="family" data-family="'+kind+'" '+(bad||this.expanded.has(kind)?'open':'')+'><summary><b>'+families[kind]+'<small>'+rows.length+' 面</small></b><span>'+esc(summary)+'</span>'+icon('chev',15)+'</summary>'+together+details+'</details>';
   }
   render(){
@@ -306,8 +315,9 @@ export class Review{
       $('#applyBlank').disabled=!!problem;
       $('.blankerror').textContent=problem;
       if(changed)this.edits.set(idx,edit);else this.edits.delete(idx);
-      $('#editIssue').textContent=changed?'请先应用修改，再确认毛坯。':'';
-      $('#applyBrief').disabled=!hasChanges()||!!problem;
+      const issue=hasChanges()?parseBrief({type:editType(),text:edit.text}).errors[0]:'';
+      $('#editIssue').textContent=issue||(changed?'请先应用修改，再确认毛坯。':'');
+      $('#applyBrief').disabled=!hasChanges()||!!problem||!!issue;
       $('#resetBrief').hidden=!changed;
       this.bar();
     };
@@ -380,6 +390,7 @@ export class Review{
       const k=sel.dataset.mode;
       for(const r of rows(k)){
         const q=o.picks[r.id];q.mode=sel.value;q.allow=usesStock(q.mode)?q.allow||String(amount(r,s)):'';
+        if(p.intent?.pending?.[r.id])q.decided=true;
       }
       applySteps(p,o);this.dirty();this.render();this.mesh?.focus(rows(k).map(r=>r.id));
     });

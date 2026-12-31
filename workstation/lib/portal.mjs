@@ -28,7 +28,7 @@ const detail=d=>({...brief(d),parts:d.parts||[],saved:d.saved||null,selected:d.s
 function processSnapshot(d,index){
   const p=d.parts[index];
   if(isFixture(p.spec))return;
-  return JSON.stringify([p.request,p.brief,p.spec,p.faceRules,p.plateRules,p.holes,d.saved[index],
+  return JSON.stringify([p.request,p.brief,p.spec,p.faceRules,p.plateRules,p.holes,p.intent,d.saved[index],
     isPlate(p.spec)&&plateCuts(p,d.saved[index])]);
 }
 function canonicalRequest(r){
@@ -229,6 +229,9 @@ export class Portal{
           const byId=new Map(p.rows.map(r=>[r.id,r])),before=suggest(p),after=suggest(next);
           for(const r of next.rows){
             const prev=byId.get(r.id),q=saved.picks[r.id];
+            if(next.intent?.pending?.[r.id]){
+              saved.picks[r.id]={mode:'',allow:''};continue;
+            }
             // Migrate auto-filled choices only. Keep explicit edits such as
             // an original face marked as incoming stock by the submitter.
             const old=before.picks[r.id];
@@ -277,8 +280,12 @@ export class Portal{
       }
       for(const r of p.rows){
         const q=v.picks[r.id];
+        const need=p.intent?.pending?.[r.id];
+        if(need&&q?.mode===''&&q.allow===''){
+          out.picks[r.id]={mode:'',allow:''};continue;
+        }
         check(q&&choices(r,p.spec).includes(q.mode)&&typeof q.allow==='string'&&/^\d{0,5}(?:\.\d{0,4})?$/.test(q.allow),'请填写有效的加工方式和余量');
-        out.picks[r.id]={mode:q.mode,allow:q.allow};
+        out.picks[r.id]={mode:q.mode,allow:q.allow,...(need&&q.decided===true?{decided:true}:{})};
       }
       return out;
     });

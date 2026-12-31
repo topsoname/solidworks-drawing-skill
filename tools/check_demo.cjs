@@ -119,12 +119,13 @@ async function check(page, kind) {
 
 // Edit the actual form, never its in-memory plan. Check both what the
 // operator approves and the values downloaded by a downstream consumer.
-async function checkText(page,kind,requirement,verify){
+async function checkText(page,kind,requirement,verify,choose){
   await page.click('[data-sample="'+kind+'"]');
   await page.click('details.requirements summary');
   await page.fill('#reviseBrief',requirement);
   await page.click('#applyBrief');
   await page.waitForSelector('details.requirements:not([open])');
+  if(choose)await choose(page);
   await page.check('#blankConfirmed');
   assert.ok(await page.isEnabled('#place'),await page.innerText('#submitbar'));
   await page.click('#place');
@@ -136,6 +137,9 @@ async function checkText(page,kind,requirement,verify){
   assert.equal(order.request.text,requirement);
   assert.equal(order.manufacturing.requirements,requirement);
   for(const f of order.manufacturing.faces)assert.equal(f.mode,order.plan.picks[f.face-1].mode);
+  const {rules,decisions}=order.manufacturing.interpretation;
+  assert.ok(rules.every(row=>requirement.includes(row.quote)));
+  assert.deepEqual(decisions.map(d=>[d.face,d.mode,d.allowance]),order.manufacturing.faces.map(d=>[d.face,d.mode,d.allowance]));
   verify(order.manufacturing,text);
   await page.waitForSelector('#finalCheck',{state:'detached'});
   console.log('Offline confirmed',requirement);
@@ -174,6 +178,40 @@ async function checkText(page,kind,requirement,verify){
       assert.deepEqual(m.faces.filter(f=>/凸台/.test(f.name)).map(f=>f.target),['Φ86','Φ83']);
       assert.equal(m.confirmed.outer,undefined);
     });
+    const lands=m=>m.faces.filter(f=>/凸台|法兰外圆/.test(f.name)).map(f=>f.target);
+    await checkText(page,'disc','一般单边留1.5mm，除前凸台Φ80外其余外圆单边留2mm。',(m,text)=>{
+      assert.deepEqual(lands(m),['Φ83','Φ152','Φ84']);
+      assert.match(text,/已排除在成组要求外/);
+    });
+    await checkText(page,'disc','一般单边留1.5mm，Φ80外圆短段单边留2.5mm。',m=>{
+      assert.deepEqual(lands(m),['Φ83','Φ151','Φ85']);
+    });
+    await checkText(page,'disc',mixed+'。内孔精车后Ra1.6，本序Ra6.3。',m=>{
+      assert.equal(m.confirmed.ra,'6.3');assert.equal(m.confirmed.raBySurface,undefined);
+      assert.ok(m.interpretation.rules.some(k=>k.stage==='later'&&k.value==='1.6'));
+    });
+    for(const clause of ['四个通孔下道钻床加工','所有孔装配时配钻','4-Φ16通孔由钳工配钻']){
+      await checkText(page,'plate','板厚8mm，外形按图，'+clause+'。',(m,text)=>{
+        assert.equal(m.confirmed.holes,'later');assert.match(text,/切割 0 个/);
+        assert.ok(m.plate.holes.every(h=>h.mode==='later'));
+      });
+    }
+    await checkText(page,'plate','板厚8mm，外形按图，通孔执行临时方案。',(m,text)=>{
+      assert.equal(m.confirmed.holes,'later');assert.match(text,/逐面选择/);
+      assert.equal(m.interpretation.decisions.filter(d=>d.reason==='manual'&&d.clarified).length,4);
+    },async page=>{
+      assert.ok(await page.isDisabled('#place'));
+      assert.equal(await page.locator('[data-row] select[data-mode]').count(),4);
+      assert.match(await page.innerText('#cutScope'),/待选 4 个/);
+      await page.selectOption('[data-mode="hole"]','later');
+    });
+    await page.click('[data-sample="plate"]');
+    await page.click('details.requirements summary');
+    await page.fill('#reviseBrief','板厚8mm，外轮廓单边留2mm，通孔切到位。');
+    assert.ok(await page.isDisabled('#applyBrief'));
+    assert.ok(await page.isDisabled('#place'));
+    assert.match(await page.innerText('#editIssue'),/轮廓放量/);
+    console.log('Offline unsupported profile stock blocked before confirmation');
     await page.click('[data-sample="disc"]');
     await page.uncheck('#blankConfirmed');
     await page.check('#editBlank [name=blankMode][value=custom]');

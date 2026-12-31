@@ -152,6 +152,10 @@ export function inputText(job){
       ...(c.holeScope?['本序孔范围  '+c.holeScope]:[]),
       '','本件最终要求',o.requirements,...tech,'','提交前完整性核对  '+(o.finalReview?.verified?'已确认':'未确认'),...original,''].join('\r\n');
   }
+  const trace=o.interpretation;
+  const basis={explicit:'按原要求',manual:'按逐面选择',default:'工序默认',incoming:'按来料',step:'台阶合并',groove:'环槽后做'};
+  const cited=(d)=>!d?'':basis[d.reason]+(d.rule?' #'+d.rule:'')+(d.clarified?' 已选 #'+d.clarified:'')+
+    (d.excludedBy?.length?' 排除 #'+d.excludedBy.join('、#'):'');
   const data=['粗加工工艺输入单','单位  mm','',
     '原图号  '+o.number+'    版次 '+(o.version||'未注明')+'    '+o.name,
     '工艺图号  '+o.roughNumber+'    版本 00    '+o.process,
@@ -177,8 +181,12 @@ export function inputText(job){
     ...(o.turning?.grooves||[]).map(g=>'环槽  '+g.label+'。对应面 '+g.faces.join('、')),
     ...(o.smallSteps||[]).map(t=>'台阶合并  '+t.description+'。保留面 '+t.retainFace+'，面 '+t.deferFaces.join('、')+' 留后序，粗车模型与图不留此台阶。'),
     ...(o.smallSteps?.length?['实际单边余量已含正常留量和台阶多留量，仅作复核，不重复加量，不在粗加图另标。']:[]),
-    ...o.notes.map(n=>'核对  '+n),'','本次确认的逐面要求','面序号  |  模型位置  |  加工方式  |  单边余量  |  结果',
-    ...o.faces.map(r=>[r.face,r.name+' '+r.location,r.action,r.allowance??'—',r.target].join('  |  ')),
+    ...o.notes.map(n=>'核对  '+n),
+    ...(trace?.rules.length?['','原文依据（以后面的逐面选择为准）',...trace.rules.map(v=>
+      '#'+v.id+(v.stage==='later'?' 后序资料，本序不用':'')+'  '+v.quote)]:[]),
+    '','本次确认的逐面要求','面序号  |  模型位置  |  加工方式  |  单边余量  |  结果'+(trace?'  |  依据':''),
+    ...o.faces.map((r,i)=>[r.face,r.name+' '+r.location,r.action,r.allowance??'—',r.target,
+      ...(trace?[cited(trace.decisions[i])]:[])].join('  |  ')),
     '','逐面要求已由提交人在网站确认。坐标为该配置下模型坐标。'];
   return '\uFEFF'+data.join('\r\n')+'\r\n';
 }

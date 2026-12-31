@@ -2,6 +2,7 @@ import {stockIssue} from './blank-info.mjs';
 import {fixturePlan,fixtureErrors} from './fixture.mjs';
 import {smallStepLimit} from './instructions.mjs';
 import {surfaceNames} from './process-intent.mjs';
+import {plateAllowance} from './operation-scope.mjs';
 import {isPlate,round,numeric,own,axes,methods} from './spec.mjs';
 export const families = {
   outer:'外圆',inner:'内孔',end:'端面与台阶',side:'外侧平面',taper:'锥面',fillet:'圆角',bevel:'倒角与斜面',
@@ -80,6 +81,7 @@ export function stepPlan(part,plan) {
   // Do not silently turn a specified diameter or a manually changed cut into a deferred face.
   const mayDefer=id=>{
     const pick=picks[id],rule=part.faceRules?.[id];
+    if(pick?.decided)return false;
     if(rule!=null&&rule!=='skip')return false;
     if(pick?.mode==='later')return true;
     return pick?.mode==='rough'&&Number(pick.allow)===Number(amount(rows.get(id),part.spec));
@@ -138,7 +140,7 @@ export function applyRouteDefaults(part,plan){
   for(const g of part.turnScope?.grooves||[]){
     if(!g.later||!g.ids.every(id=>{
       const q=plan.picks[id],r=rows.get(id);
-      return r&&part.faceRules?.[id]==null&&(q?.mode==='later'||
+      return r&&!q?.decided&&part.faceRules?.[id]==null&&(q?.mode==='later'||
         (q?.mode==='rough'&&+q.allow===+amount(r,part.spec)));
     })||g.ids.includes(+plan.datum)&&plan.datum!=='')continue;
     for(const id of g.ids)plan.picks[id]={mode:'later',allow:''};
@@ -234,10 +236,44 @@ export function plateCuts(part,plan){
     if(r.kind==='hole')holes.push({face,diameter:r.diameter,center:r.center,mode});
   }
   const cut=holes.filter(h=>h.mode==='laser').length;
-  const summary=holes.length?'普通通孔 '+holes.length+' 个，本序切割 '+cut+' 个，留后序 '+(holes.length-cut)+' 个':'无普通通孔';
+  const later=holes.filter(h=>h.mode==='later').length,pending=holes.length-cut-later;
+  const summary=holes.length?'普通通孔 '+holes.length+' 个，本序切割 '+cut+' 个，留后序 '+later+' 个'+(pending?'，待选 '+pending+' 个':''):'无普通通孔';
   return {version:1,axis:part.axis,thickness:+part.spec.stock,cutFaces,deferFaces,holes,summary};
 }
+export function choiceIssue(part,plan,id){
+  const need=part.intent?.pending?.[id],q=plan?.picks?.[id];
+  if(need&&(!q?.mode||q.decided!==true))
+    return '面 '+(+id+1)+' · '+need.why+'，请在下方选择加工方式';
+}
+export function scopeIssue(part,plan){
+  if(isPlate(part.spec)){
+    const error=plateAllowance(part.request?.text||part.brief||'');
+    if(error)return error;
+  }
+  for(const id of Object.keys(part.intent?.pending||{})){
+    const issue=choiceIssue(part,plan,id);
+    if(issue)return issue;
+  }
+}
+// Every final cut carries one effective basis. Omitted surfaces and explicit
+// choices also retain the rule(s) that did not apply to them.
+export function decisionTrace(part,plan){
+  if(!part.intent)return;
+  const {sources,excluded,pending,rules}=part.intent;
+  const initial=suggest(part),steps=new Set(stepPlan(part,plan).flatMap(deferredIds));
+  const grooves=new Set((part.turnScope?.grooves||[]).filter(g=>g.later).flatMap(g=>g.ids));
+  return {version:part.intentVersion,rules,decisions:part.rows.map(r=>{
+    const id=r.id,q=plan.picks[id],auto=initial.picks[id],ref=sources[id],need=pending[id];
+    const manual=need||q.mode!==auto.mode||Number(q.allow)!==Number(auto.allow);
+    const reason=manual?'manual':steps.has(id)?'step':grooves.has(id)&&q.mode==='later'?'groove':
+      part.blankFacts?.finishedIds?.includes(id)&&q.mode==='cast'?'incoming':ref?'explicit':'default';
+    return {face:id+1,reason,...(ref?{rule:ref}:{}),...(need?{clarified:need.id}:{}),
+      ...(excluded[id]?.length?{excludedBy:excluded[id]}:{}),mode:q.mode,allowance:q.allow===''?null:+q.allow};
+  })};
+}
 export function processOrder(part,plan){
+  const issue=scopeIssue(part,plan);
+  if(issue)throw Error(issue);
   const spec=part.spec,confirmed={...spec},plate=plateCuts(part,plan);
   const amounts={outer:new Set(),inner:new Set(),end:new Set()};
   const faces=part.rows.map(r=>{
@@ -263,7 +299,8 @@ export function processOrder(part,plan){
       else delete confirmed[kind];
     }
   }
-  return {confirmed,faces,...(plate?{plate}:{}),...(part.turnScope?{turning:turningCuts(part,plan)}:{})};
+  const interpretation=decisionTrace(part,plan);
+  return {confirmed,faces,...(interpretation?{interpretation}:{}),...(plate?{plate}:{}),...(part.turnScope?{turning:turningCuts(part,plan)}:{})};
 }
 export function newPlan(part,spec) {
   if(spec.type==='fixture')return fixturePlan(part);
@@ -287,6 +324,8 @@ export function planErrors(plan,part,spec) {
   if(spec.type==='fixture')return fixtureErrors(plan,part);
   const e={},plate=isPlate(spec);
   if(part.block.length)e.source=part.block.join('。');
+  const scope=scopeIssue(part,plan);
+  if(scope)e.scope=scope;
   if(!plan||typeof plan!=='object'||!plan.picks||Array.isArray(plan.picks))return {...e,picks:'请选择每个面的加工方式'};
   if(Object.keys(plan).some(k=>!['picks','datum','outline','origin','radius','confirmed','reviewed','blankConfirmed'].includes(k))||
     ['datum','outline','origin','radius'].some(k=>typeof plan[k]!=='string'||plan[k].length>12))e.fields='选项无效，请重新核对加工面';
@@ -306,7 +345,10 @@ export function planErrors(plan,part,spec) {
   const ends=[],walls=[],limits=new Map();
   for(const row of part.rows) {
     const k='face'+row.id,pick=plan.picks[row.id];
-    if(!pick||typeof pick!=='object'||Object.keys(pick).some(k=>!['mode','allow'].includes(k))||!choices(row,spec).includes(pick.mode)){
+    const issue=choiceIssue(part,plan,row.id);
+    if(issue){e[k]=issue;continue;}
+    if(!pick||typeof pick!=='object'||Object.keys(pick).some(k=>!['mode','allow'].includes(k)&&
+        !(k==='decided'&&part.intent?.pending?.[row.id]&&pick.decided===true))||!choices(row,spec).includes(pick.mode)){
       e[k]='请指定加工方式';continue;
     }
     if(usesStock(pick.mode)){
@@ -410,5 +452,6 @@ export function suggest(part) {
     p.picks[row.id]={mode,allow};
   }
   p.reviewed=!part.hints.length;
+  for(const id of Object.keys(part.intent?.pending||{}))p.picks[id]={mode:'',allow:''};
   return applySteps(part,applyRouteDefaults(part,p));
 }
