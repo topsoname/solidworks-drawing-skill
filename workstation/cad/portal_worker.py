@@ -63,6 +63,49 @@ def snap(doc, path, api):
     ensure(not path.exists() and doc.SaveBMP(str(path),3820,2808),'无法生成原生图纸预览')
 
 
+def _plate_rims(doc, sheet, marks, call):
+    """Supplement uniquely identified diameters with one attached model circle."""
+    from drawing_review import _sheet_views
+    from turret_proof import _curve, _curve_params
+    pending = {}
+    for mark in marks:
+        if (mark.get('sheet') == sheet and mark.get('kind') == 4 and mark.get('dim_type') == 6
+                and mark.get('view') and mark.get('name')):
+            key = mark['view'], mark['name']
+            pending[key] = mark if key not in pending else None
+    if not pending:
+        return
+    # Preserve the dimension readback if SOLIDWORKS cannot expose a unique
+    # entity (e.g. a sketch, a centre mark or several attached objects).
+    found = {}
+    try:
+        for view_name, view in _sheet_views(doc, sheet).items():
+            for ann in call(view.GetAnnotations) or ():
+                if ann.GetType != 4:
+                    continue
+                key = view_name, ann.GetName
+                if pending.get(key):
+                    found[key] = ann if key not in found else None
+    except Exception:
+        return
+    for key, ann in found.items():
+        if ann is None:
+            continue
+        try:
+            if ann.IsDangling or ann.GetAttachedEntityCount3 != 1:
+                continue
+            edge, = ann.GetAttachedEntities3
+            params = _curve_params(edge, call)
+            if params is None:
+                continue
+            curve = _curve(call(edge.GetCurve), params, call)
+            if curve[0] == 'circle':
+                _, center, axis, radius, sweep = curve[:5]
+                pending[key]['plateRim'] = dict(center=center, axis=axis, radius=radius, sweep=sweep)
+        except Exception:
+            continue
+
+
 def inspect(api, job):
     if job['op']=='technical':
         from fixture_technical import read_drawing
@@ -107,6 +150,8 @@ def inspect(api, job):
                     properties=list(api.call(sheet.GetProperties2) or ()))
         if job['op']=='verify':
             if not fixture:
+                if job.get('plate') is True:
+                    _plate_rims(doc, name, report['finished']['marks'], api.call)
                 from rough_ink import frame_finish
                 info['sheetFinish'] = frame_finish(doc,api.call)
             api.call(doc.EditTemplate)

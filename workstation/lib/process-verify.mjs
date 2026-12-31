@@ -52,7 +52,24 @@ function compareCounts(want,found){
 const through=/通孔|贯穿|贯通|THRU|THROUGH/;
 const holeLabel=/^(?:(\d+)[×X*−–—-])?(?:<MOD-DIAM>|[ΦØ⌀])(\d+(?:\.\d+)?)(?:通孔|完全贯穿|贯穿|贯通|THRU(?:ALL)?|THROUGH(?:ALL)?)$/;
 
-function verifyHoleCounts(wanted,dims,included){
+// Use the reopened model frame. Both end rims belong to the same through wall.
+// A grouped dimension proves its own attachment, not all members of the group.
+function attachedHole(d,diameter,fit,bounds){
+  const rim=d.plateRim;
+  if(!fit||!d.sheet||!d.view||!d.name||!rim)return;
+  const {center,axis,radius,sweep}=rim,i=fit.i;
+  if(![center,axis].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))||
+     !Number.isFinite(sweep)||Math.abs(sweep-2*Math.PI)>1e-6||
+     !Number.isFinite(radius)||!close(radius*2,diameter)||
+     !axis.every((n,j)=>Math.abs(Math.abs(n)-Number(i===j))<1e-6)||
+     !(close(center[i],bounds[i])||close(center[i],bounds[i+3])))return;
+  const across=transverse('XYZ'[i]);
+  const candidates=fit.holes.filter(h=>close(h.diameter,radius*2)&&h.center?.length===2&&
+    across.every((j,k)=>close(h.center[k],center[j])));
+  if(candidates.length===1)return candidates[0];
+}
+
+function verifyHoleCounts(wanted,dims,included,fit,bounds){
   const groups=[];
   for(const diameter of az(wanted)){
     let group=groups.at(-1);
@@ -62,7 +79,7 @@ function verifyHoleCounts(wanted,dims,included){
     }
     group.expected++;
   }
-  const seen=new Set();
+  const seen=new Set(),anchors=[],byHole=new Map();
   for(const d of dims){
     const label=(d.display||[]).join('').normalize('NFKC').replace(/\s/g,'').toUpperCase();
     if(d.parenthesized||/^\([^()]+\)$/.test(label))continue;
@@ -84,12 +101,25 @@ function verifyHoleCounts(wanted,dims,included){
     check(matches.length===1,'通孔标注 '+label+' 无法对应唯一本序孔径，留后序的孔不进入本次下料图');
     check(Number.isSafeInteger(count)&&count>0,'通孔数量不符，请核对 '+label);
     matches[0].stated+=count;
+    const hole=attachedHole(d,diameter,fit,bounds);
+    const {sheet,view,name}=d;
+    if(hole){
+      const key=JSON.stringify([sheet,view,hole.center]);
+      check(!byHole.has(key),sheet+' / '+view+' 的通孔标注 '+byHole.get(key)+' 与 '+name+
+        ' 重复挂接同一孔，Φ'+show(hole.diameter)+' 模型孔心 ('+hole.center.join(', ')+')，请核对引线落点');
+      byHole.set(key,name);
+    }
+    anchors.push({sheet,view,name,center:hole?.center??null});
   }
   for(const {diameter,expected,stated} of groups){
     check(stated===expected,'图上通孔标注与本序切割数量不符，Φ'+show(diameter)+
       ' 应标 '+expected+' 个，实际标注 '+stated+' 个');
   }
-  return groups;
+  const checked=anchors.filter(a=>a.center).length;
+  const scope=anchors.length?'通孔引线落点已核实 '+checked+'/'+anchors.length+' 条。'+
+    (checked<anchors.length?'其余标注仅核对直径和数量。':'')+
+    '合注中未被引线直接指到的孔，未逐个确认归属。':'本序没有需要核对的通孔引线。';
+  return {holeCoverage:groups,holeAnchors:{checked,total:anchors.length,scope,anchors}};
 }
 
 export function verifyPlate(job,scan,dims,included){
@@ -99,11 +129,12 @@ export function verifyPlate(job,scan,dims,included){
   const fits=axes.map(i=>({i,holes:readHoles(scan,i)})).filter(a=>compareCounts(wanted,a.holes));
   check(fits.length>0,plan.summary+'。复开实测的通孔孔径或数量与逐面工单不一致，请按本序加工面修正，后序孔留实');
   const valid=h=>h.center?.length===2&&h.center.every(Number.isFinite);
-  const fit=fits.find(({i,holes})=>!wanted.length||!p.bounds||!wanted.every(valid)||!holes.every(valid)||
+  const matching=fits.filter(({i,holes})=>!wanted.length||!p.bounds||!wanted.every(valid)||!holes.every(valid)||
     patternFits(wanted,holes,p,scan,transverse('XYZ'[i])));
+  const [fit]=matching;
   check(fit,'下料通孔的孔心位置与本件确认范围不一致，请从同一定位基准核对');
-  const holeCoverage=verifyHoleCounts(wanted,dims,included);
-  return {axis:'XYZ'[fit.i],measured:fit.holes,summary:plan.summary,holeCoverage};
+  const coverage=verifyHoleCounts(wanted,dims,included,matching.length===1?fit:null,scan.bounds);
+  return {axis:'XYZ'[fit.i],measured:fit.holes,summary:plan.summary,...coverage};
 }
 
 function grades(records){

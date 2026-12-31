@@ -4,7 +4,7 @@ import {verifyResult} from '../lib/native.mjs';
 
 // Synthetic reopened plate. Keep the measured walls, selected operations and
 // dimensions separate so that each can disagree independently.
-function plate(diameters=[16,16,16,16],later=[]){
+function plate(diameters=[16,16,16,16],later=[],detail={}){
   const spec={type:'plate',stock:8,material:'45'};
   const bounds=[0,0,0,180,90,8];
   const rows=diameters.map((diameter,id)=>({id,kind:'hole',diameter,center:[25+40*id,25]}));
@@ -27,7 +27,6 @@ function plate(diameters=[16,16,16,16],later=[]){
   const sizes=part.extent.map(model_mm=>({kind:4,dim_type:2,model_mm,display:[String(model_mm)]}));
   return (...marks)=>{
     const finished={drawing_digest:'drawing',views,marks:[...sizes,...marks]};
-    const detail={};
     assert.equal(verifyResult({part,plan,spec},{...scan,finished},
       [{digest:'part'},{digest:'drawing'}],{},detail),true);
     return detail.plate.holeCoverage;
@@ -60,6 +59,41 @@ test('两个独立合注可同文，重复读取同一条或多算一组均拒�
   assert.throws(()=>verify(two,dim('Φ16 通孔',{name:'RD2'})),/实际标注 3 个/);
   assert.throws(()=>verify(two,other,{...two,name:'RD3'}),/实际标注 6 个/);
   assert.throws(()=>verify(two,{...other,parenthesized:true}),/实际标注 2 个/);
+});
+
+const rim=x=>({center:[x,25,8],axis:[0,0,1],radius:8,sweep:6.283185307});
+const pair=(name,x)=>dim('',{name,display:[' 2-','<MOD-DIAM>','16通孔 '],hole_callout:false,
+  primary_si:.016,plateRim:rim(x)});
+
+test('同视图分组合注以挂接的通孔判重，同孔两端只算一个孔',()=>{
+  const detail={},verify=plate(undefined,[],detail);
+  const a=pair('RD1',25),b=pair('RD2',145),same=pair('RD2',25);
+  verify(a,b);
+  assert.deepEqual(detail.plate.holeAnchors.anchors.map(x=>x.center),[[25,25],[145,25]]);
+  assert.equal(detail.plate.holeAnchors.checked,2);
+  assert.throws(()=>verify(a,same),/RD1 与 RD2 重复挂接同一孔/);
+  const opposite={...rim(25),center:[25,25,0],axis:[0,0,-1]};
+  assert.throws(()=>verify(a,{...same,plateRim:opposite}),/重复挂接同一孔/);
+  verify(a,{...same,view:'侧'});
+  verify(a,{...same,sheet:'第二页'});
+  verify(dim('4-Φ16 通孔',{plateRim:rim(25)}));
+  assert.equal(detail.plate.holeAnchors.total,1);
+});
+
+test('挂接证据不完整时只计孔数，不能用同径或圆弧猜测重复落点',()=>{
+  const detail={},verify=plate(undefined,[],detail);
+  const a=pair('RD1',25),b=pair('RD2',25);
+  for(const plateRim of [undefined,{}, {...rim(25),sweep:Math.PI},rim(26),{...rim(25),radius:4},
+    {...rim(25),axis:[1,0,0]},{...rim(25),center:[25,25,4]}]){
+    verify(a,{...b,plateRim});
+    const anchors=detail.plate.holeAnchors;
+    assert.equal(anchors.checked,1);
+    assert.equal(anchors.anchors[1].center,null);
+    assert.match(anchors.scope,/1\/2.*仅核对直径和数量/);
+  }
+  verify(dim('4-Φ16 通孔'));
+  assert.equal(detail.plate.holeAnchors.checked,0);
+  assert.throws(()=>verify(dim('3-Φ16 通孔')),/实际标注 3 个/);
 });
 
 test('按本序各孔径分别核对，后序孔和不同孔径不能凑数',()=>{

@@ -147,7 +147,7 @@ export class Native {
     }
     if(fixture)check(docs[0].digest===job.part.sources[0].digest,'夹具原模型已被修改，请使用原件副本');
     const [scan]=await this.batch([{op:'verify',part:docs[0].path,drawing:docs[1].path,out:copy,
-      ...(fixture?{fixture:true,config:job.part.config}:{})}],null,guard);
+      ...(fixture?{fixture:true,config:job.part.config}:isPlate(job.spec)?{plate:true}:{})}],null,guard);
     const detail={};
     verifyResult(job,scan,docs,this.cfg,detail);
     if(!fixture)await save(join(copy,'process-review.json'),detail);
@@ -157,7 +157,9 @@ export class Native {
       docs.push({path,name:stem+(i?'_'+(i+1):'')+'.png',size:st.size,digest:await hash(path),role:'preview'});
     }
     guard();
-    return {docs,metrics:{views:scan.finished.views.length,dimensions:scan.finished.marks.filter(m=>m.kind===4).length,format:scan.sheets[0].format}};
+    const metrics={views:scan.finished.views.length,dimensions:scan.finished.marks.filter(m=>m.kind===4).length,format:scan.sheets[0].format};
+    if(detail.plate?.holeAnchors)metrics.plateHoleScope=detail.plate.holeAnchors.scope;
+    return {docs,metrics};
   }
 }
 const close=(x,y)=>Math.abs(x-y)<.002;
