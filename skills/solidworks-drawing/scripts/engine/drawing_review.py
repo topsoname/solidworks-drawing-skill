@@ -205,7 +205,18 @@ def audit_drawing(evidence):
     for key in ("undefined_datums", "duplicate_datums", "arrow_review", "mounting_holes_need_position_review"):
         if faces["checks"].get(key):
             issues.append(dict(group="faces", kind=key, detail=faces["checks"][key]))
-    return dict(bores=bores, faces=faces, issues=issues)
+    from annular_plate import audit_sizes
+    sizes = audit_sizes(part, policy, geometry)
+    checked = ['孔注与分布圆', '面标注和基准引用']
+    if sizes:
+        checked.append('平法兰外径、中心孔直径和厚度')
+        for size in sizes:
+            if not size['matches']:
+                issues.append(dict(group='sizes',kind='unverified',detail=dict(
+                    size,reason='未找到关联到对应实体边的可见实测尺寸，请核实')))
+    scope = dict(checked=checked, whole_drawing=False,
+                 limit='仅报告上述专项检查。未验收整图尺寸完整性、公差、工艺和可制造性。')
+    return dict(bores=bores, faces=faces, sizes=sizes, scope=scope, issues=issues)
 
 
 def review_drawing(drawing_doc, part_path):

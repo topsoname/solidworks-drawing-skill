@@ -156,6 +156,9 @@ class BorePolicyTests(unittest.TestCase):
                 for name, mark in marks.items():
                     mark.update(view="V", name=name, visible=1)
                 report = audit_drawing(dict(part=part, reference=native, policy=policy, geometry=[page]))
+                self.assertFalse(report['scope']['whole_drawing'])
+                self.assertIn('孔注与分布圆', report['scope']['checked'])
+                self.assertEqual(report['sizes'], [])
                 self.assertEqual(report["bores"]["pitch_circles"][0]["status"], status)
                 self.assertEqual(len(report["issues"]), count)
                 if count:

@@ -1,7 +1,8 @@
 """Dimension an unambiguous concentric opening in a drilled plate.
 
 This conservative pass requires a single inner cylinder, one entrance face,
-an opposite plane and a rectangle. It does not infer a fit, tolerance or datum.
+an opposite plane and a rectangle or plain concentric rim. It does not infer
+a fit, tolerance or datum.
 """
 from math import dist
 from turret_reproject import dot
@@ -30,6 +31,13 @@ def plate_dimensions(work, geo, adj, faces, views, openings):
             continue
         n = front['props']
         if dot(n, back['props']) > -.99999 or abs(dot(n, ring['normal'])) < .99999:
+            continue
+        from annular_plate import annulus, dimensions
+        body = annulus(faces,ring['members'])
+        if body:
+            if body['rim'] not in seen:
+                seen.add(body['rim'])
+                yield from dimensions(body,k,front['j'],geo,adj,views,work['chains'])
             continue
         # Require two full parallel flat sides. A coaxial stack, bevel, slot or
         # another cylindrical feature needs a functional interpretation.

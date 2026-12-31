@@ -146,6 +146,11 @@ def from_geometry(part, *, filename='', mates=None, components=None, primary_fac
     result = dict(faces={},order=[],complete=False,source='pad_topology',frame=g['frame'],
                   candidates=g['C_candidates'],opposite=g['B_opposite'],
                   evidence=g.get('shoulder_evidence'),mounts=g['pads'])
+    if 'no_verified_four_pad_pattern' in g.get('ambiguities', ()):
+        from annular_plate import simple_annulus
+        reason = ('请确认安装端面、定心要素及孔组是否需要定向基准。'
+                  if simple_annulus(part) else '请按本件的装配或检验方式确认定位基准。')
+        return dict(result, source='unconfirmed', reason=reason)
     if any(len(g[key]) != 2 for key in ('A1','A2','B')) or not g.get('frame'):
         return dict(result, reason='未唯一核实支承列及主列内挡肩')
     result['faces'] = {key:g[key] for key in ('A1','A2','B')}
