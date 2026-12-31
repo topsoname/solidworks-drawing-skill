@@ -155,6 +155,7 @@ export function inputText(job){
   const trace=o.interpretation;
   const basis={explicit:'按原要求',manual:'按逐面选择',default:'工序默认',incoming:'按来料',step:'台阶合并',groove:'环槽后做'};
   const cited=(d)=>!d?'':basis[d.reason]+(d.rule?' #'+d.rule:'')+(d.clarified?' 已选 #'+d.clarified:'')+
+    (d.conflictingRules?' 已裁定冲突 #'+d.conflictingRules.join('、#'):'')+
     (d.excludedBy?.length?' 排除 #'+d.excludedBy.join('、#'):'');
   const data=['粗加工工艺输入单','单位  mm','',
     '原图号  '+o.number+'    版次 '+(o.version||'未注明')+'    '+o.name,

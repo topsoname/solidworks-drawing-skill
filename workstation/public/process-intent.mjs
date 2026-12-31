@@ -2,7 +2,7 @@
 // operation against its own targets. Separators alone never decide the scope.
 import {stepContext,otherPass,joinExceptions,scopeParts,unusedTurnWords,evidence,unclear,plateSize} from './operation-scope.mjs';
 import {plateOperation,splitCare} from './plate-action.mjs';
-export const intentVersion=4;
+export const intentVersion=5;
 export const surfaceNames={outer:'外圆',inner:'内孔',end:'端面'};
 const families={outer:/外圆|外径|外园|外圈/,inner:/内孔|内径|内圆|内园/,end:/端面|端头|两端|总厚度方向/};
 const num=/\d+(?:\.\d+)?|\.\d+/g;
@@ -323,7 +323,10 @@ function activePlateTargets(s){
   return plateSet(s.replace(/随(?:同)?(?:外形|外轮廓|外廓|板材|钢板)/g,''));
 }
 function plateClauses(sentence){
-  const parts=phrases(joinExceptions(sentence)),groups=[];
+  // Attach "Φ…孔除外" to the directive it qualifies, including a ban.
+  const scoped=sentence.replace(/([割切料]|加工)[,、](除?)((?:\d+[-×x])?Φ\d+(?:\.\d+)?(?:普通)?(?:通|圆)?孔?)(除|以|之)?外(?=$|[,、](?!其[他余它]))/gi,
+    (full,verb,lead,hole,end)=>lead||end==='除'?verb+'('+hole+'除外)':full);
+  const parts=phrases(joinExceptions(scoped)),groups=[];
   for(const [i,s] of parts.entries()){
     if(!s)continue;
     // "只" can also be a measure word ("4只孔"). Restrict the operation
@@ -335,7 +338,15 @@ function plateClauses(sentence){
         quote+='和'+parts[j];parts[j]='';
       }
     }
-    const parsed=scopeParts(quote),resolution=plateOperation(parsed.subject);
+    const parsed=scopeParts(quote);
+    const exception=/例外|特例|唯独|特许/.test(parsed.subject)&&!/(不|无|非|没有|不得)(是|作|为|属|属于)?(例外|特例)/.test(parsed.subject);
+    const subject=exception?parsed.subject.replace(/(?:作为|属于|是|为)?(?:例外|特例)|唯独|特许/g,''):parsed.subject;
+    const predicate=subject.replace(/其中(?=.{0,8}Φ)/g,'');
+    const resolution=plateOperation(predicate);
+    // A default for the family can be refined by diameter. A mandatory
+    // instruction on the entire set cannot be silently demoted to a default.
+    const remainder=/其[余他它]|剩余/.test(predicate);
+    const mandatory=!remainder&&/(?:严禁|禁止|不允许|不得|不准|不许|不可|不能|切勿|必须|务必|一律|所有|全部|全都|任何|无例外)/.test(predicate);
     const {main}=splitCare(parsed.subject);
     const prior=groups.at(-1),local=activePlateTargets(main);
     // A comma can separate a subject from its directive. Carry the
@@ -349,10 +360,11 @@ function plateClauses(sentence){
         prior.resolution=resolution;
       else if(earlier.mode!==resolution.mode)
         prior.resolution={mode:'unknown',why:'同一对象前后做法不一致，请确定本序动作'};
+      prior.mandatory||=mandatory;
       prior.source=sentence;
       continue;
     }
-    groups.push({...parsed,only,local,resolution,source:quote===s?s:sentence});
+    groups.push({...parsed,only,local,resolution,mandatory,exception,source:quote===s?s:sentence});
   }
   return groups;
 }
@@ -378,14 +390,15 @@ export function plateRequirements(raw,out){
     const goal=mode==='later'?'solid':'finished-profile';
     const id=evidence(out,quote,kind,mode,{...t,...extra,operation:{...extra.operation,goal}});
     if(diameter!=null){
-      setRule(holes,diameter,mode,'Φ'+diameter+' 通孔',errors);byDiameter[diameter]=id;
+      // Retain both rules until they can be intersected on the model.
+      holes[diameter]=mode;byDiameter[diameter]=id;
     }else{
       setRule(rules,kind,mode,plateNames[kind],errors);byKind[kind]=id;
     }
   };
   for(const sentence of raw.split(/[。;\n!]+/)){
     let pending=[],carry='';
-    for(const {subject,except,only,source,local,resolution} of plateClauses(sentence)){
+    for(const {subject,except,only,source,local,resolution,mandatory,exception} of plateClauses(sentence)){
       const {main:s}=splitCare(subject);
       if(!s&&!except)continue;
       const omitted=except?plateSet(except):[];
@@ -419,12 +432,12 @@ export function plateRequirements(raw,out){
       }
       if(only&&act==='laser'){
         for(const k of ['hole','opening']){
-          if(!targets.some(t=>t.kind===k&&t.diameter==null))assign({kind:k},'later',src,{outsideList:true,operation});
+          if(!targets.some(t=>t.kind===k&&t.diameter==null))
+            assign({kind:k},'later',src,{outsideList:true,operation,mandatory:true,except:targets.filter(t=>t.kind===k)});
         }
       }
-      const includesHoles=targets.some(t=>t.kind==='hole');
-      if(includesHoles){
-        const amounts=[...s.matchAll(quantity)].map(m=>countValue(m[1]));
+      const amounts=[...s.matchAll(quantity)].map(m=>countValue(m[1]));
+      if(targets.some(t=>t.kind==='hole')){
         const d=targets.find(t=>t.diameter!=null)?.diameter;
         if(amounts.length>1||/任选|靠[左右]|左侧|右侧|左边|右边|上方|下方|靠近|仅第|第[一二三四五六七八九十\d]/.test(s)||
             d==null&&/部分|其中|个别|有的|少数/.test(s))errors.push('需要区分的通孔请写明孔径，同径孔可在预检中逐面选择');
@@ -435,7 +448,9 @@ export function plateRequirements(raw,out){
       for(const t of targets){
         if(omitted.some(o=>o.kind===t.kind&&o.diameter==null))continue;
         if(!act||act==='unknown')plateChoice(out,src,t,why);
-        else assign(t,act,src,{operation,...(except?{except:omitted}:{})});
+        else assign(t,act,src,{operation,...(except?{except:omitted}:{}),
+          ...(t.kind==='hole'&&(mandatory||t.diameter==null&&amounts.length)?{mandatory:true}:{}),
+          ...(t.kind==='hole'&&exception&&t.diameter!=null?{exception:true}:{})});
       }
     }
     for(const t of pending)plateChoice(out,carry||sentence,t);
@@ -549,6 +564,35 @@ function bindTurning(part,info,tempered){
   for(const row of part.rows)if(excluded[row.id]&&!sources[row.id])
     requestChoice(part,[row],excluded[row.id][0],'此面被排除在新要求外，未给出原做法');
 }
+function conflictingHoles(part){
+  const {rules,sources,excluded,pending}=part.intent;
+  const directives=rules.filter(r=>r.target==='hole'&&['later','laser'].includes(r.value));
+  const mandates=directives.filter(r=>r.diameter==null&&r.mandatory);
+  for(const row of part.rows){
+    if(row.kind!=='hole')continue;
+    const matches=d=>d!=null&&Math.abs(d-row.diameter)<.001;
+    const local=directives.filter(r=>matches(r.diameter));
+    if(!local.length)continue;
+    const general=mandates.filter(r=>!r.except?.some(x=>x.kind==='hole'&&matches(x.diameter)));
+    const conflicts=new Set();
+    for(const a of local){
+      for(const b of local.concat(general)){
+        if(a.value===b.value)continue;
+        if(b.diameter==null&&a.exception)continue;
+        conflicts.add(a.id);conflicts.add(b.id);
+      }
+    }
+    if(!conflicts.size)continue;
+    const refs=[...conflicts].sort((a,b)=>a-b);
+    const quotes=[...new Set(refs.map(n=>rules[n-1].quote))];
+    // This hole has no automatic answer. Do not expose a previously
+    // selected diameter rule as evidence of a user-declared exception.
+    delete part.faceRules[row.id];
+    delete sources[row.id];delete excluded[row.id];
+    pending[row.id]={id:refs[0],conflictingRules:refs,quotes,quote:quotes.join(' / '),
+      why:'Φ'+row.diameter+' 通孔要求冲突，本序切割与留后序不能同时执行'};
+  }
+}
 function bindPlate(part,info){
   const actualSize=(part.extent||[]).filter((_,i)=>'XYZ'[i]!==part.axis).sort((a,b)=>a-b);
   for(const size of info?.sizeChecks||[]){
@@ -570,7 +614,7 @@ function bindPlate(part,info){
     for(const row of matches){
       part.faceRules[row.id]=mode;
       part.intent.sources[row.id]=byDiameter[d];
-      if(byKind.hole)part.intent.excluded[row.id]=[byKind.hole];
+      if(byKind.hole&&mode!==part.plateRules.hole)part.intent.excluded[row.id]=[byKind.hole];
     }
   }
 }
@@ -587,6 +631,7 @@ export function bindProcessRules(part,info,tempered=false){
     if(!rows)continue;
     requestChoice(part,rows,q.id,q.reason);
   }
+  if(plate)conflictingHoles(part);
   if(info?.raBySurface)part.spec.raBySurface=info.raBySurface;
   if(info?.raLimits)part.spec.raLimits=info.raLimits;
   if(plate&&info?.raSpecified)part.spec.ra=info.ra;

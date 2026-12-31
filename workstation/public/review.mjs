@@ -102,6 +102,7 @@ function reviewItem(p,o,item,i){
   const {text:requirement}=original(p);
   const trace=decisionTrace(p,o);
   const adjusted=trace?.decisions.filter(d=>d.reason==='manual').map(d=>d.face)||[];
+  const resolved=trace?.decisions.filter(d=>d.conflictingRules)||[];
   const excluded=trace?.decisions.filter(d=>d.excludedBy?.length).map(d=>d.face)||[];
   const files=item.files.map(name=>'<span>'+esc(name)+'</span>').join('');
   return '<article class="finalitem"><div class="rowhead"><h3>'+esc([p.name,p.outputId].filter(Boolean).join(' · '))+'</h3>'+
@@ -109,6 +110,8 @@ function reviewItem(p,o,item,i){
     '<div class="checkfiles">'+files+'</div>'+
     (requirement?'<div class="checktext"><b>本件工艺要求</b><p>'+esc(requirement)+'</p></div>':'')+
     (adjusted.length?'<p>按逐面选择执行 · 面 '+adjusted.join('、')+'</p>':'')+
+    (resolved.length?'<p>已确认冲突孔 · '+unique(resolved.map(d=>d.mode)).map(m=>
+      '面 '+resolved.filter(d=>d.mode===m).map(d=>d.face).join('、')+' '+esc(methods[m])).join('，')+'</p>':'')+
     (excluded.length?'<p>已排除在成组要求外 · 面 '+excluded.join('、')+'</p>':'')+
     '<h4>实际提交内容</h4><dl class="checklist">'+line('工序',types[s.type]+' · '+s.material)+line('外形',outlineSize(p,s,o)+' mm')+
     line('毛坯情况',p.blankSummary)+
@@ -234,6 +237,21 @@ export class Review{
     const allModes=unique(rows.map(r=>picks[r.id].mode));
     const allVals=unique(rows.map(r=>picks[r.id].allow));
     const common=choices(rows[0],this.spec).filter(m=>rows.every(r=>choices(r,this.spec).includes(m)));
+    const pending=this.part.intent?.pending||{},groups=new Map();
+    for(const r of rows){
+      const need=pending[r.id];
+      if(!need?.conflictingRules||!choiceIssue(this.part,this.plan,r.id))continue;
+      const id=need.conflictingRules.join('-');
+      if(!groups.has(id))groups.set(id,{need,rows:[]});
+      groups.get(id).rows.push(r);
+    }
+    const conflicts=[...groups].map(([id,g])=>
+      '<div class="checknotes" role="alert"><b class="error">'+esc(g.need.why)+'</b>'+
+      g.need.quotes.map(q=>'<p>“'+esc(q)+'”</p>').join('')+
+      '<p>请为面 '+g.rows.map(r=>r.id+1).join('、')+' 选择本序做法。其余孔保持原选择。</p></div>'+
+      (g.rows.length>1?'<div class="bulk"><span>仅这 '+g.rows.length+' 个冲突孔</span>'+
+        '<select class="basic" aria-label="仅设置这组冲突孔" data-mode="'+kind+'" data-conflict="'+id+'">'+
+        opt('','选择处理方式','')+common.map(v=>opt(v,methods[v],'')).join('')+'</select></div>':'')).join('');
     const details=rows.map(r=>{
       const q=picks[r.id],opts=choices(r,this.spec);
       const need=this.part.intent?.pending?.[r.id],ask=choiceIssue(this.part,this.plan,r.id);
@@ -242,11 +260,12 @@ export class Review{
         (ask?'<option selected disabled value="">请选择</option>':'')+opts.map(v=>opt(v,methods[v],q.mode)).join('')+'</select>';
       return '<div class="face" data-row="'+r.id+'"><button type="button" class="facewhich" data-face="'+r.id+'">'+renderTitle(r)+'</button>'+pick+
         (usesStock(q.mode)?amt(r.id,q.allow):'<span></span>')+'<strong class="targetvalue" data-value="'+r.id+'">'+esc(point(this.part,r,this.plan))+'</strong>'+
-        (ask?'<div class="error">'+esc(need.why)+' · 原文“'+esc(need.quote)+'”</div>':
+        (ask&&need.conflictingRules?'<div class="error">冲突孔 · 请选择本序做法</div>':
+          ask?'<div class="error">'+esc(need.why)+' · 原文“'+esc(need.quote)+'”</div>':
           e['face'+r.id]?'<div class="error">'+esc(e['face'+r.id])+'</div>':'')+'</div>';
     }).join('');
-    const together=(common.length>1&&rows.length>1)?'<div class="bulk"><span>本组统一</span><select aria-label="本组加工方式" class="basic" data-mode="'+kind+'">'+opt('','选择处理方式','')+common.map(v=>opt(v,methods[v],allModes.length===1?allModes[0]:'')).join('')+'</select>'+
-      (allModes.length===1&&usesStock(allModes[0])?amt(kind,allVals.length===1?allVals[0]:''):'')+'</div>':'';
+    const together=conflicts||((common.length>1&&rows.length>1)?'<div class="bulk"><span>本组统一</span><select aria-label="本组加工方式" class="basic" data-mode="'+kind+'">'+opt('','选择处理方式','')+common.map(v=>opt(v,methods[v],allModes.length===1?allModes[0]:'')).join('')+'</select>'+
+      (allModes.length===1&&usesStock(allModes[0])?amt(kind,allVals.length===1?allVals[0]:''):'')+'</div>':'');
     const summary=groupCounts(rows,this.plan).map(([m,c])=>(methods[m]||'待选择')+(allModes.length>1?' '+c:usesStock(m)&&allVals.length===1?' '+allVals[0]+' mm':'')).join(' / ');
     return '<details class="family" data-family="'+kind+'" '+(bad||this.expanded.has(kind)?'open':'')+'><summary><b>'+families[kind]+'<small>'+rows.length+' 面</small></b><span>'+esc(summary)+'</span>'+icon('chev',15)+'</summary>'+together+details+'</details>';
   }
@@ -387,12 +406,14 @@ export class Review{
     const rows=k=>p.rows.filter(r=>String(r.id)===k||r.kind===k);
     $$('[data-mode]').forEach(sel=>sel.onchange=()=>{
       if(!sel.value)return;
-      const k=sel.dataset.mode;
-      for(const r of rows(k)){
+      const k=sel.dataset.mode,conflict=sel.dataset.conflict;
+      const selected=rows(k).filter(r=>!conflict||
+        p.intent?.pending?.[r.id]?.conflictingRules?.join('-')===conflict&&choiceIssue(p,o,r.id));
+      for(const r of selected){
         const q=o.picks[r.id];q.mode=sel.value;q.allow=usesStock(q.mode)?q.allow||String(amount(r,s)):'';
         if(p.intent?.pending?.[r.id])q.decided=true;
       }
-      applySteps(p,o);this.dirty();this.render();this.mesh?.focus(rows(k).map(r=>r.id));
+      applySteps(p,o);this.dirty();this.render();this.mesh?.focus(selected.map(r=>r.id));
     });
     $$('[data-amount]').forEach(a=>{
       const k=a.dataset.amount;

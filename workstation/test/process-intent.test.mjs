@@ -248,6 +248,62 @@ test('下料先判断禁令约束的动作，禁止切的孔不会生成成品�
   assert.deepEqual(p.plate.holes.filter(h=>h.mode==='laser').map(h=>h.diameter),[16,16]);
 });
 
+test('相反的强制要求只暂停实际重叠的孔，先后顺序不能替人裁定',()=>{
+  const cut='2-Φ16通孔本序切割',ban='所有孔本序严禁激光切割';
+  for(const pair of [[cut,ban],[ban,cut],[cut,'Φ16通孔禁止切割'],['所有孔本序切割','Φ16孔留后序'],
+    ['只切外形',cut],[cut,'四个通孔留后序']]){
+    const text='板厚8，'+pair.join('，')+'。',req=request(text,'plate');
+    assert.deepEqual(requestErrors(req),{});
+    const part=resolveIntake(sample(true),name,req);
+    const plan={...suggest(part),reviewed:true,confirmed:true,blankConfirmed:true};
+    const job={part,spec:part.spec,plan,created:1,slot:1,id:'example'};
+    const ids=part.rows.filter(r=>r.kind==='hole'&&r.diameter===16).map(r=>r.id);
+    assert.equal(ids.length,2);
+    assert.deepEqual(Object.keys(part.intent.pending).map(Number),ids);
+    for(const id of ids){
+      assert.equal(plan.picks[id].mode,'');
+      assert.equal(part.intent.sources[id],undefined);
+      assert.equal(part.intent.excluded[id],undefined);
+      assert.deepEqual(part.intent.pending[id].quotes,pair);
+    }
+    const others=part.rows.filter(r=>!ids.includes(r.id)).map(r=>[r.id,plan.picks[r.id].mode]);
+    assert.ok(others.every(([,m])=>m));
+    const [one,two]=ids;
+    for(const choice of [{mode:'',allow:''},{mode:'laser',allow:''},
+      {mode:'cast',allow:'',decided:true},{mode:'later',allow:'1',decided:true}]){
+      plan.picks[one]=choice;
+      assert.match(planErrors(plan,part,part.spec).scope,/要求冲突/);
+      assert.throws(()=>order(job),/要求冲突/);
+      assert.throws(()=>inputText(job),/要求冲突/);
+    }
+    plan.picks[one]={mode:'laser',allow:'',decided:true};
+    assert.throws(()=>order(job),/要求冲突/);
+    plan.picks[two]={mode:'later',allow:'',decided:true};
+    assert.deepEqual(planErrors(plan,part,part.spec),{});
+    const o=order(job),trace=o.interpretation;
+    const manual=trace.decisions.filter(d=>d.conflictingRules);
+    assert.deepEqual(manual.map(d=>d.mode),['laser','later']);
+    for(const d of manual){
+      assert.equal(d.reason,'manual');assert.ok(!d.rule&&!d.excludedBy);
+      assert.deepEqual(d.conflictingRules.map(n=>trace.rules[n-1].quote),pair);
+    }
+    assert.deepEqual(others.map(([id])=>[id,o.faces.find(f=>f.face===id+1).mode]),others);
+    assert.match(inputText(job),/已裁定冲突 #\d+、#\d+/);
+    if(pair.includes(ban))assert.equal(o.plate.holes.filter(h=>h.mode==='later').length,3);
+  }
+});
+test('明确排除、其余孔、普通默认分组和一致指令仍直接放行',async()=>{
+  for(const s of ['除Φ16通孔外，所有孔本序严禁激光切割','所有孔本序严禁激光切割，Φ16孔除外',
+    '所有孔本序严禁激光切割，除Φ16孔外','只切外形和Φ16孔',
+    '2-Φ16通孔本序切割，其余孔本序严禁激光切割','通孔均不切，2-Φ16通孔本序切割',
+    '所有孔本序严禁激光切割，唯独Φ16孔本序切割','所有孔禁止切割，2-Φ16孔禁止切割']){
+    const job=await preflight('板厚8，'+s+'。',true),o=order(job);
+    assert.deepEqual(o.plate.holes.filter(h=>h.mode==='laser').map(h=>h.diameter),
+      s.endsWith('Φ16孔禁止切割')?[]:[16,16],s);
+    assert.ok(o.interpretation.decisions.every(d=>!d.conflictingRules&&d.reason!=='manual'));
+  }
+});
+
 test('去毛刺和检验不改变本序切割目标，其他实际制孔动作不能被吞掉',async()=>{
   for(const end of ['后由钳工去毛刺','后再检验','，钳工去毛刺','后检查孔径','后由检验员测量尺寸','并去除毛刺']){
     const job=await preflight('板厚8，外形按图，四孔本序激光切到位'+end,true);
@@ -379,7 +435,8 @@ test('从预检到正式派工输入，一份最终选择同时决定网页、JS
   t.mock.timers.enable({apis:['Date'],now:at});
   portal.scheduler=scheduler;
   for(const [text,plate] of [[mix+'，Ra≤3.2',false],['板厚8，通孔均不切。',true],
-    ['板厚8，所有孔由钳工配钻。',true],['板厚8，四个通孔按临时方案处置。',true]]){
+    ['板厚8，所有孔由钳工配钻。',true],['板厚8，四个通孔按临时方案处置。',true],
+    ['板厚8，2-Φ16通孔本序切割，所有孔本序严禁激光切割。',true]]){
     const fake=sample(plate);
     const spec=request(text,plate?'plate':'turn'),user={id:'demo',name:'试用'};
     const files=[name,'试件成品图.SLDDRW'].map(name=>({name,size:3}));
@@ -399,9 +456,9 @@ test('从预检到正式派工输入，一份最终选择同时决定网页、JS
     const d=db.saveIntake(id,{files,state:'ready',revision:1,parts:[p]},'uploading');
     const plan={...suggest(p),blankConfirmed:true};
     let revision=1;
-    if(text.includes('临时方案')){
+    if(text.includes('临时方案')||text.includes('严禁')){
       const ids=Object.keys(p.intent.pending);
-      assert.equal(ids.length,4);
+      assert.equal(ids.length,text.includes('严禁')?2:4);
       for(const state of ['unset','stale']){
         if(state==='stale')for(const id of ids)plan.picks[id]={mode:'laser',allow:''};
         const draft=portal.saveDraft(d,{revision,selected:[true],plans:[plan]});
@@ -426,6 +483,12 @@ test('从预检到正式派工输入，一份最终选择同时决定网页、JS
     assert.deepEqual(record.faces,order(j).faces);
     assert.deepEqual(record.interpretation,order(j).interpretation);
     if(text.includes('临时方案'))assert.equal(record.interpretation.decisions.filter(q=>q.clarified).length,4);
+    if(text.includes('严禁')){
+      const resolved=record.interpretation.decisions.filter(q=>q.conflictingRules);
+      assert.equal(resolved.length,2);
+      assert.ok(resolved.every(q=>q.reason==='manual'&&!q.excludedBy));
+      assert.match(inputText(j),/已裁定冲突/);
+    }
     assert.equal(record.requirements,text);
     assert.equal(await readFile(join(packet.root,'工艺输入单.txt'),'utf8'),inputText(j));
     if(plate){

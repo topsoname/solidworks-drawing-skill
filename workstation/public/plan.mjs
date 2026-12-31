@@ -242,7 +242,7 @@ export function plateCuts(part,plan){
 }
 export function choiceIssue(part,plan,id){
   const need=part.intent?.pending?.[id],q=plan?.picks?.[id];
-  if(need&&(!q?.mode||q.decided!==true))
+  if(need&&(!q?.mode||q.decided!==true||need.conflictingRules&&(!['laser','later'].includes(q.mode)||q.allow!=='')))
     return '面 '+(+id+1)+' · '+need.why+'，请在下方选择加工方式';
 }
 export function scopeIssue(part,plan){
@@ -267,7 +267,8 @@ export function decisionTrace(part,plan){
     const manual=need||q.mode!==auto.mode||Number(q.allow)!==Number(auto.allow);
     const reason=manual?'manual':steps.has(id)?'step':grooves.has(id)&&q.mode==='later'?'groove':
       part.blankFacts?.finishedIds?.includes(id)&&q.mode==='cast'?'incoming':ref?'explicit':'default';
-    return {face:id+1,reason,...(ref?{rule:ref}:{}),...(need?{clarified:need.id}:{}),
+    return {face:id+1,reason,...(ref?{rule:ref}:{}),
+      ...(need?.conflictingRules?{conflictingRules:need.conflictingRules}:need?{clarified:need.id}:{}),
       ...(excluded[id]?.length?{excludedBy:excluded[id]}:{}),mode:q.mode,allowance:q.allow===''?null:+q.allow};
   })};
 }

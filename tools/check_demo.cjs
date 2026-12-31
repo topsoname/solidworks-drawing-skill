@@ -219,6 +219,33 @@ async function checkText(page,kind,requirement,verify,choose){
         assert.ok(await page.isDisabled('#place'));
       }
     });
+    await checkText(page,'plate','板厚8，除Φ16通孔外，所有孔本序严禁激光切割。',(m,text)=>{
+      assert.equal(m.plate.holes.filter(h=>h.mode==='laser').length,4);
+      assert.doesNotMatch(text,/冲突孔/);
+      assert.ok(m.interpretation.decisions.every(d=>!d.conflictingRules&&d.reason!=='manual'));
+    });
+    await checkText(page,'plate','板厚8，4-Φ16通孔本序切割，所有孔本序严禁激光切割。',(m,text)=>{
+      assert.match(text,/已确认冲突孔/);assert.doesNotMatch(text,/已排除在成组要求外/);
+      assert.deepEqual(m.plate.holes.map(h=>h.mode),['laser','later','later','later']);
+      const picked=m.interpretation.decisions.filter(d=>d.conflictingRules);
+      assert.equal(picked.length,4);
+      assert.ok(picked.every(d=>d.reason==='manual'&&d.conflictingRules.length===2&&!d.excludedBy));
+    },async page=>{
+      const group=page.locator('details[data-family="hole"]');
+      const alert=await group.locator('[role="alert"]').innerText();
+      assert.match(alert,/4-Φ16通孔本序切割/);assert.match(alert,/所有孔本序严禁激光切割/);
+      assert.match(await page.innerText('#cutScope'),/待选 4 个/);
+      await page.check('#blankConfirmed');
+      assert.ok(await page.isDisabled('#place'));
+      await group.locator('[data-row] select[data-mode]').first().selectOption('laser');
+      assert.match(await page.innerText('#cutScope'),/待选 3 个/);
+      assert.ok(!await page.isChecked('#blankConfirmed'));
+      await page.check('#blankConfirmed');
+      assert.ok(await page.isDisabled('#place'));
+      await group.locator('[data-conflict]').selectOption('later');
+      assert.ok(!await page.isChecked('#blankConfirmed'));
+      assert.match(await page.innerText('#cutScope'),/切割 1 个，留后序 3 个/);
+    });
     await checkText(page,'plate','板厚8mm，外形按图，通孔执行临时方案。',(m,text)=>{
       assert.equal(m.confirmed.holes,'later');assert.match(text,/逐面选择/);
       assert.equal(m.interpretation.decisions.filter(d=>d.reason==='manual'&&d.clarified).length,4);
