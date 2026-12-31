@@ -227,6 +227,101 @@ test('下料只执行本序计划，未知安排没有默认切孔结果，轮�
     assert.throws(()=>resolveIntake(sample(true),name,r),/轮廓放量/);
   }
 });
+test('下料先判断禁令约束的动作，禁止切的孔不会生成成品孔',async()=>{
+  for(const term of ['四个通孔不得切割','孔严禁激光切割','图中普通孔不允许本序加工',
+    '不准割孔','切勿激光切割所有通孔','通孔不随外轮廓一起切','通孔禁止切割以免热变形',
+    '通孔按图，本次不要割','通孔暂不加工','所有孔留实不割','全部孔免切']){
+    const job=await preflight('板厚8，外形照图，'+term+'。',true);
+    const o=order(job),trace=o.interpretation;
+    assert.deepEqual(o.plate.holes.map(h=>h.mode),Array(4).fill('later'),term);
+    for(const row of o.plate.holes){
+      const rel=trace.decisions.find(x=>x.face===row.face);
+      const rule=trace.rules.find(x=>x.id===rel.rule);
+      assert.ok(rule.quote.includes(term),term);
+      assert.equal(rule.operation.negated,true);
+      assert.equal(rule.operation.goal,'solid');
+      assert.equal(rule.value,rel.mode);
+    }
+    assert.match(inputText(job),/切割 0 个，留后序 4 个/);
+  }
+  const p=order(await preflight('板厚8，普通圆孔均按图切，2-Φ10通孔禁止激光切割。',true));
+  assert.deepEqual(p.plate.holes.filter(h=>h.mode==='laser').map(h=>h.diameter),[16,16]);
+});
+
+test('去毛刺和检验不改变本序切割目标，其他实际制孔动作不能被吞掉',async()=>{
+  for(const end of ['后由钳工去毛刺','后再检验','，钳工去毛刺','后检查孔径','后由检验员测量尺寸','并去除毛刺']){
+    const job=await preflight('板厚8，外形按图，四孔本序激光切到位'+end,true);
+    const o=order(job);
+    assert.deepEqual(o.plate.holes.map(h=>h.mode),Array(4).fill('laser'),end);
+    assert.match(inputText(job),/切割 4 个，留后序 0 个/);
+  }
+  for(const target of ['本序先割引孔，后序铰','仅开导孔','先割底孔再扩孔','只切预孔','先割引孔，后道铰至Φ16']){
+    const req=request('板厚8，外形按图，通孔'+target,'plate');
+    assert.match(requestErrors(req).text,/不支持.*引孔/,target);
+    assert.throws(()=>resolveIntake(sample(true),name,req),/不支持/);
+  }
+  // Unknown target or qualifier returns only the affected pair to the form.
+  for(const v of ['按黄色标记切割','只作激光划线','切割后再扩孔','按上一版要求处理']){
+    const text='板厚8，普通通孔切到位，Φ10通孔'+v;
+    const part=resolveIntake(sample(true),name,request(text,'plate'));
+    const plan={...suggest(part),blankConfirmed:true,confirmed:true,reviewed:true};
+    assert.ok(planErrors(plan,part,part.spec).scope,text);
+    assert.throws(()=>order({part,plan,spec:part.spec}),/请选择|选择加工方式/);
+    for(const row of part.rows.filter(x=>x.kind==='hole')){
+      const q=plan.picks[row.id];
+      if(row.diameter===10){
+        assert.equal(q.mode,'');
+        assert.ok(part.intent.pending[row.id].quote.includes(v));
+        q.mode='later';q.decided=true;
+      }else assert.equal(q.mode,'laser');
+    }
+    assert.deepEqual(planErrors(plan,part,part.spec),{});
+  }
+});
+
+test('仅下轮廓和名义外形尺寸分开处理，不能用放量后的尺寸替代模型',async()=>{
+  for(const term of ['仅切轮廓','只下外轮廓','仅激光切割外形','下料只切外廓']){
+    const o=order(await preflight('板厚8，'+term,true));
+    assert.ok(o.plate.holes.every(h=>h.mode==='later'));
+    assert.equal(o.faces.find(f=>f.kind==='opening').mode,'later');
+    assert.ok(o.interpretation.rules.filter(r=>r.outsideList).every(r=>r.operation.goal==='solid'));
+  }
+  const m=order(await preflight('板厚8，外形80×120mm按图切，普通孔全部留实。',true));
+  assert.ok(m.plate.holes.every(h=>h.mode==='later'));
+  const p=resolveIntake(sample(true),name,request('板厚8，外形122×82mm，通孔切割','plate'));
+  assert.ok(p.block.some(x=>/外形.*与模型/.test(x)));
+});
+
+test('从同一句中的并列、排除与长短配对选取加工面，不跨句猜范围',async()=>{
+  const make=async word=>order(await preflight('一般单边留1.5，'+word));
+  const outer=async word=>(await make(word)).faces.filter(r=>r.kind==='outer')
+    .sort((a,b)=>a.face-b.face).map(r=>r.target);
+  for(const word of ['前凸台除外，其余外圆留2','外圆留2（前凸台除外）','不含前凸台的外圆留2'])
+    assert.deepEqual(await outer(word),['Φ64','Φ104','Φ63'],word);
+  for(const word of ['前凸台和后凸台留2','前后凸台均留2','前凸台、后凸台留2'])
+    assert.deepEqual(await outer(word),['Φ64','Φ103','Φ64'],word);
+  assert.deepEqual(await outer('除前凸台、后凸台外，其余外圆留2'),['Φ63','Φ104','Φ63']);
+  assert.deepEqual(await outer('Φ60外圆长段留2，短段留1'),['Φ64','Φ103','Φ62']);
+  assert.deepEqual(await outer('Φ60外圆短段留1，长段留2'),['Φ64','Φ103','Φ62']);
+  assert.equal((await make('内孔禁止本次加工')).faces.find(x=>x.kind==='inner').mode,'later');
+  for(const text of ['图中标红外圆，单边留2','外圆按标记留实','前凸台或后凸台留3','Φ60外圆长段留2。短段留1']){
+    const p=resolveIntake(sample(),name,request('一般单边留1.5，'+text));
+    assert.ok(Object.values(p.intent.pending).length,text);
+    assert.ok(Object.values(p.intent.pending).every(v=>v.quote.length));
+  }
+});
+
+test('只允许能落到本序整组面的 Ra，局部要求不会被扩大',async()=>{
+  const m=order(await preflight(mix+'。外圆，内孔Ra3.2，其余Ra6.3，端面精车要求Ra0.8。'));
+  assert.deepEqual(m.confirmed.raBySurface,{outer:'3.2',inner:'3.2'});
+  assert.equal(m.confirmed.ra,'6.3');
+  assert.ok(m.interpretation.rules.some(r=>r.stage==='later'&&r.value==='0.8'));
+  for(const term of ['右端面','法兰外圆','标记的孔','Φ60外圆短段']){
+    const req=request(mix+'。'+term+'Ra3.2，其余Ra6.3');
+    assert.match(requestErrors(req).text,/局部粗糙度/);
+  }
+});
+
 test('有实质冲突的留量或未读出的 Ra 阻止预检，不沿用首个值或缺省值',()=>{
   for(const text of [mix+'、内孔留2',mix+'，Ra≤',mix+'，Ra≤3.2，Ra6.3',
     '外圆单边留1~2、内孔留1','外圆、端面、内孔分别留1、2','外圆单边留2、内孔单边留','外圆双边留2']){

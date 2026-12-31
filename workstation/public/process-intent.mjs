@@ -1,7 +1,8 @@
 // Shared by the form, the offline exercises and the native intake. Parse an
 // operation against its own targets. Separators alone never decide the scope.
-import {stepContext,otherPass,plateAction,joinExceptions,scopeParts,unusedTurnWords,evidence,unclear} from './operation-scope.mjs';
-export const intentVersion=3;
+import {stepContext,otherPass,joinExceptions,scopeParts,unusedTurnWords,evidence,unclear,plateSize} from './operation-scope.mjs';
+import {plateOperation,splitCare} from './plate-action.mjs';
+export const intentVersion=4;
 export const surfaceNames={outer:'外圆',inner:'内孔',end:'端面'};
 const families={outer:/外圆|外径|外园|外圈/,inner:/内孔|内径|内圆|内园/,end:/端面|端头|两端|总厚度方向/};
 const num=/\d+(?:\.\d+)?|\.\d+/g;
@@ -28,7 +29,7 @@ function selector(s,errors){
   }
   const count=s.match(/(\d+|一|两|二|三|四|五|六|七|八|九|十)(?:处|段)(?!余量)/);
   if(count)limit.count=Number(count[1])||'零一二三四五六七八九十'.indexOf(count[1].replace('两','二'));
-  const named=s.match(/(?:前|后|左|右|上|下|中间|首|末)(?:侧|面|端)?(?:凸台|轴颈|止口|法兰|轴段|台肩|端面|台阶|段)|法兰(?:外圆|正面|背面)|中心孔|孔口台阶|孔肩端面/);
+  const named=s.match(/(?:前|后|左|右|上|下|中间|首|末)(?:侧|面|端)?(?:凸台|轴颈|止口|法兰|轴段|台肩|端面|台阶|段)|法兰(?:外圆|正面|背面)?|中心孔|孔口台阶|孔肩端面/);
   if(named)limit.name=named[0];
   const pair=s.match(/(前后|左右|上下)(?:两[处个段]?)?(凸台|轴颈|止口|端面|台阶|轴段)/);
   if(pair){
@@ -52,16 +53,35 @@ function setRule(dict,k,v,label,errors){
 
 // Remove measured roughness from the allowance stream, including its unit.
 // A written but unreadable value must never become a default.
+function finishStage(text){
+  // Finishing operations can carry a grade without an explicit "after".
+  // Preserve a more recent reference to the roughing operation.
+  return stepContext(text.replace(/(?:精车|精磨|精加工|精铣|抛光|研磨|磨削)(?!后|时|完成|完)/g,'后序'));
+}
+function finishTargets(text,plate,errors){
+  const region=text.replace(/(?:本次|本序|本工序|本工步|此序|本件|这次|当前|粗加工|粗车)(?:完成|完|后|时|的)?/g,'')
+    .replace(/(?:其余|其他|其它|剩余|未注|一律|所有|全件|全部|通常|一般|各|均|统一|都|只要求|要求|加工后|加工完|表面|加工面|切割面|各面|所有面|的|为)/g,'');
+  const list=surfaces(region);
+  // In a clause such as "单边留 2 mm Ra 6.3" retain the allowance in
+  // its own stream. Only whole families can receive a scoped Ra here.
+  const residue=region.replace(/(?:正常|普通件|调质件)?(?:单边)?(?:留(?:量)?|余量)(?:为|取)?(?:\d+(?:\.\d+)?|\.\d+)(?:mm)?|到位/gi,'')
+    .replace(/内外[圆径]|外[圆径园圈]|内[孔径圆园]|两?端面|端头|两端|总厚度方向/g,'')
+    .replace(/以及|和|及|与|并|[、:=(）)面]/g,'');
+  if(residue)errors.push('无法把“'+text+'”的局部粗糙度分配到整组面。'+
+    (plate?'请明确本序切割面的 Ra 要求':'请写明本序统一 Ra，或分别指定整组外圆、内孔和端面'));
+  return list;
+}
 export function roughness(raw,out,plate){
   const rules={},limits={},errors=out.errors;
-  const cleaned=raw.replace(/[^,。;\n]+/g,clause=>{
+  const grouped=raw.replace(/((?:外圆|外径|内孔|内径|两?端面))[,](?=(?:(?:外圆|外径|内孔|内径|两?端面)[,、]*)+(?:粗糙度|Ra))/gi,'$1、');
+  const cleaned=grouped.replace(/[^,。;\n]+/g,clause=>{
     let start=0;
     return clause.replace(/(?:(?:表面)?粗糙度(?:要求)?[:=]?(?:Ra)?|Ra)(?![A-Za-z])(?:值|要求)?(?:为|取|是|[:=])?(不大于|不高于|小于等于|不超过|≤|≦|<=|≤=)?(\d+(?:\.\d+)?|\.\d+)?(?:[µμu]m|微米)?/gi,
       (all,limit,n,index)=>{
         const before=clause.slice(start,index);
         start=index+all.length;
         const context=before.split(/(?<=\d|mm|到位)[、以及和]/i).at(-1);
-        const stage=stepContext(context)||stepContext(clause.slice(start).match(/^[（(][^）)]*[）)]/)?.[0]||'');
+        const stage=finishStage(context)||finishStage(clause.slice(start).match(/^[（(][^）)]*[）)]/)?.[0]||'');
         if(stage==='later'){
           evidence(out,clause,'ra',n||null,{stage:'later'});
           return '\u0001';
@@ -70,9 +90,7 @@ export function roughness(raw,out,plate){
         if(!n||!valid(n)||/^(?:\.\d|[~至—/-](?:Ra)?\d|mm|毫米)/i.test(clause.slice(start))){
           errors.push('请明确本序粗糙度，例如 Ra 3.2 或 Ra≤3.2');return '';
         }
-        const labels=/留|到位|加工完|其余|其他|全部|所有/.test(context)?[]:surfaces(context);
-        if(!/留|到位/.test(context)&&/Φ|凸台|左端|右端|台阶/.test(context))
-          errors.push('局部粗糙度请按外圆、内孔或端面区分，不能把单段要求套用到其他面');
+        const labels=finishTargets(context,plate,errors);
         for(const k of labels.length?labels:['all']){
           setRule(rules,k,value(n),(surfaceNames[k]||'本序')+'粗糙度',errors);
           evidence(out,clause,'ra',value(n),{surface:k,stage:'current',upperLimit:!!limit});
@@ -130,6 +148,27 @@ function allowances(s,errors){
   });
 }
 function turnSet(s,errors){
+  // Build a union of *independent* named features. Never share the first
+  // feature's name across the rest of the list. A diameter can qualify a
+  // coordinated long/short pair but not a different, named neighbour.
+  const list=s.split(/以及|和|与|及/);
+  if(list.length>1){
+    const selectors=list.map(x=>selector(x,errors));
+    const scoped=selectors.map((item,i)=>!!(item.name||item.names||item.length||item.axis||diameters(list[i]).length));
+    if(scoped.some(Boolean)&&list.every((v,i)=>scoped[i]||surfaces(v).length)){
+      const common=surfaces(s);
+      const allLengths=selectors.every(t=>t.length);
+      const ds=diameters(s);
+      const rows=list.flatMap((term,i)=>turnSet(term,errors).map(item=>{
+        if(!item.kind&&common.length===1&&scoped.every(Boolean))item.kind=common[0];
+        if(allLengths&&ds.length===1&&!item.diameter)item.diameter=ds[0];
+        if(item.count===list.length&&i===list.length-1&&selectors.every(t=>t.name))
+          delete item.count;
+        return item;
+      }));
+      return rows;
+    }
+  }
   const keys=surfaces(s),ds=diameters(s),scope=selector(s,errors);
   if(ds.length&&keys.length>1)errors.push('请把 Φ 尺寸与对应内孔、外圆分开写明');
   if(ds.length)return ds.map(diameter=>({diameter,kind:keys[0]||null,...scope}));
@@ -140,6 +179,12 @@ function turnSet(s,errors){
 const isLocal=t=>t.diameter!=null||t.axis||t.local||t.name||t.names||t.count||t.length||t.except;
 const identity=t=>JSON.stringify(t);
 const allSurfaces=()=>Object.keys(surfaceNames).map(kind=>({kind}));
+// Only an actual ban on machining has skip semantics. "不得车到位"
+// still needs a machining target, and "不留余量" means finish to size.
+const deniedTurn=/(?:严禁|禁止|请勿|切勿|勿|不得|不允许|不准|不许|不可(?:以)?|不能|不应|无需|无须|不需要|不必|不)(?:在)?(?:本工序|本序|本次)?(?:再|进行)?(?:粗车|车削|加工|车|做)(?!到位)/g;
+function turnPredicate(s){
+  return s.replace(deniedTurn,'不加工').replace(/按成品(?:尺寸)?(?:车削|加工|车)(?!到位)/g,'按成品尺寸');
+}
 export function turningRequirements(raw,out){
   const {errors,values,conditional,overrides}=out,assigned=new Map();
   const refs=out.familySources={standard:{},tempered:{}};
@@ -161,8 +206,10 @@ export function turningRequirements(raw,out){
     }
   }
   for(const sentence of raw.split(/[。;\n!]+/)){
-    let pending=[],fragments=[],conditionalPart=false;
+    let pending=[],fragments=[],conditionalPart=false,paired;
     for(const phrase of phrases(joinExceptions(sentence))){
+      const prior=paired;
+      paired=undefined;
       if(ordinary.test(phrase))conditionalPart=false;
       else if(temperCondition.test(phrase))conditionalPart=true;
       // Process notes about the tool, heat treatment or deferred reliefs
@@ -172,7 +219,7 @@ export function turningRequirements(raw,out){
         pending=[];fragments=[];continue;
       }
       const {subject,except}=scopeParts(phrase.replace(/\u0001/g,''));
-      const s=subject.replace(axisRange,'').replace(atStation,'');
+      const s=turnPredicate(subject.replace(axisRange,'').replace(atStation,''));
       // A later operation can mention the same surface, with a different
       // finish or allowance. Keep its text, never apply it to this pass.
       const future=otherPass(s);
@@ -181,8 +228,22 @@ export function turningRequirements(raw,out){
         pending=[];fragments=[];continue;
       }
       const amounts=allowances(s,errors);
+      if(pending.length&&/^(?:其余|其他|其它|剩余)/.test(s)){
+        for(const t of pending)unclear(out,fragments.join('、'),t,'该处未明确做法，未套用其余面的要求');
+        pending=[];fragments=[];
+      }
       const terms=turnSet(subject,errors),targets=[...pending,...terms];
-      const text=fragments.length?sentence:phrase;
+      let text=fragments.length?sentence:phrase;
+      // A coordinated long/short pair has one stated family and diameter.
+      // Bind the second half only to the complementary measured span,
+      // in the same sentence, immediately after the first.
+      if(!except&&terms.length===1&&!pending.length&&terms[0].length&&amounts.length===1){
+        const item=terms[0];
+        if(prior&&prior.length!==item.length&&item.diameter==null&&!item.name&&!item.axis&&
+            (!item.kind||item.kind===prior.kind)){
+          item.kind=prior.kind;item.diameter=prior.diameter;text=sentence;
+        }else if(item.diameter!=null&&!item.name&&!item.axis)paired=item;
+      }
       const not=except?turnSet(except,errors):[];
       if(except&&(!not.length||unusedTurnWords(except))){
         if(!targets.length)errors.push('无法识别排除的范围，请写明例外的面名、Φ 尺寸或模型坐标');
@@ -197,6 +258,10 @@ export function turningRequirements(raw,out){
         }
         continue;
       }
+      // Coverage includes the whole pending subject list. A qualifier
+      // before a comma is just as important as one next to the number.
+      const unknown=[...fragments.map(f=>turnPredicate(f.replace(axisRange,'').replace(atStation,''))),s]
+        .map(unusedTurnWords).filter(Boolean).join('、');
       pending=[];fragments=[];
       const generic=!targets.length;
       if(generic&&except)targets.push(...allSurfaces());
@@ -212,10 +277,9 @@ export function turningRequirements(raw,out){
       if(amounts.length>1&&(!/分别|依次|对应/.test(s)||selected.length!==amounts.length)){
         errors.push('加工面和单边余量无法一一对应，请逐项写明，或按顺序写“分别留”');continue;
       }
-      const unknown=unusedTurnWords(s);
       for(const [i,target]of selected.entries()){
         const v=amounts.length===1?amounts[0]:amounts[i];
-        if(unknown&&!['skip','cast'].includes(v)){
+        if(unknown){
           unclear(out,text,target,'尚未识别“'+unknown.slice(0,18)+'”的适用范围');
           continue;
         }
@@ -235,7 +299,7 @@ const nonLaser=/螺纹(?:通)?孔|螺孔|丝孔|攻丝孔|侧(?:向)?孔|盲孔|
 const countValue=s=>Number(s)||'零一二三四五六七八九十'.indexOf(s.replace('两','二'));
 function plateObjects(s){
   const types=[];
-  const main=s.replace(new RegExp(nonLaser.source,'g'),'').replace(/孔口(?=倒角|倒边)/g,'');
+  const main=s.replace(new RegExp(nonLaser.source,'g'),'').replace(/孔口(?:倒角|倒边)/g,'');
   if(/孔/.test(main))types.push('hole');
   if(/开口(?:槽)?|切口|缺口|通槽|U形槽|U型槽/i.test(main))types.push('opening');
   if(/倒角|倒边/.test(main))types.push('bevel');
@@ -253,18 +317,42 @@ const subjectWords=/孔系|贯穿孔|贯通孔|通孔|圆孔|光孔|开口槽?|�
 function bareSubjects(s){
   return !s.replace(quantity,'').replace(subjectWords,'');
 }
+function activePlateTargets(s){
+  // The contour in "孔不随外形一起割" is a reference, not a second
+  // object governed by the prohibition.
+  return plateSet(s.replace(/随(?:同)?(?:外形|外轮廓|外廓|板材|钢板)/g,''));
+}
 function plateClauses(sentence){
   const parts=phrases(joinExceptions(sentence)),groups=[];
   for(const [i,s] of parts.entries()){
     if(!s)continue;
-    const only=/(?:只|仅)(?:需|要|做|加工|切割|激光|下料|切|割)*(?:外形|外轮廓|外廓|Φ|通孔|开口槽)/.test(s);
+    // "只" can also be a measure word ("4只孔"). Restrict the operation
+    // to the named list, regardless of the spelling of its members.
+    const only=/(?<![\d一二三四五六七八九十两])(?:只|仅)(?!有)|(?:即可|就行)$/.test(s);
     let quote=s;
     if(only){
       for(let j=i+1;j<parts.length&&bareSubjects(parts[j]);j++){
         quote+='和'+parts[j];parts[j]='';
       }
     }
-    groups.push({...scopeParts(quote),only,quote,source:quote===s?s:sentence});
+    const parsed=scopeParts(quote),resolution=plateOperation(parsed.subject);
+    const {main}=splitCare(parsed.subject);
+    const prior=groups.at(-1),local=activePlateTargets(main);
+    // A comma can separate a subject from its directive. Carry the
+    // operation back only to the immediately preceding subject, never to
+    // stock, an unrelated feature or a follow-up finishing instruction.
+    if(!local.length&&!parsed.except&&main&&prior?.local.length&&!prior.except&&
+       !/板厚|厚度|板面|表面|毛坯|板材|螺纹|孔口|其[余他它]|剩余/.test(main)&&
+       /切|割|开孔|激光|加工|留实|留到|留给|留后|后序|下序|下道|钻|不做|不动|不在/.test(main)){
+      const earlier=prior.resolution;
+      if(!earlier.mode||earlier.nominalOnly)
+        prior.resolution=resolution;
+      else if(earlier.mode!==resolution.mode)
+        prior.resolution={mode:'unknown',why:'同一对象前后做法不一致，请确定本序动作'};
+      prior.source=sentence;
+      continue;
+    }
+    groups.push({...parsed,only,local,resolution,source:quote===s?s:sentence});
   }
   return groups;
 }
@@ -276,12 +364,19 @@ function plateChoice(info,text,target,why){
 }
 export function plateRequirements(raw,out){
   const rules={},holes={},counts={},errors=out.errors;
+  const sizes=[...raw.matchAll(plateSize)];
+  if(sizes.length){
+    out.sizeChecks=sizes.map(m=>[+m[1],+m[2]]);
+    for(const [i,m]of sizes.entries())evidence(out,m[0],'outlineSize',out.sizeChecks[i]);
+    raw=raw.replace(plateSize,'外形按图');
+  }
   const byKind={},byDiameter={};
   out.plateSources={byKind,byDiameter};
   const assign=(t,mode,quote,extra={})=>{
     if(mode!=='laser'&&mode!=='later'){plateChoice(out,quote,t);return;}
     const {kind,diameter}=t;
-    const id=evidence(out,quote,kind,mode,{...t,...extra});
+    const goal=mode==='later'?'solid':'finished-profile';
+    const id=evidence(out,quote,kind,mode,{...t,...extra,operation:{...extra.operation,goal}});
     if(diameter!=null){
       setRule(holes,diameter,mode,'Φ'+diameter+' 通孔',errors);byDiameter[diameter]=id;
     }else{
@@ -290,15 +385,22 @@ export function plateRequirements(raw,out){
   };
   for(const sentence of raw.split(/[。;\n!]+/)){
     let pending=[],carry='';
-    for(const {subject:s,except,only,quote,source} of plateClauses(sentence)){
-      const local=plateSet(s),omitted=except?plateSet(except):[];
-      const act=plateAction(s),src=carry||except?sentence:source;
+    for(const {subject,except,only,source,local,resolution} of plateClauses(sentence)){
+      const {main:s}=splitCare(subject);
+      if(!s&&!except)continue;
+      const omitted=except?plateSet(except):[];
+      const {mode:act,why,operation}=resolution,src=carry||except?sentence:source;
       if(nonLaser.test(s)&&!local.length){
         if(act==='laser')errors.push('螺纹孔、侧孔或非贯通结构不能按普通通孔激光切割');
         if(!act||!pending.length)continue;
       }
       const targets=pending.concat(local);
-      if(!targets.length&&!except)continue;
+      if(!targets.length&&!except){
+        if(!/板面|毛坯|表面|螺纹|孔口|其[余他它]|剩余|切后|割后/.test(s)&&
+           /(?:禁止|严禁|不得|不许|不允许|暂不|不要|不准|切勿|勿|不)(?:用|需|再|进行)?(?:切|割|激光|下料)/.test(s))
+          errors.push('请在“'+source+'”中写明不切的孔、开口槽或其他具体对象');
+        continue;
+      }
       if(/是否|或者|或|还是|可能|待定|任选|按需|视情况/.test(s)){
         errors.push('请明确本序切割与后序加工的范围，去掉待选项');continue;
       }
@@ -312,12 +414,12 @@ export function plateRequirements(raw,out){
         }
         for(const t of omitted){
           if(t.diameter!=null&&!targets.some(x=>x.kind==='hole'&&x.diameter==null))targets.push({kind:'hole'});
-          assign(t,act==='laser'?'later':'laser',src,{exception:true});
+          assign(t,act==='laser'?'later':'laser',src,{exception:true,operation});
         }
       }
       if(only&&act==='laser'){
         for(const k of ['hole','opening']){
-          if(!targets.some(t=>t.kind===k&&t.diameter==null))assign({kind:k},'later',src,{outsideList:true});
+          if(!targets.some(t=>t.kind===k&&t.diameter==null))assign({kind:k},'later',src,{outsideList:true,operation});
         }
       }
       const includesHoles=targets.some(t=>t.kind==='hole');
@@ -332,7 +434,8 @@ export function plateRequirements(raw,out){
       pending=[];carry='';
       for(const t of targets){
         if(omitted.some(o=>o.kind===t.kind&&o.diameter==null))continue;
-        assign(t,act,src,except?{except:omitted}:{});
+        if(!act||act==='unknown')plateChoice(out,src,t,why);
+        else assign(t,act,src,{operation,...(except?{except:omitted}:{})});
       }
     }
     for(const t of pending)plateChoice(out,carry||sentence,t);
@@ -447,6 +550,11 @@ function bindTurning(part,info,tempered){
     requestChoice(part,[row],excluded[row.id][0],'此面被排除在新要求外，未给出原做法');
 }
 function bindPlate(part,info){
+  const actualSize=(part.extent||[]).filter((_,i)=>'XYZ'[i]!==part.axis).sort((a,b)=>a-b);
+  for(const size of info?.sizeChecks||[]){
+    if(actualSize.length!==2||[...size].sort((a,b)=>a-b).some((v,i)=>Math.abs(v-actualSize[i])>.001))
+      part.block.push('所填外形 '+size.join('×')+' 与模型 '+actualSize.join('×')+' mm 不符，请核对配套文件。下料暂不支持改变轮廓尺寸');
+  }
   part.holes=info?.holes||'laser';
   part.plateRules=info?.plateRules||{diameters:{}};
   const {counts,diameters}=part.plateRules;
@@ -473,7 +581,10 @@ export function bindProcessRules(part,info,tempered=false){
   if(plate)bindPlate(part,info);
   else bindTurning(part,info,tempered);
   for(const q of info?.questions||[]){
-    const rows=candidates(part,q.selector);
+    const filter=q.selector;
+    const rows=!plate&&(filter.name||filter.names||filter.length)?
+      select(part,filter,q.id):candidates(part,filter);
+    if(!rows)continue;
     requestChoice(part,rows,q.id,q.reason);
   }
   if(info?.raBySurface)part.spec.raBySurface=info.raBySurface;

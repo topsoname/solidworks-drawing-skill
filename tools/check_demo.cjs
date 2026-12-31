@@ -190,12 +190,35 @@ async function checkText(page,kind,requirement,verify,choose){
       assert.equal(m.confirmed.ra,'6.3');assert.equal(m.confirmed.raBySurface,undefined);
       assert.ok(m.interpretation.rules.some(k=>k.stage==='later'&&k.value==='1.6'));
     });
-    for(const clause of ['四个通孔下道钻床加工','所有孔装配时配钻','4-Φ16通孔由钳工配钻']){
+    await checkText(page,'disc','一般单边留1.5，Φ80外圆长段留2，短段留1。',m=>{
+      assert.deepEqual(lands(m),['Φ84','Φ151','Φ82']);
+    });
+    for(const clause of ['四个通孔下道钻床加工','所有孔装配时配钻','4-Φ16通孔由钳工配钻',
+                         '普通通孔严禁激光切割','4-Φ16孔不允许切割']){
       await checkText(page,'plate','板厚8mm，外形按图，'+clause+'。',(m,text)=>{
         assert.equal(m.confirmed.holes,'later');assert.match(text,/切割 0 个/);
         assert.ok(m.plate.holes.every(h=>h.mode==='later'));
       });
     }
+    await checkText(page,'plate','板厚8，四个通孔按图切到位后由钳工去毛刺。',(m,text)=>{
+      assert.equal(m.confirmed.holes,'through');assert.match(text,/切割 4 个，留后序 0 个/);
+      assert.ok(m.plate.holes.every(h=>h.mode==='laser'));
+    });
+    await checkText(page,'plate','板厚8，普通通孔按图切割。',(m,text)=>{
+      assert.match(text,/切割 2 个，留后序 2 个/);
+      assert.deepEqual(m.plate.holes.map(h=>h.mode),['later','laser','later','laser']);
+      assert.deepEqual(m.interpretation.decisions.filter(d=>d.reason==='manual').map(d=>d.face),
+        m.plate.holes.filter(h=>h.mode==='later').map(h=>h.face));
+    },async page=>{
+      const group=page.locator('details[data-family="hole"]');
+      if(await group.getAttribute('open')===null)await group.locator('summary').click();
+      for(const i of [0,2]){
+        await page.check('#blankConfirmed');
+        await group.locator('[data-row] select[data-mode]').nth(i).selectOption('later');
+        assert.ok(!await page.isChecked('#blankConfirmed'));
+        assert.ok(await page.isDisabled('#place'));
+      }
+    });
     await checkText(page,'plate','板厚8mm，外形按图，通孔执行临时方案。',(m,text)=>{
       assert.equal(m.confirmed.holes,'later');assert.match(text,/逐面选择/);
       assert.equal(m.interpretation.decisions.filter(d=>d.reason==='manual'&&d.clarified).length,4);
@@ -211,6 +234,10 @@ async function checkText(page,kind,requirement,verify,choose){
     assert.ok(await page.isDisabled('#applyBrief'));
     assert.ok(await page.isDisabled('#place'));
     assert.match(await page.innerText('#editIssue'),/轮廓放量/);
+    await page.fill('#reviseBrief','板厚8，通孔本序只割引孔，后续再铰。');
+    assert.ok(await page.isDisabled('#applyBrief'));
+    assert.ok(await page.isDisabled('#place'));
+    assert.match(await page.innerText('#editIssue'),/不支持.*引孔/);
     console.log('Offline unsupported profile stock blocked before confirmation');
     await page.click('[data-sample="disc"]');
     await page.uncheck('#blankConfirmed');

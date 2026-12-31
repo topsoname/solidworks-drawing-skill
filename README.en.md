@@ -209,6 +209,10 @@ For fixtures, enter one technical requirement per line under **技术要求**. T
 
 Click **预检加工面** (preflight). Drag to rotate, scroll to zoom and use **半切** for a section view. Select a face on the model or from the list. Check any overrides against the proposed dimensions. After changing the material or instructions, click **应用要求** (apply) or **重新核对** (recheck) as prompted.
 
+**Check which features will be machined in this operation.** In the plate exercise, try `板厚 8，四个通孔禁止切割` (8 mm stock, leave all four holes solid). The summary should list zero holes cut and four deferred. With `板厚 8，四个通孔切到位后由钳工去毛刺` (cut all four holes, then deburr by hand), it should list four cuts. After editing faces, confirm the stock again.
+
+The form interprets Chinese instructions using rules. When it cannot resolve an operation or a location, it shows the source wording and asks for a face or group selection. Prepare a matching model and drawing first for an offset contour or a pilot hole. See [examples and verification limits](workstation/README.md#intent).
+
 For example, the rough-turning preset normally leaves 1.5 mm per side, or 2 mm for quenched and tempered parts. Two adjacent outside diameters differing by 4 mm form a 2 mm radial step. This preset defers steps up to 2.3 mm per side. Turning straight across at the larger diameter plus its allowance leaves 3.5 mm radially over the smaller diameter when the nominal allowance is 1.5 mm. The job already includes the extra 2 mm. Adapt the preset to your actual process.
 
 To reproduce this example, add the `Practice-*.SLDPRT` from the [native exercise](#native) as a fixture. If the drawing number and material are blank, use `000742` and `45` for this exercise. Choose the large plane at `Z = 0 mm` as the mounting face and click **完成选面**. Click the blue face name to turn the model toward the selected face. Check the orange highlight. For a real part, use its approved manufacturing requirements.

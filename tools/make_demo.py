@@ -24,7 +24,7 @@ def build():
     modules={}
     sources={}
     logo=inline('image/svg+xml',text(public/'logo.svg'))
-    for name in ['app','art','fixture-profile','fixture-technical','fixture-suggest','operation-scope','process-intent','instructions',
+    for name in ['app','art','fixture-profile','fixture-technical','fixture-suggest','operation-scope','plate-action','process-intent','instructions',
                  'blank-info','spec','fixture-hole-scope','fixture','fixture-review','mesh','plan','review']:
         code=text(public/(name+'.mjs'))
         if name=='app':
