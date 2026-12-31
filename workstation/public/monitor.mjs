@@ -108,6 +108,8 @@ export class Monitor{
       const reason=j.state==='timeout'?'开始出图后已满 60 分钟，本件已自动停止，未发布图纸。':j.reason;
       d.innerHTML='<div class="dialogtop"><b>'+esc(j.name||j.number)+' · 任务详情</b>'+action(icon('x'),'close','flat')+'</div><div class="detailsbody"><div class="rowhead">'+label(j)+(active?left(j.deadline):'')+'</div>'+
         (reason||j.progress?'<div class="message '+(tones[j.state]||'blue')+'">'+esc(reason||j.progress)+(j.fields?.length?'<ul>'+j.fields.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul>':'')+'</div>':'')+
+        (j.state==='complete'&&j.process==='plate'&&j.metrics?.plateHoleScope?
+          '<div class="message blue">'+esc(j.metrics.plateHoleScope)+'</div>':'')+
         previewHtml+(j.state==='complete'?links+'<section class="feedback" aria-label="出图评价"></section>':'')+
         (j.state==='complete'?'<details class="fileextra"><summary>任务与验收记录</summary>'+summary+(j.summary?'<p>'+esc(j.summary)+'</p>':'')+(j.basis?'<p class="basis">'+esc(j.basis)+'</p>':'')+'</details>':summary+(j.basis?'<p class="basis">'+esc(j.basis)+'</p>':''))+
         (j.path?'<div class="sharefolder"><span>'+esc(j.path)+'</span>'+action(icon('copy',16)+'复制路径','copy')+'</div>':'')+(j.state==='complete'?'':links)+

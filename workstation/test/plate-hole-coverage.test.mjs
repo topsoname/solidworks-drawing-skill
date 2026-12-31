@@ -74,10 +74,26 @@ test('同视图分组合注以挂接的通孔判重，同孔两端只算一个�
   assert.throws(()=>verify(a,same),/RD1 与 RD2 重复挂接同一孔/);
   const opposite={...rim(25),center:[25,25,0],axis:[0,0,-1]};
   assert.throws(()=>verify(a,{...same,plateRim:opposite}),/重复挂接同一孔/);
-  verify(a,{...same,view:'侧'});
-  verify(a,{...same,sheet:'第二页'});
+  assert.throws(()=>verify(a,{...same,view:'背',plateRim:opposite}),/正.*RD1.*背.*RD2.*重复挂接同一孔/);
+  assert.throws(()=>verify(a,{...same,sheet:'第二页'}),/第二页.*重复挂接同一孔/);
+  verify(a,{...b,view:'背',plateRim:{...rim(145),center:[145,25,0]}});
+  verify(a,{...b,sheet:'第二页'});
   verify(dim('4-Φ16 通孔',{plateRim:rim(25)}));
   assert.equal(detail.plate.holeAnchors.total,1);
+});
+
+test('两个单孔不可由同一个孔的正背投影凑足，参考标注不参与数量',()=>{
+  const detail={},verify=plate([16,16],[],detail);
+  const front=dim('Φ16 通孔',{plateRim:rim(25)});
+  const back=dim('Φ16 通孔',{view:'背',plateRim:{...rim(25),center:[25,25,0]}});
+  assert.throws(()=>verify(front,back),/重复挂接同一孔/);
+  verify(front,{...back,plateRim:{...rim(65),center:[65,25,0]}});
+  assert.equal(detail.plate.holeAnchors.checked,2);
+  assert.doesNotMatch(detail.plate.holeAnchors.scope,/合注/);
+  verify({...front,display:['2-Φ16 通孔']},{...back,parenthesized:true});
+  assert.equal(detail.plate.holeAnchors.total,1);
+  verify(front,{...back,plateRim:null});
+  assert.match(detail.plate.holeAnchors.scope,/1\/2.*人工核对.*跨视图/);
 });
 
 test('挂接证据不完整时只计孔数，不能用同径或圆弧猜测重复落点',()=>{
