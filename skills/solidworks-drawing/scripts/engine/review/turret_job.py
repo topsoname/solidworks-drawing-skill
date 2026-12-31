@@ -198,7 +198,7 @@ def submit_native(request):
                 if profile.get('answer'):
                     report['issues'].append('已确认的本件工艺与实际标注逐项核对，未验证项保留待审。')
                 else:
-                    report['issues'].append('本件超出已核准的同族范围，须确认配合、公差、粗糙度、剖面与技术条件。')
+                    report['issues'].append('本件尚无已核准的工艺方案，请确认配合、公差、粗糙度、剖面与技术条件。')
                 if supplied:report['issues'].append('参考图尚未通过同族校核，未移植其工艺。')
             save_side('plan',report)
             def review_queue(stage):

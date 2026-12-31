@@ -420,7 +420,7 @@ def build(inventory,report,*,model='',config='',stage='draw',extra=()):
             add(why,ids,view=key,edges=source,domain='attachment',detail=kind)
         elif len(tail)>=2 and tail[0] in ('定位依据待核实','定位尺寸缺少位置','孔心投影、轴向或深度与模型不符'):
             add(tail[0],view=key,edges=tail[-1],detail=tail[1:-1])
-        elif key.startswith('本件超出已核准'):
+        elif key.startswith(('本件超出已核准','本件尚无已核准')):
             add('核对新件工艺执行结果',domain='process',detail=key)
         else:add(key,detail=tail)
     if orphan:

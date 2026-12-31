@@ -205,7 +205,9 @@ def audit_drawing(evidence):
     for key in ("undefined_datums", "duplicate_datums", "arrow_review", "mounting_holes_need_position_review"):
         if faces["checks"].get(key):
             issues.append(dict(group="faces", kind=key, detail=faces["checks"][key]))
-    return dict(bores=bores, faces=faces, issues=issues)
+    scope = dict(checked=['孔注与分布圆', '面标注和基准引用'], whole_drawing=False,
+                 limit='仅报告上述专项检查。未验收整图尺寸完整性、公差、工艺和可制造性。')
+    return dict(bores=bores, faces=faces, sizes=[], scope=scope, issues=issues)
 
 
 def review_drawing(drawing_doc, part_path):

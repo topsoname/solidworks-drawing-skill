@@ -261,7 +261,14 @@ class Broker:
                         ok=False, startup=False, error='WORKER_EXITED_WITHOUT_RESULT')
                     self.worker_result(s, result)
                 else:
-                    timeout=self.s['jobs'][w['job_id']]['timeout']if w.get('job_id')else self.c['probe_timeout_seconds']
+                    if w.get('job_id'):
+                        timeout = self.s['jobs'][w['job_id']]['timeout']
+                    elif w.get('operation')=='initialize':
+                        # Initial binding competes with CAD startup. Respect the
+                        # original session deadline, not the shorter probe budget.
+                        timeout = self.c['startup_timeout_seconds'] - (w['started'] - s['created'])
+                    else:
+                        timeout = self.c['probe_timeout_seconds']
                     if now-w['started']>timeout:
                         w['timed_out']=True
                         s.update(state='quarantined',error='WORKER_TIMEOUT_PROCESS_PRESERVED')
@@ -332,6 +339,18 @@ def call(root,config,r):
         time.sleep(.15)
     raise TimeoutError('Broker response timeout; request ID '+rid+' retained; do not blindly repeat run')
 
+def finished_wait(action, result):
+    # A shutdown worker can outlive the shorter probe timeout. Keep polling
+    # the original lease within --wait, without another shutdown request.
+    state = result.get('state')
+    if result.get('lease_state') == 'released':
+        return True
+    if action == 'shutdown' and state == 'quarantined' and result.get('error') in (
+            'WORKER_TIMEOUT_PROCESS_PRESERVED', 'SOLIDWORKS_GONE_WAITING_FOR_OWN_WORKER'):
+        return False
+    return state in ('ready','succeeded','failed','timed_out','quarantined','startup_failed','closed','idle')
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['serve','status','acquire','lease','run','job','release','shutdown','recheck','stop-service']);p.add_argument('--root',default=str(BASE/'runtime'));p.add_argument('--config',default=str(BASE/'config.json'));p.add_argument('--owner');p.add_argument('--workroot');p.add_argument('--lease');p.add_argument('--script');p.add_argument('--payload');p.add_argument('--job-id');p.add_argument('--timeout',type=int);p.add_argument('--wait',type=int,default=0)
     a=p.parse_args()
@@ -345,9 +364,7 @@ def main():
     if a.wait:
         deadline=time.time()+a.wait
         while time.time()<deadline:
-            state=result.get('state')
-            if result.get('lease_state')=='released':break
-            if state in ['ready','succeeded','failed','timed_out','quarantined','startup_failed','closed','idle']:break
+            if finished_wait(a.action,result):break
             if a.action=='acquire':r=dict(action='lease',**{k:v for k,v in read(result['lease_file']).items()if k in ['lease_id','token']})
             elif a.action=='run':r=dict(action='job',lease_id=r['lease_id'],token=r['token'],job_id=result['id'])
             elif a.action in ['release','shutdown','recheck']:r=dict(action='lease',lease_id=r['lease_id'],token=r['token'])

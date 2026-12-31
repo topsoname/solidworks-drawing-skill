@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 import desktop_tasks as tasks
 from drawing_delivery import DeliveryError
 
-from desktop.broker import Broker, atomic
+from desktop.broker import Broker, atomic, finished_wait
 
 
 class WorkerTests(TestCase):
@@ -39,6 +39,26 @@ class WorkerTests(TestCase):
         self.broker.n.matches = matches
         self.broker.tick()
         self.broker.worker_result.assert_called_once_with(self.session, dict(ok=True, startup=True))
+
+    def test_initial_binding_shares_the_startup_deadline(self):
+        self.broker.n.matches = lambda process: True
+        self.broker.c['startup_timeout_seconds'] = 120
+        self.session.update(state='starting',created=time()-60)
+        self.session['worker'].update(operation='initialize',started=time()-40)
+        self.broker.tick()
+        self.assertEqual(self.session['state'],'starting')
+        self.session['created'] = time()-125
+        self.broker.tick()
+        self.assertEqual(self.session['state'],'quarantined')
+        self.assertTrue(self.session['worker']['timed_out'])
+
+    def test_slow_shutdown_can_finish_within_the_original_wait(self):
+        pending = dict(state='quarantined', error='WORKER_TIMEOUT_PROCESS_PRESERVED')
+        self.assertFalse(finished_wait('shutdown',pending))
+        self.assertTrue(finished_wait('job',pending))
+        self.assertTrue(finished_wait('shutdown',dict(pending,lease_state='released')))
+        self.assertTrue(finished_wait('shutdown',dict(pending,error='UNLEASED_SESSION_HAS_DOCUMENTS')))
+        self.assertTrue(finished_wait('shutdown',dict(state='closed')))
 
     def test_no_file_is_a_failure_only_after_exit(self):
         self.broker.n.matches = lambda process: process == 'CAD'

@@ -106,6 +106,13 @@ def result(job):
     return 3 if job['draft'] else 4 if tm['within_target'] is False else 0
 
 
+def print_scope(report):
+    print('本次检查', '、'.join(report['scope']['checked']))
+    for size in report['sizes']:
+        print(size['label'], f"{size['mm']:g} mm", '已关联' if size['matches'] else '未核实')
+    print('专项待处理',len(report['issues']),'项。'+report['scope']['limit'])
+
+
 def reproduce(out=None,case='plate'):
     from desktop_tasks import owned_session,run_task
     from turret_cli import run
@@ -136,13 +143,22 @@ def reproduce(out=None,case='plate'):
         with ZipFile(job['archive']) as package:
             ensure(len(package.namelist())==2 and not package.testzip(),'交付包内容或校验失败')
         report,review=run_task('audit',owner=owner,part=str(job['model']),document=str(job['drawing']))
+        print_scope(review)
+        if case=='flange':
+            ensure({r['role']:r['mm'] for r in review['sizes']} ==
+                   {'outside':156.,'inside':64.,'thickness':22.},
+                   f'平法兰总尺寸未纳入检查，请查看 {report}')
         ensure(not review['issues'] and len(review['bores']['pitch_circles'])==1
                and review['bores']['pitch_circles'][0]['status']=='keep',
                f'独立读回还有待确认问题，请查看 {report}')
-    print(f"已生成并复核虚拟零件。含启动、出图、复开和审查共 {time.perf_counter()-started:.1f} 秒。")
+    print(f"虚构件专项复核完成。含启动、出图、复开和审查共 {time.perf_counter()-started:.1f} 秒。")
     print(job['drawing'])
     print(case, json.dumps(verified,ensure_ascii=False))
-    print('仅核验练习件孔系与原生引用。外形、配合及工艺仍需审核。')
+    pending=json.loads((info/'review.json').read_text('utf8'))['tasks']
+    print('另有制图待审',len(pending),'项',info/'review.json')
+    for task in pending:
+        print(' •',task['reason'])
+    print('练习图保留工艺待审状态，不可直接投产。')
     return 0
 
 
@@ -366,9 +382,10 @@ def execute(argv=None):
                            document=str(args.document.resolve(strict=True)),
                            instance=getattr(args,'instance',None),approved=getattr(args,'approved',False))
         print(path)
-        if cmd=='audit' and info['issues']:
-            print('待处理',len(info['issues']),'项')
-            return 3
+        if cmd=='audit':
+            print_scope(info)
+            if info['issues']:
+                return 3
         return 0
     return 2
 
