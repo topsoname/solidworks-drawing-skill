@@ -104,12 +104,17 @@ function verifyHoleCounts(wanted,dims,included,fit,bounds){
     const hole=attachedHole(d,diameter,fit,bounds);
     const {sheet,view,name}=d;
     if(hole){
-      const key=JSON.stringify([sheet,view,hole.center]);
-      check(!byHole.has(key),sheet+' / '+view+' 的通孔标注 '+byHole.get(key)+' 与 '+name+
-        ' 重复挂接同一孔，Φ'+show(hole.diameter)+' 模型孔心 ('+hole.center.join(', ')+')，请核对引线落点');
-      byHole.set(key,name);
+      // Both projections resolve to the same wall object in this one reopened
+      // model. Sheet/view identify the annotation, not another physical hole.
+      const prior=byHole.get(hole);
+      if(prior){
+        const where=prior.sheet===sheet&&prior.view===view?'':sheet+' / '+view+' / ';
+        check(false,prior.sheet+' / '+prior.view+' 的通孔标注 '+prior.name+' 与 '+where+name+
+          ' 重复挂接同一孔，Φ'+show(hole.diameter)+' 模型孔心 ('+hole.center.join(', ')+')，请核对引线落点');
+      }
+      byHole.set(hole,{sheet,view,name});
     }
-    anchors.push({sheet,view,name,center:hole?.center??null});
+    anchors.push({sheet,view,name,count,center:hole?.center??null});
   }
   for(const {diameter,expected,stated} of groups){
     check(stated===expected,'图上通孔标注与本序切割数量不符，Φ'+show(diameter)+
@@ -117,8 +122,9 @@ function verifyHoleCounts(wanted,dims,included,fit,bounds){
   }
   const checked=anchors.filter(a=>a.center).length;
   const scope=anchors.length?'通孔引线落点已核实 '+checked+'/'+anchors.length+' 条。'+
-    (checked<anchors.length?'其余标注仅核对直径和数量。':'')+
-    '合注中未被引线直接指到的孔，未逐个确认归属。':'本序没有需要核对的通孔引线。';
+    (checked<anchors.length?'其余标注仅核对直径和数量，请人工核对引线落点及跨视图重复标注。':'')+
+    (anchors.some(a=>a.count>1)?'请人工确认合注中未被引线直接指到的孔属于哪一组。':''):
+    '本序没有需要核对的通孔引线。';
   return {holeCoverage:groups,holeAnchors:{checked,total:anchors.length,scope,anchors}};
 }
 
