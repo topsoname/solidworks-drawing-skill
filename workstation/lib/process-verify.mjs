@@ -47,6 +47,51 @@ function compareCounts(want,found){
   return a.length===b.length&&a.every((d,j)=>close(d,b[j]));
 }
 
+// A plate cut is an ordinary through hole. A reference, a bare diameter or a
+// note cannot cover it. The native reader reports Hole Callout values in metres.
+const through=/通孔|贯穿|贯通|THRU|THROUGH/;
+const holeLabel=/^(?:(\d+)[×X*−–—-])?(?:<MOD-DIAM>|[ΦØ⌀])(\d+(?:\.\d+)?)(?:通孔|完全贯穿|贯穿|贯通|THRU(?:ALL)?|THROUGH(?:ALL)?)$/;
+
+function verifyHoleCounts(wanted,dims,included){
+  const groups=[];
+  for(const diameter of az(wanted)){
+    let group=groups.at(-1);
+    if(!group||!close(group.diameter,diameter)){
+      group={diameter,expected:0,stated:0};
+      groups.push(group);
+    }
+    group.expected++;
+  }
+  const seen=new Set();
+  for(const d of dims){
+    const label=(d.display||[]).join('').normalize('NFKC').replace(/\s/g,'').toUpperCase();
+    if(d.parenthesized||/^\([^()]+\)$/.test(label))continue;
+    if(!d.hole_callout&&!through.test(label))continue;
+    const match=label.match(holeLabel);
+    check(match,'下料图须明确标注本序通孔的数量、直径和贯穿条件，请核对 '+label);
+    const count=Number(match[1]??1),diameter=Number(match[2]);
+    const primary=Number.isFinite(d.primary_si)?d.primary_si*1000:NaN;
+    const linked=d.model_mm??(d.hole_callout?primary:NaN);
+    check(!d.dangling&&!d.override&&!d.unmeasured&&(d.dim_type===undefined||d.dim_type===6)&&
+      close(linked,diameter)&&(d.hole_callout||included(linked,true))&&
+      (d.primary_si===undefined||close(primary,diameter)&&close(primary,linked)),
+      '通孔标注 '+label+' 与关联直径不一致或未有效关联');
+    // Identical text on two separate dimensions can describe two different groups.
+    const id=d.name?JSON.stringify([d.sheet,d.view,d.name]):d;
+    check(!seen.has(id),'同一通孔标注重复计入，请核对 '+label);
+    seen.add(id);
+    const matches=groups.filter(g=>close(g.diameter,diameter)&&close(g.diameter,linked));
+    check(matches.length===1,'通孔标注 '+label+' 无法对应唯一本序孔径，留后序的孔不进入本次下料图');
+    check(Number.isSafeInteger(count)&&count>0,'通孔数量不符，请核对 '+label);
+    matches[0].stated+=count;
+  }
+  for(const {diameter,expected,stated} of groups){
+    check(stated===expected,'图上通孔标注与本序切割数量不符，Φ'+show(diameter)+
+      ' 应标 '+expected+' 个，实际标注 '+stated+' 个');
+  }
+  return groups;
+}
+
 export function verifyPlate(job,scan,dims,included){
   const p=job.part,plan=plateCuts(p,job.plan);
   const wanted=plan.holes.filter(h=>h.mode==='laser');
@@ -57,19 +102,8 @@ export function verifyPlate(job,scan,dims,included){
   const fit=fits.find(({i,holes})=>!wanted.length||!p.bounds||!wanted.every(valid)||!holes.every(valid)||
     patternFits(wanted,holes,p,scan,transverse('XYZ'[i])));
   check(fit,'下料通孔的孔心位置与本件确认范围不一致，请从同一定位基准核对');
-  for(const diameter of new Set(az(wanted))){
-    check(included(diameter,true)||dims.some(d=>d.hole_callout&&close(d.model_mm,diameter)&&!d.override&&!d.dangling),
-      '下料图缺少本序通孔 Φ'+show(diameter)+' 的关联尺寸');
-  }
-  for(const d of dims){
-    const label=(d.display||[]).join('').normalize('NFKC').replace(/\s/g,'');
-    if(!/(?:通孔|贯穿|THRU)/i.test(label)||!Number.isFinite(d.model_mm))continue;
-    const count=wanted.filter(h=>close(h.diameter,d.model_mm)).length;
-    const stated=label.match(/(\d+)[×xX*−–—-](?:<MOD-DIAM>|[ΦφØ⌀])/);
-    check(count>0&&(!stated||+stated[1]<=count),
-      '图上通孔标注与本序切割数量不符，留后序的孔不进入本次下料图');
-  }
-  return {axis:'XYZ'[fit.i],measured:fit.holes,summary:plan.summary};
+  const holeCoverage=verifyHoleCounts(wanted,dims,included);
+  return {axis:'XYZ'[fit.i],measured:fit.holes,summary:plan.summary,holeCoverage};
 }
 
 function grades(records){
