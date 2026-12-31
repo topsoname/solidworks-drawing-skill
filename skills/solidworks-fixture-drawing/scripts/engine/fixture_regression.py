@@ -142,8 +142,10 @@ def suite():
     reject(lambda:validate_size(tagged,rear=False))
     reject(lambda:validate_size(shown,rear=True))
     reject(lambda:validate_size(tagged.replace('背面','背面背面'),rear=True))
-    pack={'groups':[dict(view='U',table=True,cb=18,cb_depth=12,rims=[6,9],reverse=True),
-                    dict(view='U',table=True,cb=18,cb_depth=12,rims=[2],reverse=False)]}
+    common=dict(view='U',table=True,kind='cb',cb=18,cb_depth=12,d=10,pilot=None,
+                thread=None,thread_depth=None)
+    pack={'groups':[dict(common,rims=[6,9],count=2,reverse=True),
+                    dict(common,rims=[2],count=1,reverse=False)]}
     sides=table_sides(pack,{'B6':9,'B7':6,'A1':2},'U')
     assert sides=={'B6':True,'B7':True,'A1':False}
     sheet={1:shown,2:shown,3:shown}
@@ -169,11 +171,86 @@ def suite():
         assert native['anchors']=={'A1':'A1','B7':'B7','B6':'B7'}
         reject(lambda:pm.snapshot(table_obj,{'A1':2,'C7':6,'B6':9},[]))
         assert sheet[3]==shown and '背面'not in sheet[3]
-        assert pm.apply(None,table_obj,pack,members,'U',verify_only=True)==dict(checked=2,groups=1,edited=0,variables=[])
-        with patch.object(pm,'_select',lambda doc,tb,own,a,b:(1,2,linked)),patch.object(pm,'_accept',lambda *args:None):
-            assert pm.read_linked(None,table_obj,pack,members,'U',owner=None)==[dict(tags=('B7','B6'),raw=linked,shown=tagged)]
+        def select_size(doc,tb,owner,first,last):
+            return 1,2,usertext if first==1 else linked
+        with patch.object(pm,'_select',select_size),patch.object(pm,'_accept',lambda *args:None):
+            expected=[dict(tags=('A1',),raw=usertext,shown=shown),
+                      dict(tags=('B7','B6'),raw=linked,shown=tagged)]
+            out=pm.apply(None,table_obj,pack,members,'U',verify_only=True)
+            assert out['counterbores']==expected and out['edited']==0 and out['checked']==2
+            assert out['counterbore_tags_checked']==3 and '未验证后续改模联动' in out['scope']
+            assert pm.read_linked(None,table_obj,pack,members,'U',owner=None)==expected
         with patch.object(pm,'_select',lambda *args:(1,2,tagged)),patch.object(pm,'_accept',lambda *args:None):
             reject(lambda:pm.read_linked(None,table_obj,pack,members,'U',owner=None))
+    # A literal depth can agree today while ceasing to follow the model tomorrow.
+    blind=('<MOD-DIAM> <hw-diam> <HOLE-DEPTH> <hw-depth>\r\n'
+           '背面<HOLE-SPOT><MOD-DIAM> <hw-cbdia> <HOLE-DEPTH> <hw-cbdepth>')
+    evaluated=('<MOD-DIAM> 6.60 <HOLE-DEPTH> 16\r\n'
+               '背面<HOLE-SPOT><MOD-DIAM> 11 <HOLE-DEPTH> 6.80')
+    group=dict(common,kind='blind_cb',d=6.6,pilot=16,cb=11,cb_depth=6.8,
+               reverse=True,count=1,rims=[23])
+    assert content(group,evaluated)
+    assert pm._size_header('大小') and pm._size_header('<FONT size=3.5>大小')
+    assert not pm._size_header('其他大小')
+    assert counterbore_text(blind)==blind
+    explicit=blind.replace('<hw-diam>','<hw-holedia>').replace('<hw-depth>','<hw-holedepth>')
+    assert counterbore_text(explicit)==explicit
+    for malformed in (explicit.replace('<hw-holedepth>','16'),
+                      blind.replace('<hw-depth>','16'),
+                      blind.replace('<hw-depth>','<hw-cbdepth>'),
+                      blind.replace('<hw-depth>','<hw-depth> 16'),
+                      blind.replace('<hw-diam>','<hw-cbdia>'),
+                      blind.replace('<hw-cbdepth>','<hw-depth>'),
+                      blind.replace('<hw-cbdia>','11 <hw-cbdia>'),
+                      blind.replace('<hw-cbdepth>','<hw-cbdepth><hw-thru>'),
+                      blind.replace('<hw-diam>','<hw-tapdrldia>'),
+                      linked.replace('<hw-thru>','').replace('<hw-cbdia>','<hw-thru><hw-cbdia>')):
+        reject(lambda:counterbore_text(malformed))
+    def check_native(raw,shown=evaluated,g=group):
+        snapshot=({1:'K2'},{1:1},{1:shown},{1:('60','48')})
+        with patch.object(pm,'_read',return_value=snapshot), \
+             patch.object(pm,'_select',return_value=(1,2,raw)), \
+             patch.object(pm,'_accept'),patch.object(pm,'_insert') as insert:
+            result=pm.apply(None,table_obj,dict(groups=[g]),{'K2':23},'U',verify_only=True)
+            insert.assert_not_called()
+            return result['counterbore_tags_checked']
+    assert check_native(blind)==1
+    assert check_native(blind+' 远端',evaluated+' 远端')==1
+    literal=blind.replace('<hw-depth>','16')
+    assert set(pm.counterbore_issues(group,literal,evaluated))=={'变量'}
+    assert set(pm.counterbore_issues(dict(group,pilot=22),literal,evaluated))=={'变量','显示值'}
+    assert set(pm.counterbore_issues(group,blind+' 远端 远端',evaluated+' 远端 远端'))=={'方向'}
+    assert set(pm.counterbore_issues(group,blind.replace('背面',''),evaluated.replace('背面','')))=={'方向'}
+    assert set(pm.counterbore_issues(group,literal+' 远端 远端',evaluated+' 远端 远端'))=={'方向','变量'}
+    reject(lambda:check_native(explicit.replace('<hw-holedepth>','16')))
+    reject(lambda:check_native(linked))
+    reject(lambda:check_native(blind,g=dict(group,cb=None)))
+    reject(lambda:check_native(blind+' 远端 远端',evaluated+' 远端 远端'))
+    reject(lambda:check_native(blind,g=dict(group,pilot=19)))
+    assert check_native(blind,evaluated.replace('16','19'),dict(group,pilot=19))==1
+    assert check_native(blind.replace('背面',''),evaluated.replace('背面',''),dict(group,reverse=False))==1
+    reject(lambda:check_native(blind,evaluated.replace('背面',''),dict(group,reverse=False)))
+    reject(lambda:check_native(blind.replace('<hw-depth>','16').replace('背面',''),
+                               evaluated.replace('背面',''),dict(group,reverse=False)))
+    # Do not add a rear prefix to a cell whose pilot depth is already detached.
+    bad=blind.replace('背面','').replace('<hw-depth>','16')
+    snapshot=({1:'K2'},{1:1},{1:evaluated.replace('背面','')},{})
+    with patch.object(pm,'_read',return_value=snapshot),patch.object(pm,'_select',return_value=(1,2,bad)), \
+         patch.object(pm,'_accept'),patch.object(pm,'_insert') as insert:
+        reject(lambda:pm.apply(SimpleNamespace(IsOpenedReadOnly=False),table_obj,dict(groups=[group]),
+                               {'K2':23},'U',owner=lambda doc:1))
+        repeated=' 远端 远端'
+        snapshot[2][1]+=repeated
+        with patch.object(pm,'_select') as select:
+            reject(lambda:pm.apply(SimpleNamespace(IsOpenedReadOnly=False),table_obj,dict(groups=[group]),
+                                   {'K2':23},'U',owner=lambda doc:1))
+            select.assert_not_called()
+        insert.assert_not_called()
+    # Same side and same nominal values are insufficient for merging two operations.
+    with patch.object(pm,'_read',return_value=({1:'K1',2:'K2'},{1:1,2:1},{1:evaluated,2:''},{})), \
+         patch.object(pm,'_select',return_value=(1,2,blind)),patch.object(pm,'_accept'):
+        groups=[group,dict(group,rims=[24])]
+        reject(lambda:pm.read_linked(None,None,dict(groups=groups),{'K1':23,'K2':24},'U',owner=None))
     from factory_identity import IssuedDrawings,number,issue,revision_text
     assert revision_text('0')=='00' and revision_text(9)=='09'
     reject(lambda:revision_text('100'))

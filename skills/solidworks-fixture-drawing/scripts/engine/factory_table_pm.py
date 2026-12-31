@@ -4,6 +4,7 @@
 from factory_table_size import counterbore_text, reconcile, table_sides
 from fixture_sheet import require
 import time
+import re
 
 
 def _call(obj):
@@ -56,6 +57,11 @@ def _value(h):
     return buf.value
 
 
+def _size_header(text):
+    # The 2021 editor can prefix the button caption with its font size.
+    return bool(re.fullmatch(r'(?:<FONT size=[0-9]+(?:[.][0-9]+)?>)?大小',text))
+
+
 def _active_size(doc,owner):
     import win32gui as w,win32process as proc
     pid,frame,_=_viewport(doc,owner)
@@ -66,7 +72,7 @@ def _active_size(doc,owner):
         return True
     w.EnumChildWindows(frame,collect,None)
     editor,=[q for q in items if q[2].upper().startswith('RICHEDIT') and q[3]==1940]
-    header,=[q for q in items if q[2]=='Button' and q[4]=='大小']
+    header,=[q for q in items if q[2]=='Button' and _size_header(q[4])]
     accept,=[q for q in items if q[1]==header[1] and q[2]=='Button' and q[3]==5516]
     require(w.IsChild(header[1],editor[0]) and any(q[1]==editor[1] and '标注尺寸文字'in q[4] for q in items)
             and w.IsWindowEnabled(editor[0]) and w.IsWindowEnabled(accept[0]),'未进入大小属性管理器')
@@ -97,8 +103,12 @@ def _accept(doc,owner,h,ok):
     import win32gui as w,win32con as k
     require(_active_size(doc,owner)[:2]==(h,ok),'大小编辑器已变化')
     w.PostMessage(ok,k.BM_CLICK,0,0)
-    _idle(.57)
-    require(not w.IsWindow(h) or not w.IsWindowVisible(h),'大小属性页未确认')
+    # A native edit can take longer to commit than opening the same cell.
+    # Poll the original editor only. Never send a second click.
+    deadline=time.monotonic()+5
+    while w.IsWindow(h) and w.IsWindowVisible(h):
+        require(time.monotonic()<deadline,'大小属性页未确认')
+        _idle(.1)
     doc.ClearSelection2(True)
     _idle(.23)
 
@@ -143,6 +153,7 @@ def apply(doc,tb,pack,by_tag,view,*,owner=None,verify_only=False):
         before,actual=_insert(doc,tb,owner,first,last)
         edits.append(dict(first=first,last=last,before=before,actual=actual))
         return before,actual
+    linked=_counterbores(doc,tb,pack,by_tag,view,owner,allow_missing_marker=not verify_only)
     out=reconcile(read,write,sides,verify_only=verify_only)
     out['variables']=edits
     if any(g.get('kind')=='partial' and g.get('table') and g.get('view')==view
@@ -153,22 +164,89 @@ def apply(doc,tb,pack,by_tag,view,*,owner=None,verify_only=False):
         # Modifying a merged native cell may cause adjacent counterbore text to regenerate.
         if pilots['edited']:
             require(reconcile(read,write,sides,verify_only=True)['edited']==0,'沉孔原格发生变化')
+    if out['edited']:
+        linked=read_linked(doc,tb,pack,by_tag,view,owner=owner)
+    out['counterbores']=linked
+    out['counterbore_tags_checked']=sum(len(row['tags']) for row in linked)
+    out['scope']='沉孔主格原生变量及当前显示值。孔号与孔口须按本次坐标另核，未验证后续改模联动。'
     return out
 
-def read_linked(doc,tb,pack,by_tag,view,*,owner):
-    """Read raw Size fields of each reverse group from the native editor. No changes."""
-    from factory_table_size import size_groups, validate_size
+
+def counterbore_issues(g,raw,shown,*,allow_missing_marker=False):
+    """Report independent defects without changing either native string."""
+    from factory_holes import content
+    from factory_table_size import validate_size
+    require(isinstance(raw,str) and isinstance(shown,str),'缺少沉孔大小格原文或显示值')
+    issues={}
+    # Ignore only known direction text at its designated position for the
+    # field comparisons. Never use these temporary strings for a native edit.
+    def fields(text):
+        text=re.sub(r'(?<=[\r\n])(?:背面|反面)+(?=<HOLE-SPOT>)','',text)
+        return re.sub(r'(?:[ \t]+远端)+[ \t]*\Z','',text)
+    try:
+        counterbore_text(fields(raw),rear=False,kind=g['kind'])
+    except ValueError as exc:
+        issues['变量']=str(exc)
+    try:
+        content(dict(g,reverse=False),fields(shown))
+    except ValueError as exc:
+        issues['显示值']=str(exc)
+    try:
+        rear=g['reverse']
+        far=raw.count('远端')
+        require(far==shown.count('远端') and (not far or
+                (rear and far==1 and all(t.rstrip().endswith('远端') for t in (raw,shown)))),
+                '远端标记重复、位置错误或与进刀面冲突，请人工核对')
+        if allow_missing_marker and rear and '背面' not in shown:
+            rear=False
+        for text in (shown,raw):
+            validate_size(text,rear=rear)
+    except ValueError as exc:
+        issues['方向']=str(exc)
+    return issues
+
+
+def _counterbores(doc,tb,pack,by_tag,view,owner,*,allow_missing_marker=False):
+    from factory_table_size import size_groups
     before=_read(tb)
-    rows,anchors,cells,pos=before
+    rows,anchors,cells,_=before
+    sides=table_sides(pack,by_tag,view)
+    size_groups(rows,anchors,sides)
+    by_rim={rim:g for g in pack['groups'] if g.get('table') and g['view']==view and g.get('cb')
+            for rim in g['rims']}
+    groups=size_groups(rows,anchors,{tag:rim in by_rim for tag,rim in by_tag.items()})
     result=[]
-    for first,last,tags in size_groups(rows,anchors,table_sides(pack,by_tag,view)):
-        validate_size(cells[first],rear=True)
+    for first,last,tags in groups:
+        g=by_rim[by_tag[tags[0]]]
+        require(all(by_rim[by_tag[t]] is g for t in tags),'大小格跨越不同沉孔加工组')
+        kind=g.get('kind')
+        require(kind in ('cb','blind_cb') and g.get('d',0)>0 and 'pilot' in g
+                and (g['pilot'] is None if kind=='cb' else (g['pilot'] or 0)>0),
+                '缺少沉孔底径或实体终止依据')
+        shown=cells[first]
+        # Even accepting an untouched editor can regenerate the far-side label.
+        # Leave duplicated direction text for manual review without opening it.
+        if shown.count('远端')>1 or shown.count('背面')+shown.count('反面')>1:
+            raise ValueError(f"沉孔 {', '.join(tags)}【方向】标记重复，未打开该格核对变量，请人工核对")
         h,ok,raw=_select(doc,tb,owner,first,last)
         _accept(doc,owner,h,ok)
-        require(raw==counterbore_text(raw),'大小格未保留孔向导变量或背面方向')
-        result.append(dict(tags=tags,raw=raw,shown=cells[first]))
+        issues=counterbore_issues(g,raw,shown,allow_missing_marker=allow_missing_marker)
+        if issues:
+            why='，'.join(f'【{key}】{issue}' for key,issue in issues.items())
+            raise ValueError(f"沉孔 {', '.join(tags)} 核对失败，{why}")
+        result.append(dict(tags=tags,raw=raw,shown=shown))
     require(_read(tb)==before,'查看原生尺寸后表格内容发生变化')
     return result
+
+
+def read_linked(doc,tb,pack,by_tag,view,*,owner):
+    """Check both faces against current groups, displayed values and native Size fields.
+
+    The caller must rebuild and match by_tag from the current table coordinates.
+    This is a snapshot, not proof that a future model change will propagate.
+    """
+    return _counterbores(doc,tb,pack,by_tag,view,owner)
+
 
 def snapshot(tb,members,points):
     """Store each tag's actual size master. Hidden child cells can still return old, unprefixed text."""
