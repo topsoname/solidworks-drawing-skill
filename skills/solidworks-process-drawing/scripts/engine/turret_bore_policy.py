@@ -145,7 +145,10 @@ class _Index:
                 self.geos[n] = {int(i):r for i,r in v.items()}
                 self.adj[n] = {int(i):a for i,a in page['adj'][n].items()}
                 self.views[n] = page['views'][n]
-        self.ann = {(n,k):a for n,r in policy['items'].items() for k,a in r['ann'].items()}
+        # Hidden annotations cannot cover a hole or duplicate a visible dimension.
+        # Legacy geometry-only snapshots omit visibility.
+        self.ann = {(n,k):a for n,r in policy['items'].items() for k,a in r['ann'].items()
+                    if a.get('visible',1)==1}
         self.native,self.pos,self.sheets = {},{},{}
         for sheet,page in reference.items():
             for n,v in page['views'].items():
@@ -160,7 +163,7 @@ class _Index:
                     raise ValueError('原图与投影视图变换不一致 '+n)
             for n,rows in page['ann'].items():
                 for r in rows:
-                    if r.get('t')==4:
+                    if r.get('t')==4 and (n,r['n']) in self.ann:
                         self.native[n,r['n']] = r
         self.entries = defaultdict(list)
         self.visible = defaultdict(list)
@@ -177,7 +180,9 @@ class _Index:
                 if r[1]!='c' or not _close(r[5],360.) or len(r)<10:
                     continue
                 m = self.views[n]['mat']
-                calculated = [sum(r[-1][j]*m[3*j+k]for j in range(3))*m[12]+m[9+k]*1000
+                # Side and oblique views may append a projected ellipse after the 3D center.
+                center = r[9]
+                calculated = [sum(center[j]*m[3*j+k]for j in range(3))*m[12]+m[9+k]*1000
                               for k in range(3)]
                 if dist(calculated,[r[2],r[3],r[6]])>EPS:
                     continue
@@ -197,9 +202,9 @@ class _Index:
                     if h.get('chamfers'):
                         p = mh._shift(p,h['normal'],-h['chamfers'][0]['axial'])
                         host = h['chamfers'][0]['face']
-                    if p is None or host not in adj or dist(p,r[-1])>EPS:
+                    if p is None or host not in adj or dist(p,center)>EPS:
                         continue
-                    e = dict(view=n,edge=i,face=q,host=host,center=r[-1],diameter=r[4],
+                    e = dict(view=n,edge=i,face=q,host=host,center=center,diameter=r[4],
                              xy=r[2:4],normal=[round(x,7)for x in normal])
                     self.entries[j].append(e)
                     self.visible[n].append(j)

@@ -187,6 +187,16 @@ def audit_drawing(evidence):
     issues = []
     for category in ("missing", "duplicates", "merges"):
         issues.extend(dict(group="bores", kind=category, detail=d) for d in bores[category])
+    # 缺失的分布圆已计入 missing。其余异常按实测分布圆报告，每圈一项。
+    pitch_reasons = {
+        "duplicate": "同一视图的同一分布圆重复标注，请核对关联尺寸",
+        "radius_to_diameter": "分布圆标成了半径，请改用直径尺寸",
+    }
+    for row in bores["pitch_circles"]:
+        reason = pitch_reasons.get(row["status"])
+        if reason:
+            issues.append(dict(group="bores", kind="pitch", view=row["view"], name=row["name"],
+                               detail=dict(row, role="pitch", reason=reason)))
     for row in bores["callouts"]:
         for item in row["issues"]:
             issues.append(dict(group="bores", kind="callout", view=row["view"], name=row["name"], detail=item))

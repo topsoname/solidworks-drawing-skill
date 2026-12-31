@@ -226,7 +226,7 @@ def _normalize_clusters(ph,hs,groups,extra_rings=()):
     for i,r in enumerate(extra_rings):
         ids=r['members']
         if (not set(ids)<=set(hs) or not all(hs[j].get('simple_native') for j in ids)
-            or not uniform_on_ring(ids,hs,extra_rings)):continue
+            or ('vacant_angle' not in r and not uniform_on_ring(ids,hs,extra_rings))):continue
         if len({profile(hs[j]) for j in ids})!=1:continue
         if len({hs[j]['entry_face'] for j in ids})!=1 or hs[ids[0]]['entry_face'] is None:continue
         if any(dot(hs[j]['normal'],hs[ids[0]]['normal'])<.99999 for j in ids):continue
